@@ -4,7 +4,7 @@ import { makeBoardId, makeGroupId } from '@tenon/core'
 import { paintOp } from './routerApply.js'
 import type { Arris } from '../viewport/arrisPick.js'
 import { fetchModel, fetchModelRow, applyModelOps } from './modelApi.js'
-import { applyOpsLocal, invertOps } from './clientOps.js'
+import { applyOpsLocal, duplicateOps, invertOps } from './clientOps.js'
 // Collision lint is now core (chunk 9): the same analytic pass runs here for instant
 // optimistic feedback and on the server, which returns the authoritative warnings in
 // OpResult.warnings — adopted on the ok branch below (no flicker, identical code).
@@ -371,35 +371,16 @@ export const useModelStore = create<ModelState>((set, get) => {
 
     // Duplicate via add_board (not the non-invertible duplicate_board op) with
     // explicit ids so undo/redo stay deterministic. Copies land offset so they
-    // don't sit perfectly inside the originals.
+    // don't sit perfectly inside the originals; a copy of a placed board is free,
+    // and a copy the rules made is left out (clientOps.ts duplicateOps).
     async duplicateSelected() {
       const { selection, model } = get()
       if (!model || selection.length === 0) return
-      const OFFSET: [number, number, number] = [2, 0, 2]
-      const ops: Op[] = []
-      const newIds: string[] = []
-      for (const id of selection) {
-        const src = model.boards.find((b) => b.id === id)
-        if (!src) continue
-        const newId = makeBoardId()
-        newIds.push(newId)
-        const board: Board = {
-          ...JSON.parse(JSON.stringify(src)),
-          id: newId,
-          name: `${src.name} copy`,
-          locked: false,
-          transform: {
-            pos: [
-              src.transform.pos[0] + OFFSET[0],
-              src.transform.pos[1] + OFFSET[1],
-              src.transform.pos[2] + OFFSET[2],
-            ],
-            rot: src.transform.rot,
-          },
-        }
-        ops.push({ op: 'add_board', board })
+      const { ops, newIds, message } = duplicateOps(model, selection, makeBoardId)
+      if (ops.length === 0) {
+        if (message) set({ toast: message })
+        return
       }
-      if (ops.length === 0) return
       const ok = await get().dispatch(ops)
       if (ok) set({ selection: newIds })
     },

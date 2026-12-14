@@ -263,3 +263,52 @@ export function invertOps(ops: Op[], before: Model): Op[] {
   }
   return chunks.reverse().flat()
 }
+
+// The ops the designer's Duplicate sends for the selected boards: add_board with explicit ids
+// (`makeId`), not the duplicate_board op, so the copy can be undone. Each copy lands `offset`
+// from its source, named "<name> copy", unlocked. A copy of a placed board is free: it keeps the
+// sizes and place its source has now (the model is evaluated) but not its placement, the links
+// on it or its copy mark, or by the same rules it would land right back on its source (core's
+// duplicate_board does the same). A copy the rules made (a repeat's, a fill's) is not
+// duplicated: its size and place are its source's to give. When that leaves nothing, `message`
+// says why, for the screen's toast.
+export function duplicateOps(
+  model: Model,
+  selection: string[],
+  makeId: () => string,
+  offset: [number, number, number] = [2, 0, 2],
+): { ops: Op[]; newIds: string[]; message: string | null } {
+  const ops: Op[] = []
+  const newIds: string[] = []
+  const skipped: Board[] = []
+  for (const id of selection) {
+    const src = model.boards.find((b) => b.id === id)
+    if (!src) continue
+    if (src.generated) {
+      skipped.push(src)
+      continue
+    }
+    const newId = makeId()
+    newIds.push(newId)
+    const [x, y, z] = src.transform.pos
+    const board: Board = {
+      ...clone(src),
+      id: newId,
+      name: `${src.name} copy`,
+      locked: false,
+      transform: { pos: [x + offset[0], y + offset[1], z + offset[2]], rot: [...src.transform.rot] },
+      ...(src.place ? { place: null, links: {} } : {}),
+      generated: null,
+    }
+    ops.push({ op: 'add_board', board })
+  }
+  return { ops, newIds, message: ops.length === 0 && skipped.length > 0 ? copiesMessage(model, skipped) : null }
+}
+
+// "Middle rail 2 is copy 1 of Middle rail; duplicate Middle rail instead."
+function copiesMessage(model: Model, copies: Board[]): string {
+  const name = (id: string) => model.boards.find((b) => b.id === id)?.name ?? id
+  const sources = [...new Set(copies.map((c) => name(c.generated!.from)))]
+  const each = copies.map((c) => `${c.name} is copy ${c.generated!.index} of ${name(c.generated!.from)}`)
+  return `${each.join('; ')}, made by the rules; duplicate ${sources.join(' or ')} instead.`
+}

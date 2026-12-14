@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
 import { BoardSchema, JointSchema, OpSchema, applyOps, buildStarterPieces, makeEmptyModel, validateOps } from '@tenon/core'
-import { applyOpsLocal, invertOps } from './clientOps.js'
+import { applyOpsLocal, duplicateOps, invertOps } from './clientOps.js'
 
 function board(id: string, over: Partial<Board> = {}): Board {
   return {
@@ -631,5 +631,64 @@ describe('undo of removing the middle rail', () => {
     expect(after.boards.some((b) => b.id === 'brd_rail_mid')).toBe(false)
     expect(panels(restored)).toHaveLength(3)
     expect(restored.boards.filter((b) => b.id === 'brd_rail_mid' || b.generated?.from === 'brd_rail_mid')).toHaveLength(2)
+  })
+})
+
+// The designer's Duplicate (modelStore.duplicateSelected): add_board with explicit ids, so it can be
+// undone. A copy of a ruled board is a free board with the source's sizes and place as they stand;
+// a copy the rules made is not duplicated.
+describe('duplicateOps', () => {
+  const door = () => buildStarterPieces().find((p) => p.name === 'Three-panel door')!.doc
+  let n = 0
+  const ids = () => `brd_dup${String(++n).padStart(7, '0')}`
+  const added = (ops: Op[]) => ops.map((o) => (o as Extract<Op, { op: 'add_board' }>).board)
+
+  it('a ruled rail comes out free, with its evaluated size, beside its source', () => {
+    const m = door()
+    const src = m.boards.find((b) => b.id === 'brd_rail_top')!
+    expect(src.place).not.toBeNull() // the rail spans between the stiles
+    const { ops, newIds, message } = duplicateOps(m, ['brd_rail_top'], ids)
+    expect(message).toBeNull()
+    const [copy] = added(ops)
+    expect(newIds).toEqual([copy.id])
+    expect(copy).toMatchObject({ name: 'Top rail copy', locked: false, place: null, links: {}, generated: null })
+    expect(copy.dims).toEqual(src.dims)
+    expect(copy.transform.pos).toEqual([src.transform.pos[0] + 2, src.transform.pos[1], src.transform.pos[2] + 2])
+    expect(copy.transform.rot).toEqual(src.transform.rot)
+
+    // the server takes it, and the copy stays as it was made: not pulled back onto its source
+    const v = validateOps(ops, m)
+    expect(v.errors).toEqual([])
+    const after = applyOps(m, v.ops)
+    expect(after.rule_errors).toEqual([])
+    const placed = after.model.boards.find((b) => b.id === copy.id)!
+    expect(placed.dims).toEqual(src.dims)
+    expect(placed.transform).toEqual(copy.transform)
+    expect(after.model.boards.find((b) => b.id === 'brd_rail_top')).toEqual(src)
+  })
+
+  it("leaves out a copy the rules made, and duplicates the rest", () => {
+    const m = door()
+    expect(m.boards.some((b) => b.id === 'brd_rail_mid__1')).toBe(true)
+    const { ops, message } = duplicateOps(m, ['brd_rail_mid__1', 'brd_stile_l'], ids)
+    expect(added(ops).map((b) => b.name)).toEqual(['Left stile copy'])
+    expect(message).toBeNull()
+    expect(validateOps(ops, m).errors).toEqual([])
+  })
+
+  it('with only copies the rules made selected, makes nothing and says why', () => {
+    const { ops, newIds, message } = duplicateOps(door(), ['brd_rail_mid__1', 'brd_panel__2'], ids)
+    expect(ops).toEqual([])
+    expect(newIds).toEqual([])
+    expect(message).toContain('Middle rail 2 is copy 1 of Middle rail')
+    expect(message).toContain('Panel 3 is copy 2 of Panel')
+    expect(message).toContain('duplicate Middle rail or Panel instead')
+  })
+
+  it('a free board is copied as it is', () => {
+    const m = model([board('brd_a', { name: 'leg', locked: true, links: { 'dims.t': 'leg_t' } })])
+    const [copy] = added(duplicateOps(m, ['brd_a'], ids).ops)
+    expect(copy).toMatchObject({ name: 'leg copy', locked: false, place: null, links: { 'dims.t': 'leg_t' }, generated: null })
+    expect(copy.transform.pos).toEqual([2, 0, 2])
   })
 })
