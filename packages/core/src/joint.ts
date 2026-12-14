@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { idSchema } from './ids.js'
+import { LinksSchema, JointGeneratedSchema } from './rules/schema.js'
 
 // ── Per-type param schemas (§5) ──────────────────────────────────────────────
 // Optional fields = geometry-derived defaults computed at evaluation time
@@ -168,6 +169,10 @@ const jointBase = z
     a: idSchema('brd_'), // role: receives (mortised, dadoed, rabbeted)
     b: idSchema('brd_'), // role: inserts (tenoned, housed)
     enabled: z.boolean().default(true),
+    // The rules layer: field paths that follow a named number, and — on a copy the evaluator
+    // made — which joint it came from. (ops.ts has the same two on the op-input base.)
+    links: LinksSchema.default({}),
+    generated: JointGeneratedSchema.default(null),
   })
   .strict()
 

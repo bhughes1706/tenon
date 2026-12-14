@@ -42,6 +42,9 @@ const EMPTY_MODEL: Model = {
   boards: [],
   joints: [],
   groups: [],
+  piece: null,
+  openings: [],
+  hardware: [],
   meta: { notes: '', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
 }
 

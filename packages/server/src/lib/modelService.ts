@@ -9,28 +9,13 @@
 import { getDb } from '../db.js'
 import { emitSse } from '../sse.js'
 import {
-  makeModelId, ModelSchema, validateOps, applyOps, recomputeWarnings, generateCutlist, SETTINGS_DEFAULTS,
+  makeModelId, makeEmptyModel, ModelSchema, validateOps, applyOps, recomputeWarnings, generateCutlist, SETTINGS_DEFAULTS,
 } from '@tenon/core'
 import type { Model, OpResult, Warning, CutlistOpts, CutlistResult, CutlistSpecies } from '@tenon/core'
 import { scheduleThumbnail } from './thumbnail.js'
 
 // Snapshot every 25 revisions — automatic safety net (§16.2 / §9)
 const SNAPSHOT_INTERVAL = 25
-
-export function makeEmptyModel(id: string, name: string): Model {
-  const now = new Date().toISOString()
-  return {
-    id,
-    rev: 0,
-    doc_version: 1,
-    name,
-    units: 'in',
-    boards: [],
-    joints: [],
-    groups: [],
-    meta: { notes: '', created_at: now, updated_at: now },
-  }
-}
 
 export function loadModel(id: string): Model | null {
   const db = getDb()

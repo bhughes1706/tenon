@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { idSchema } from './ids.js'
 import { BoardSchema } from './board.js'
 import { JointSchema } from './joint.js'
+import { PieceSchema, OpeningSchema, HardwarePlacementSchema } from './rules/schema.js'
 
 export const GroupSchema = z
   .object({
@@ -32,7 +33,31 @@ export const ModelSchema = z
     boards: z.array(BoardSchema),
     joints: z.array(JointSchema),
     groups: z.array(GroupSchema),
+    // The rules layer (document version 2): the piece's sizes and named numbers, the openings
+    // panels fill, and hardware on boards. A v1 document has none of them.
+    piece: PieceSchema.nullable().default(null),
+    openings: z.array(OpeningSchema).default([]),
+    hardware: z.array(HardwarePlacementSchema).default([]),
     meta: ModelMetaSchema,
   })
   .strict()
 export type Model = z.infer<typeof ModelSchema>
+
+// A new, empty model document: version 2, no boards, no piece.
+export function makeEmptyModel(id: string, name: string): Model {
+  const now = new Date().toISOString()
+  return {
+    id,
+    rev: 0,
+    doc_version: 2,
+    name,
+    units: 'in',
+    boards: [],
+    joints: [],
+    groups: [],
+    piece: null,
+    openings: [],
+    hardware: [],
+    meta: { notes: '', created_at: now, updated_at: now },
+  }
+}

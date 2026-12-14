@@ -74,6 +74,12 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
     push(id, `${f(byId.get(id)!.dims.l - e.depth)} between shoulders`)
   }
 
+  // A shape Tenon can't draw yet (an arch, a curve) is a reminder for the shop, last on the row.
+  for (const board of model.boards) {
+    const shape = board.shape_note?.trim()
+    if (shape) push(board.id, `Shaped later: ${shape}`)
+  }
+
   // Collapse duplicate notes on a board into "note ×N" (e.g. a rail tenoned on both ends).
   const out = new Map<string, string[]>()
   for (const [id, arr] of raw) out.set(id, dedupeCounts(arr))

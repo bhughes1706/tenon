@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
+import { OpSchema } from '@tenon/core'
 import { applyOpsLocal, invertOps } from './clientOps.js'
 
 function board(id: string, over: Partial<Board> = {}): Board {
@@ -19,6 +20,10 @@ function board(id: string, over: Partial<Board> = {}): Board {
     edge_grooves: [],
     edge_profiles: [],
     panel_fit: null,
+    place: null,
+    links: {},
+    generated: null,
+    shape_note: null,
     ...over,
   }
 }
@@ -34,6 +39,9 @@ function model(boards: Board[], joints: Joint[] = []): Model {
     boards,
     joints,
     groups: [],
+    piece: null,
+    openings: [],
+    hardware: [],
     meta: { notes: '', created_at: now, updated_at: now },
   }
 }
@@ -59,7 +67,7 @@ describe('applyOpsLocal', () => {
   })
 
   it('cascades joint removal when a referenced board is removed', () => {
-    const j: Joint = { id: 'jnt_1', type: 'butt', a: 'brd_a', b: 'brd_b', enabled: true, params: { fastener: 'none', dia: 0.375 } }
+    const j: Joint = { id: 'jnt_1', type: 'butt', a: 'brd_a', b: 'brd_b', enabled: true, params: { fastener: 'none', dia: 0.375 }, links: {}, generated: null }
     const m = applyOpsLocal(model([board('brd_a'), board('brd_b')], [j]), [{ op: 'remove_board', id: 'brd_a' }])
     expect(m.boards.map((b) => b.id)).toEqual(['brd_b'])
     expect(m.joints).toHaveLength(0)
@@ -88,9 +96,26 @@ describe('invertOps round-trips', () => {
   })
 
   it('remove_board restores the board and its cascaded joints', () => {
-    const j: Joint = { id: 'jnt_1', type: 'butt', a: 'brd_a', b: 'brd_b', enabled: true, params: { fastener: 'none', dia: 0.375 } }
+    const j: Joint = { id: 'jnt_1', type: 'butt', a: 'brd_a', b: 'brd_b', enabled: true, params: { fastener: 'none', dia: 0.375 }, links: {}, generated: null }
     const start = model([board('brd_a'), board('brd_b')], [j])
     const { restored } = roundTrip(start, [{ op: 'remove_board', id: 'brd_a' }])
+    expect(norm(restored)).toEqual(norm(start))
+  })
+
+  // Undo re-sends the stored joint through the strict add_joint input, so the rules fields on a
+  // stored joint (links) must be accepted there too, on every model, v1 included.
+  it('undo re-adds a removed joint', () => {
+    const j: Joint = {
+      id: 'jnt_1', type: 'butt', a: 'brd_a', b: 'brd_b', enabled: true,
+      params: { fastener: 'none', dia: 0.375 }, links: { 'params.dia': 'dowel_dia' }, generated: null,
+    }
+    const start = model([board('brd_a'), board('brd_b')], [j])
+    const { after, inverse, restored } = roundTrip(start, [{ op: 'remove_joint', id: 'jnt_1' }])
+    expect(after.joints).toHaveLength(0)
+    // the inverse is a real op: the server would parse it, not just the local applier
+    expect(OpSchema.safeParse(inverse[0]).success).toBe(true)
+    expect(restored.joints).toHaveLength(1)
+    expect(restored.joints[0].links).toEqual({ 'params.dia': 'dowel_dia' })
     expect(norm(restored)).toEqual(norm(start))
   })
 

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { idSchema } from './ids.js'
+import { PlacementSchema, LinksSchema, BoardGeneratedSchema } from './rules/schema.js'
 
 // All object schemas in core are .strict(): unknown keys are rejected, never
 // silently stripped. A typo'd field that vanishes without an error is the
@@ -156,6 +157,14 @@ export const BoardSchema = z
     edge_grooves: z.array(EdgeGrooveSchema).default([]),
     edge_profiles: z.array(EdgeProfileSchema).default([]), // §3.5 router mode
     panel_fit: PanelFitSchema.nullable().default(null),
+    // The rules layer (designer slice 1): where the part goes, which named numbers its fields
+    // follow, and — on a copy the evaluator made from a repeat — which board it came from.
+    // All default, so a v1 document loads with every board free.
+    place: PlacementSchema.nullable().default(null),
+    links: LinksSchema.default({}),
+    generated: BoardGeneratedSchema.default(null),
+    // A shape Tenon can't draw yet (an arch, a curve): shows in the cut list as "Shaped later".
+    shape_note: z.string().nullable().default(null),
   })
   .strict()
 export type Board = z.infer<typeof BoardSchema>

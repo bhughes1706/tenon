@@ -1,0 +1,183 @@
+// The rules layer's document schemas (designer slice 1, part A). A part can remember WHERE it
+// goes — a placement of anchors and rules — and which named numbers its fields follow. The
+// evaluator (rules/evaluate.ts, later tasks) rewrites rule-driven board sizes and positions
+// into plain boards, so everything downstream keeps reading model.boards / model.joints.
+// Every object schema here is .strict() (see board.ts): a typo'd key is an error, never
+// silently dropped.
+
+import { z } from 'zod'
+import { idSchema } from '../ids.js'
+
+// ── Anchors and axis rules ───────────────────────────────────────────────────
+
+// A world-axis coordinate of a board's extent, or of the piece's outside box: the `min` end,
+// the `max` end or the middle of that board on the axis the rule is written for.
+export const AnchorSchema = z
+  .object({
+    of: z
+      .string()
+      .refine((v) => v === 'piece' || /^brd_[A-Za-z0-9_-]+$/.test(v), {
+        message: "must be 'piece' (the outside box) or the id of a board, starting with 'brd_'",
+      }),
+    at: z.enum(['min', 'max', 'mid']),
+  })
+  .strict()
+export type Anchor = z.infer<typeof AnchorSchema>
+
+const REPEAT_COUNT_MESSAGE =
+  'a repeat count must be a whole number of at least 1; to have none, remove the repeated board instead'
+
+// One rule per world axis of a board.
+//   at     — position only; the board keeps its own size on this axis.
+//   span   — position and size; the evaluator adds the hidden lengths (tenons) at each end.
+//   repeat — `count` copies with equal gaps between `from`, the copies, and `to`.
+export const AxisRuleSchema = z.discriminatedUnion('rule', [
+  z
+    .object({
+      rule: z.literal('at'),
+      mine: z.enum(['min', 'max', 'mid']),
+      to: AnchorSchema,
+      offset: z.number().default(0),
+    })
+    .strict(),
+  z.object({ rule: z.literal('span'), from: AnchorSchema, to: AnchorSchema }).strict(),
+  z
+    .object({
+      rule: z.literal('repeat'),
+      count: z.number().int(REPEAT_COUNT_MESSAGE).min(1, REPEAT_COUNT_MESSAGE),
+      from: AnchorSchema,
+      to: AnchorSchema,
+    })
+    .strict(),
+])
+export type AxisRule = z.infer<typeof AxisRuleSchema>
+
+// ── Placement ────────────────────────────────────────────────────────────────
+
+export const PlacementSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('axes'), x: AxisRuleSchema, y: AxisRuleSchema, z: AxisRuleSchema }).strict(),
+  z.object({ kind: z.literal('mirror'), of: idSchema('brd_'), axis: z.enum(['x', 'y', 'z']) }).strict(),
+  // `across` is the rule for the axis normal to the opening; omitted, the board sits on the
+  // frame's groove (Task 6).
+  z
+    .object({
+      kind: z.literal('fills'),
+      opening: idSchema('opn_'),
+      fit: z.literal('groove'),
+      across: AxisRuleSchema.optional(),
+    })
+    .strict(),
+])
+export type Placement = z.infer<typeof PlacementSchema>
+
+// ── Openings ─────────────────────────────────────────────────────────────────
+
+export const OpeningSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      id: idSchema('opn_'),
+      name: z.string(),
+      kind: z.literal('rect'),
+      plane: z.enum(['xy', 'xz', 'yz']),
+      lo: z.tuple([AnchorSchema, AnchorSchema]),
+      hi: z.tuple([AnchorSchema, AnchorSchema]),
+    })
+    .strict(),
+  // The count + 1 gaps of that board's repeat.
+  z
+    .object({ id: idSchema('opn_'), name: z.string(), kind: z.literal('repeat_gaps'), of: idSchema('brd_') })
+    .strict(),
+])
+export type Opening = z.infer<typeof OpeningSchema>
+
+// ── Named numbers, the piece and links ───────────────────────────────────────
+
+const NUMBER_NAME_MESSAGE =
+  'a number name is lowercase letters, digits and underscores, starting with a letter (stile_w)'
+const numberName = z.string().regex(/^[a-z][a-z0-9_]*$/, NUMBER_NAME_MESSAGE)
+
+export const NamedNumberSchema = z
+  .object({
+    name: numberName,
+    label: z.string().min(1),
+    value: z.number(),
+    // The screen's groups: Size, Frame, Panels, Joints.
+    group: z.string().min(1).optional(),
+  })
+  .strict()
+export type NamedNumber = z.infer<typeof NamedNumberSchema>
+
+// The piece being designed: its outside box and its named numbers. `from` is where it came
+// from ("Your copy of Three-panel door from the Doors shelf").
+export const PieceSchema = z
+  .object({
+    size: z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]), // [w, h, d]
+    numbers: z.array(NamedNumberSchema).default([]),
+    from: z.object({ library_id: idSchema('lib_'), name: z.string() }).strict().nullable().default(null),
+  })
+  .strict()
+export type Piece = z.infer<typeof PieceSchema>
+
+// Field path → the named number that drives it.
+export const LinksSchema = z.record(z.string().min(1), numberName)
+export type Links = z.infer<typeof LinksSchema>
+
+// ── Generated copies ─────────────────────────────────────────────────────────
+
+// A copy the evaluator made from a repeat: its id is `<sourceId>__<k>`, but it is recognised
+// by this field, never by the id.
+export const BoardGeneratedSchema = z
+  .object({ from: idSchema('brd_'), index: z.number().int().min(1) })
+  .strict()
+  .nullable()
+export type BoardGenerated = z.infer<typeof BoardGeneratedSchema>
+
+export const JointGeneratedSchema = z
+  .object({ from: idSchema('jnt_'), index: z.number().int().min(1) })
+  .strict()
+  .nullable()
+export type JointGenerated = z.infer<typeof JointGeneratedSchema>
+
+// What an op may say about `generated`: nothing. Only the evaluator makes copies, so input
+// (add_board, add_joint, an update_board patch) accepts only null or leaving it out. These keep
+// the stored type (`{ from, index } | null`) so a stored board or joint is still assignable to
+// the op input type (undo re-sends one), and refuse a non-null value when it is parsed.
+export const GENERATED_REFUSED_MESSAGE = 'generated copies are made by the rules; leave generated out'
+export const BoardGeneratedInputSchema = BoardGeneratedSchema.default(null).refine((v): boolean => v === null, {
+  message: GENERATED_REFUSED_MESSAGE,
+})
+export const JointGeneratedInputSchema = JointGeneratedSchema.default(null).refine((v): boolean => v === null, {
+  message: GENERATED_REFUSED_MESSAGE,
+})
+
+// ── Hardware ─────────────────────────────────────────────────────────────────
+
+export const HardwareTypeSchema = z
+  .object({
+    name: z.string(),
+    kind: z.enum(['butt_hinge', 'knob', 'bar_pull', 'pocket_hanger', 'flush_pull', 'edge_pull']),
+    size: z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]), // [u, v, out]
+    unit_cost: z.number().nonnegative().nullable().default(null),
+    supplier: z.string().nullable().default(null),
+  })
+  .strict()
+export type HardwareType = z.infer<typeof HardwareTypeSchema>
+
+// A distance from one edge of the face, along one of its two directions.
+const HardwareOffsetSchema = z
+  .object({ from: z.enum(['min', 'max']), dist: z.number().nonnegative() })
+  .strict()
+
+export const HardwarePlacementSchema = z
+  .object({
+    id: idSchema('hwp_'),
+    type: HardwareTypeSchema,
+    on: idSchema('brd_'),
+    // Board-local X−, X+, Y−, Y+, Z−, Z+.
+    face: z.enum(['left', 'right', 'bottom', 'top', 'back', 'front']),
+    // Measured from the door's edges (Task 9).
+    u: HardwareOffsetSchema,
+    v: HardwareOffsetSchema,
+  })
+  .strict()
+export type HardwarePlacement = z.infer<typeof HardwarePlacementSchema>

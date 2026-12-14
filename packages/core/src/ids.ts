@@ -26,5 +26,8 @@ export const makeEdgeGrooveId = () => make('egv_')
 export const makeEdgeProfileId = () => make('epf_')
 export const makeGroupId = () => make('grp_')
 export const makeHardwareId = () => make('hdw_')
+export const makeOpeningId = () => make('opn_')
+export const makeHardwarePlacementId = () => make('hwp_')
+export const makeLibraryId = () => make('lib_')
 
 // Species ids are semantic slugs (spc_red_oak), not nanoid — created manually.

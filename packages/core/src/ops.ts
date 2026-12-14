@@ -2,16 +2,19 @@ import { z } from 'zod'
 import { idSchema } from './ids.js'
 import { BoardSchema, BoardTransformSchema } from './board.js'
 import { jointVariants } from './joint.js'
+import { LinksSchema, BoardGeneratedInputSchema, JointGeneratedInputSchema } from './rules/schema.js'
 
 // ── Board input / patch ──────────────────────────────────────────────────────
 
-// id optional — server assigns when omitted (§4.1)
-export const BoardInputSchema = BoardSchema.extend({ id: idSchema('brd_').optional() })
+// id optional — server assigns when omitted (§4.1). `generated` is refused when set: copies are
+// made only by the rules evaluator, never added by hand.
+export const BoardInputSchema = BoardSchema.extend({ id: idSchema('brd_').optional(), generated: BoardGeneratedInputSchema })
 export type BoardInput = z.infer<typeof BoardInputSchema>
 
 // Every board field is patchable except id. This is also the only channel for
 // editing edge_grooves, glue_up, and panel_fit — there are no dedicated ops for them (§4.1).
-export const BoardPatchSchema = BoardSchema.omit({ id: true }).partial()
+// `generated` is the exception: a patch cannot turn a board into a rules copy (null is fine).
+export const BoardPatchSchema = BoardSchema.omit({ id: true }).partial().extend({ generated: BoardGeneratedInputSchema.optional() })
 export type BoardPatch = z.infer<typeof BoardPatchSchema>
 
 // ── Joint input / patch ──────────────────────────────────────────────────────
@@ -22,6 +25,10 @@ const jointInputBase = z
     a: idSchema('brd_'),
     b: idSchema('brd_'),
     enabled: z.boolean().default(true),
+    // Same fields as the stored joint, so undo can re-send a stored joint as add_joint input
+    // (web/src/lib/clientOps.ts). A non-null `generated` is refused: only the evaluator makes copies.
+    links: LinksSchema.default({}),
+    generated: JointGeneratedInputSchema,
   })
   .strict()
 

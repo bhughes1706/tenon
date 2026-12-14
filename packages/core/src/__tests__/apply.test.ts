@@ -22,6 +22,10 @@ const BOARD: NewBoard = {
   edge_grooves: [],
   edge_profiles: [],
   panel_fit: null,
+  place: null,
+  links: {},
+  generated: null,
+  shape_note: null,
 }
 
 const START: Model = {
@@ -33,6 +37,9 @@ const START: Model = {
   boards: [],
   joints: [],
   groups: [],
+  piece: null,
+  openings: [],
+  hardware: [],
   meta: { notes: '', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' },
 }
 

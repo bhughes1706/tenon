@@ -50,6 +50,10 @@ export function AddBoardDialog({
       edge_grooves: [],
       edge_profiles: [],
       panel_fit: null,
+      place: null,
+      links: {},
+      generated: null,
+      shape_note: null,
     }
     void useModelStore.getState().addBoard(board)
     useModelStore.getState().requestView('iso')

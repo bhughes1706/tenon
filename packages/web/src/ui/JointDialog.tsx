@@ -164,8 +164,11 @@ function JointDialogBody({ model, initialA, initialB, precision, onClose }: {
       name: 'joint-preview',
       units: 'in',
       boards: [a, b],
-      joints: [{ id: PREVIEW_JOINT_ID, type, a: a.id, b: b.id, enabled: true, params } as Model['joints'][number]],
+      joints: [{ id: PREVIEW_JOINT_ID, type, a: a.id, b: b.id, enabled: true, params, links: {}, generated: null } as Model['joints'][number]],
       groups: [],
+      piece: null,
+      openings: [],
+      hardware: [],
       meta: model.meta,
     }
     let cancelled = false
@@ -204,7 +207,7 @@ function JointDialogBody({ model, initialA, initialB, precision, onClose }: {
     if (!hadCollision) return false
     const candidate: Model = {
       ...model,
-      joints: [...model.joints, { id: PREVIEW_JOINT_ID, type, a: a.id, b: b.id, enabled: true, params } as Model['joints'][number]],
+      joints: [...model.joints, { id: PREVIEW_JOINT_ID, type, a: a.id, b: b.id, enabled: true, params, links: {}, generated: null } as Model['joints'][number]],
     }
     return !recomputeWarnings(candidate).some(
       (w) => w.code === 'UNRESOLVED_COLLISION' && w.boards?.includes(a.id) && w.boards?.includes(b.id),
@@ -254,7 +257,7 @@ function JointDialogBody({ model, initialA, initialB, precision, onClose }: {
       return
     }
     const id = makeJointId()
-    const op = { op: 'add_joint', joint: { id, type, a: a.id, b: b.id, enabled: true, params: parsed.data } } as unknown as Op
+    const op = { op: 'add_joint', joint: { id, type, a: a.id, b: b.id, enabled: true, params: parsed.data, links: {}, generated: null } } as unknown as Op
     const ok = await dispatch([op])
     setSaving(false)
     if (ok) {
