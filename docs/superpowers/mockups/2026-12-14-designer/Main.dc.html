@@ -1,0 +1,2339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tenon designer: the pocket door</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#E3E7EB}
+a{color:#5B3FD1}a:hover{color:#4128A8}
+.app,.app *{box-sizing:border-box}
+.app{font-family:'Instrument Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;color:#1D2228;background:#E3E7EB;height:100vh;min-height:600px;display:grid;grid-template-rows:56px minmax(0,1fr) 88px;font-size:14px;line-height:1.4;position:relative;overflow:hidden}
+.app button{font-family:inherit;color:inherit}
+.app button:focus-visible,.app input:focus-visible{outline:2px solid #5B3FD1;outline-offset:2px}
+:where(.app) :where(h1,h2,h3,p){margin:0}
+.top{background:#20252B;color:#F3F4F6;display:flex;align-items:center;gap:20px;padding:0 14px 0 20px;min-width:0}
+.brand{font-weight:700;font-size:18px;font-stretch:80%;letter-spacing:.02em}
+.piece{display:flex;align-items:baseline;gap:12px;min-width:0;flex:1 1 auto}
+.pname{font-size:17px;font-weight:600;white-space:nowrap}
+.pfrom{color:#AFB7C0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tb{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:8px;border:1px solid #3B434C;background:#2A3037;color:#F3F4F6;cursor:pointer;font-size:13.5px;font-weight:500}
+.tb:hover{background:#343B43}
+.tb:disabled{opacity:.4;cursor:default}
+.tb.primary{background:#F3F4F6;color:#1D2228;border-color:#F3F4F6;font-weight:600}
+.tb.primary:hover{background:#FFFFFF}
+.tb svg{width:16px;height:16px;flex:0 0 auto}
+.main{display:grid;grid-template-columns:264px minmax(0,1fr) 404px;min-height:0}
+.nums{background:#F7F8F9;border-right:1px solid #CDD3D9;overflow:auto;padding:18px 16px 28px}
+.nums h2{font-size:16px;font-weight:650}
+.lede{margin-top:3px;color:#56606B;font-size:13px}
+.grp{margin-top:14px;padding-top:10px;border-top:1px solid #DDE2E6}
+.grp h3{font-size:12.5px;font-weight:600;color:#56606B;margin-bottom:4px}
+.nrow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:3px 8px;margin:0 -8px;border-radius:8px}
+.nrow.hot{background:#ECE8FB}
+.nrow.bad{background:#FBE9E1;box-shadow:inset 0 0 0 1.5px #C2410C}
+.nlab{font-size:14px}
+.nnote{font-size:13px;color:#56606B;padding:4px 0}
+.none{color:#56606B;font-size:13.5px}
+.nright{display:flex;align-items:center;gap:6px}
+.chip{display:inline-flex;align-items:center;height:32px;padding:0 10px;border-radius:7px;border:0;cursor:pointer;font-weight:600;font-size:15.5px;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1}
+.chip.yours{background:#5B3FD1;color:#FFFFFF}
+.chip.yours:hover{background:#4A2FBF}
+.chip.follows{background:#FFFFFF;color:#1D2228;box-shadow:inset 0 0 0 1px #9AA4AE}
+.chip.follows:hover{box-shadow:inset 0 0 0 1.5px #1D2228}
+.chip.const{background:transparent;color:#1D2228;cursor:default;padding:0 2px}
+.chip.result{background:#20252B;color:#FFFFFF;cursor:default}
+.chip:disabled{cursor:default}
+.chip.sm{height:26px;font-size:13.5px;padding:0 7px;border-radius:6px}
+.fr{display:inline-flex;flex-direction:column;align-items:stretch;text-align:center;font-size:.66em;line-height:1.02;margin:0 1px 0 3px}
+.fn{border-bottom:1.3px solid currentColor;padding:0 1px 1px}
+.fd{padding-top:1px}
+.u{font-weight:500;margin-left:1px;opacity:.85}
+.step{display:inline-flex;align-items:center;gap:4px}
+.sb{width:32px;height:32px;border-radius:7px;border:1px solid #B9C1C9;background:#FFFFFF;cursor:pointer;font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.sb:hover{border-color:#1D2228}
+.lnk{border:0;background:none;padding:4px 2px;color:#5B3FD1;cursor:pointer;font-size:13.5px;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.nin{width:108px;height:34px;border-radius:7px;border:2px solid #5B3FD1;padding:0 8px;font:inherit;font-size:15px;font-weight:600;color:#1D2228;background:#FFFFFF;font-variant-numeric:tabular-nums}
+.nin.sm{width:88px;height:30px;font-size:14px}
+.stage{position:relative;min-width:0;min-height:0;overflow:hidden;background:#E3E7EB}
+.draw{position:absolute;left:0;top:0;display:block;touch-action:none;cursor:grab;user-select:none}
+.draw.dragging{cursor:grabbing}
+.draw.armed{cursor:crosshair}
+.stagebar{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;pointer-events:none}
+.stagebar > *{pointer-events:auto}
+.seg{display:inline-flex;background:#FFFFFF;border-radius:9px;padding:3px;gap:2px;box-shadow:0 0 0 1px #C3CAD1}
+.seg button{height:32px;padding:0 12px;border:0;border-radius:7px;background:transparent;cursor:pointer;font-size:13.5px;font-weight:500}
+.seg button:hover{background:#EEF0F2}
+.seg button[aria-pressed="true"]{background:#20252B;color:#FFFFFF}
+.hint{position:absolute;left:14px;bottom:12px;color:#4D5661;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 28px)}
+.hint.armed{background:#FFFFFF;border-radius:9px;padding:6px 6px 6px 12px;box-shadow:0 0 0 1.5px #5B3FD1;color:#1D2228}
+.dl{position:absolute;transform:translate(-50%,-50%);z-index:2}
+.badge{position:absolute;transform:translate(-50%,-50%);width:20px;height:20px;border-radius:50%;background:linear-gradient(90deg,#20252B 50%,#FFFFFF 50%);box-shadow:0 0 0 2px #20252B;z-index:2}
+.why{position:absolute;z-index:6;background:#FFFFFF;border-radius:12px;padding:12px 14px 12px;box-shadow:0 0 0 1px #C3CAD1,0 14px 34px rgba(29,34,40,.18);width:max-content;max-width:440px}
+.whyhead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.whyhead strong{font-size:14.5px;flex:1 1 auto}
+.xb{width:30px;height:30px;border-radius:7px;border:0;background:#EEF0F2;cursor:pointer;font-size:17px;line-height:1}
+.eq{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 4px}
+.tok{display:flex;flex-direction:column;align-items:center;gap:3px}
+.tok small{font-size:11px;color:#56606B;max-width:84px;text-align:center;line-height:1.15}
+.op{font-size:16px;line-height:26px;color:#56606B;font-weight:500}
+.whyfoot{margin-top:10px;font-size:12px;color:#56606B;max-width:380px}
+.refuse{position:absolute;top:60px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 28px));background:#FFFFFF;border-radius:10px;box-shadow:0 0 0 2px #C2410C,0 12px 30px rgba(29,34,40,.16);padding:12px 14px;display:flex;gap:12px;align-items:flex-start;z-index:7}
+.rmsg{flex:1 1 auto;font-size:13.5px}
+.rmsg strong{color:#B23A0B}
+.ract{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.btn{height:34px;padding:0 12px;border-radius:8px;border:1px solid #B9C1C9;background:#FFFFFF;cursor:pointer;font-size:13.5px;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:#1D2228}
+.btn.primary{background:#20252B;border-color:#20252B;color:#FFFFFF}
+.btn.danger{color:#B23A0B;border-color:#E2B7A4}
+.side{background:#F7F8F9;border-left:1px solid #CDD3D9;overflow:auto;min-height:0}
+.card{background:#FFFFFF;border-bottom:1px solid #CDD3D9;padding:16px 18px 18px}
+.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.card h2{font-size:18px;font-weight:650}
+.sub{color:#56606B;font-size:13px;margin-top:2px}
+.place{margin-top:10px;font-size:13.5px}
+.ch{font-size:12.5px;font-weight:600;color:#56606B;margin:14px 0 6px}
+.joints{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.jb{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;border:1px solid #C3CAD1;background:#FFFFFF;cursor:pointer;text-align:left;min-height:52px}
+.jb:hover{border-color:#1D2228}
+.jb[aria-pressed="true"]{border-color:#20252B;box-shadow:inset 0 0 0 1px #20252B;background:#F4F5F6}
+.jb svg{width:44px;height:30px;flex:0 0 auto}
+.jl{display:block;font-weight:600;font-size:13.5px;line-height:1.2}
+.ja{display:block;font-size:12px;color:#56606B;line-height:1.2}
+.segs{display:inline-flex;background:#EEF0F2;border-radius:8px;padding:3px;gap:2px}
+.segs button{height:30px;padding:0 11px;border:0;border-radius:6px;background:transparent;cursor:pointer;font-size:13px;font-weight:500}
+.segs button[aria-pressed="true"]{background:#20252B;color:#FFFFFF}
+.eqrow{margin-top:8px}
+.eqname{font-size:12.5px;color:#56606B;margin-bottom:3px}
+.ok{margin-top:10px;font-size:13px;color:#2F5B3A}
+.warn{margin-top:10px;font-size:13px;color:#B23A0B;background:#FBE9E1;border-radius:8px;padding:8px 10px}
+.noteline{margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.noteline .mk{width:16px;height:16px;border-radius:50%;background:linear-gradient(90deg,#20252B 50%,#FFFFFF 50%);box-shadow:0 0 0 1.5px #20252B;flex:0 0 auto}
+.notein{flex:1 1 180px;height:34px;border-radius:7px;border:1px solid #9AA4AE;padding:0 8px;font:inherit;font-size:13.5px}
+.cut{padding:16px 18px 22px}
+.cut h2{font-size:16px;font-weight:650}
+.tablebox{overflow-x:auto;margin-top:10px}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13.5px}
+.t th,.t td{padding:8px 5px;border-bottom:1px solid #DDE2E6;text-align:left;vertical-align:top;font-weight:400}
+.t thead th{font-size:12px;color:#56606B;font-weight:600;border-bottom:1px solid #AEB7C0;padding-top:4px;padding-bottom:6px}
+.t td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;font-size:14.5px}
+.t tr.picked th,.t tr.picked td{background:#ECE8FB}
+.t tr.hot th,.t tr.hot td{background:#F3F0FD}
+.t tr.flashA th,.t tr.flashA td{animation:flashA 1.2s ease-out}
+.t tr.flashB th,.t tr.flashB td{animation:flashB 1.2s ease-out}
+@keyframes flashA{0%{background:#FFE7A3}100%{background:transparent}}
+@keyframes flashB{0%{background:#FFE7A3}100%{background:transparent}}
+.rowpick{border:0;background:none;padding:0;cursor:pointer;font-weight:600;font-size:14px;text-align:left}
+.rowpick:hover{text-decoration:underline;text-underline-offset:2px}
+.rnote{display:block;font-size:12px;color:#56606B;line-height:1.3;margin-top:2px}
+.rwarn{display:block;font-size:12px;color:#B23A0B;line-height:1.3;margin-top:4px;font-weight:600}
+.num{display:inline-flex;align-items:center;justify-content:flex-end}
+.bf{margin-top:10px;font-size:13px;color:#3E4751}
+.hwt{margin-top:2px}
+.empty{font-size:13px;color:#56606B}
+.fine{margin-top:16px;font-size:12px;color:#56606B}
+.tray{background:#F7F8F9;border-top:1px solid #CDD3D9;display:flex;align-items:center;gap:16px;padding:0 16px;overflow-x:auto;min-width:0}
+.trayhint{font-size:13px;color:#4D5661;max-width:190px;flex:0 0 auto;line-height:1.3}
+.hwlist{display:flex;gap:8px;flex:0 0 auto}
+.hwb{display:flex;align-items:center;gap:9px;height:62px;padding:0 14px 0 8px;border-radius:10px;border:1px solid #C3CAD1;background:#FFFFFF;cursor:grab;touch-action:none;text-align:left;user-select:none}
+.hwb:hover{border-color:#1D2228}
+.hwb[aria-pressed="true"]{border-color:#5B3FD1;box-shadow:inset 0 0 0 1.5px #5B3FD1}
+.hwb svg{width:38px;height:38px;flex:0 0 auto}
+.hwn{display:block;font-size:13.5px;font-weight:600;line-height:1.2;white-space:nowrap}
+.hws{display:block;font-size:12px;color:#56606B;line-height:1.2}
+.ghost{position:fixed;z-index:40;pointer-events:none;transform:translate(14px,10px);background:#5B3FD1;color:#FFFFFF;border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.scrim{position:absolute;inset:0;background:rgba(24,28,33,.5);z-index:30;display:flex;align-items:flex-start;justify-content:center;padding:70px 24px 24px}
+.shelf{background:#F7F8F9;border-radius:14px;width:min(1040px,100%);padding:20px 22px 24px;max-height:100%;overflow:auto}
+.shelfhead{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.shelfhead h2{font-size:19px;font-weight:650}
+.ledge{display:flex;align-items:flex-end;overflow-x:auto;margin-top:18px;padding-bottom:4px}
+.item{display:flex;flex-direction:column;align-items:center;flex:0 0 auto}
+.pic{height:236px;display:flex;align-items:flex-end;justify-content:center;padding:0 22px;border-bottom:7px solid #8C6A43;min-width:150px}
+.iname{margin-top:10px;font-weight:600;font-size:14px;text-align:center}
+.isize{font-size:12.5px;color:#56606B;text-align:center;min-height:17px}
+.itag{font-size:12px;color:#5B3FD1;font-weight:600;min-height:16px;text-align:center}
+.usebtn{margin-top:8px}
+.savepop{position:absolute;top:62px;right:14px;z-index:25;background:#FFFFFF;border-radius:12px;padding:16px;width:340px;box-shadow:0 0 0 1px #C3CAD1,0 16px 36px rgba(29,34,40,.2)}
+.savepop label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.sin{width:100%;height:38px;border-radius:8px;border:2px solid #5B3FD1;padding:0 10px;font:inherit;font-size:14.5px}
+.rowbtns{display:flex;gap:8px;margin-top:12px}
+.toast{position:absolute;left:50%;bottom:102px;transform:translateX(-50%);background:#20252B;color:#FFFFFF;border-radius:10px;padding:10px 16px;z-index:28;font-size:13.5px;max-width:calc(100% - 40px)}
+.lstep{display:flex;flex-direction:column;align-items:center;gap:2px;background:#FFFFFF;border-radius:10px;padding:4px;box-shadow:0 0 0 1px #C3CAD1,0 3px 8px rgba(29,34,40,.14)}
+.lstep.hot{box-shadow:0 0 0 2px #5B3FD1,0 3px 8px rgba(29,34,40,.14)}
+.lname{font-size:11.5px;font-weight:600;color:#3E4751;line-height:1.15;white-space:nowrap;padding:0 4px}
+.lrow{display:flex;align-items:center;gap:3px}
+.lstep .chip.sm{font-size:15px;height:28px}
+.chip.hot{box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #5B3FD1}
+.job{color:#AFB7C0;font-size:13px;white-space:nowrap}
+.tabs{display:flex;gap:4px;min-width:0;overflow-x:auto}
+.tab{height:34px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:#D5DAE0;cursor:pointer;font-size:14px;font-weight:500;white-space:nowrap}
+.tab:hover{background:#2A3037}
+.tab.on{background:#343B43;border-color:#4A535D;color:#FFFFFF;font-weight:650}
+.saved{display:inline-flex;align-items:center;gap:6px;color:#AFB7C0;font-size:12.5px;white-space:nowrap}
+.saved svg{width:14px;height:14px;flex:0 0 auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.look{width:30px;height:30px;border-radius:50%;border:1px solid #C3CAD1;background:#FFFFFF;color:#5B3FD1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;flex:0 0 auto}
+.look:hover{border-color:#5B3FD1}
+.look svg{width:15px;height:15px}
+.segs.wide{display:flex}
+.segs.wide button{flex:1 1 0;padding:0 6px}
+.changed{position:sticky;bottom:0;background:#20252B;color:#FFFFFF;padding:10px 18px 12px;font-size:12.5px;line-height:1.35;display:flex;flex-direction:column;gap:2px;z-index:2}
+.changed strong{font-size:12.5px;font-weight:650;color:#FFE7A3}
+.lay td,.lay th{font-variant-numeric:tabular-nums}
+.layn{margin-top:2px;font-size:12px;color:#56606B}
+.stepper{display:inline-flex;align-items:center;gap:6px}
+.stepper .cnt{min-width:24px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.sb.xs{width:28px;height:28px;border-radius:7px;font-size:17px;border-color:#D3D9DF}
+.chip.short{background:#FFFFFF;color:#B23A0B;box-shadow:inset 0 0 0 1.5px #C2410C}
+.chip.short:hover{box-shadow:inset 0 0 0 2px #B23A0B}
+.pre{font-size:12.5px;font-weight:600;margin-right:3px}
+.pin{position:absolute;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;border:0;padding:0;background:#5B3FD1;color:#FFFFFF;box-shadow:0 0 0 3px #FFFFFF,0 4px 12px rgba(29,34,40,.28);cursor:pointer;z-index:3;display:inline-flex;align-items:center;justify-content:center}
+.pin:hover{background:#4A2FBF}
+.pin svg{width:18px;height:18px}
+.jbar{position:absolute;top:12px;left:12px;right:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;pointer-events:none;z-index:4}
+.jbar > *{pointer-events:auto}
+.jbar .seg button{padding:0 9px}
+.jbar .grow{flex:1 1 0;min-width:0;pointer-events:none}
+.refuse.low{top:62px}
+.facts{border-top:1px solid #EEF0F2}
+.fact{display:grid;grid-template-columns:minmax(0,44%) minmax(0,1fr);gap:12px;padding:7px 0;border-bottom:1px solid #EEF0F2;font-size:13px;line-height:1.35}
+.fk{color:#56606B}
+.fact.bad .fv{color:#B23A0B;font-weight:600}
+@media (max-width: 1100px){
+.app{height:auto;min-height:0;grid-template-rows:auto auto auto;overflow:visible}
+.top{flex-wrap:wrap;padding:10px 14px;gap:10px}
+.main{grid-template-columns:minmax(0,1fr)}
+.stage{height:560px;order:-1}
+.nums,.side{border:0;border-top:1px solid #CDD3D9;overflow:visible}
+.tray{padding:12px 16px}
+}
+@media (prefers-reduced-motion: reduce){.t tr.flashA th,.t tr.flashA td,.t tr.flashB th,.t tr.flashB td{animation:none}}
+</style>
+</helmet>
+<div class="app" onKeyDown="{{onAppKey}}">
+  <header class="top">
+    <div class="brand">Tenon</div>
+    <div class="piece">
+      <h1 class="sr">{{docName}}</h1>
+      <span class="job">{{job}}</span>
+      <nav class="tabs" aria-label="Doors in this job">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="1">
+          <button class="{{t.cls}}" onClick="{{t.pick}}" aria-current="{{t.current}}">{{t.name}}</button>
+        </sc-for>
+      </nav>
+      <span class="saved"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>{{savedText}}</span>
+    </div>
+    <div class="topacts">
+      <button class="tb" onClick="{{undo}}" disabled="{{noUndo}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Undo</button>
+      <button class="tb" onClick="{{redo}}" disabled="{{noRedo}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Redo</button>
+      <button class="tb" onClick="{{openShelf}}">Doors shelf</button>
+      <button class="tb" onClick="{{startSave}}">Save as a new style</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside class="nums" aria-label="Your numbers">
+      <h2>Your numbers</h2>
+      <p class="lede">Every other size on the door follows from these.</p>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+        <section class="grp">
+          <h3>{{g.label}}</h3>
+          <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+            <div class="nrow {{r.cls}}" onMouseEnter="{{r.enter}}" onMouseLeave="{{r.leave}}">
+              <sc-if value="{{r.isNote}}" hint-placeholder-val="{{false}}">
+                <p class="nnote">{{r.text}}</p>
+              </sc-if>
+              <sc-if value="{{r.isField}}" hint-placeholder-val="{{true}}">
+                <span class="nlab" id="{{r.labId}}">{{r.label}}</span>
+                <div class="nright">
+                  <sc-if value="{{r.editing}}" hint-placeholder-val="{{false}}">
+                    <input class="nin" aria-labelledby="{{r.labId}}" value="{{editDraft}}" onChange="{{onDraft}}" onKeyDown="{{onEditKey}}" onBlur="{{onEditBlur}}" onFocus="{{selectAll}}" autoFocus="{{true}}" inputMode="decimal">
+                  </sc-if>
+                  <sc-if value="{{r.showChip}}" hint-placeholder-val="{{true}}">
+                    <button class="chip yours" onClick="{{r.edit}}" aria-label="{{r.aria}}"><span>{{r.f.w}}</span><sc-if value="{{r.f.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{r.f.n}}</span><span class="fd">{{r.f.d}}</span></span></sc-if><span class="u">″</span></button>
+                  </sc-if>
+                  <sc-if value="{{r.canLook}}" hint-placeholder-val="{{false}}">
+                    <button class="look" onClick="{{r.look}}" aria-label="{{r.lookAria}}" title="{{r.lookAria}}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12.6 12.6 17 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path></svg></button>
+                  </sc-if>
+                  <sc-if value="{{r.showStep}}" hint-placeholder-val="{{false}}">
+                    <div class="step">
+                      <button class="sb" onClick="{{r.dec}}" aria-label="One fewer middle rail">−</button>
+                      <button class="chip yours" onClick="{{r.edit}}" aria-label="{{r.aria}}">{{r.count}}</button>
+                      <button class="sb" onClick="{{r.inc}}" aria-label="One more middle rail">+</button>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{r.showAdd}}" hint-placeholder-val="{{false}}">
+                    <span class="none">None</span>
+                    <button class="lnk" onClick="{{r.add}}">Add one</button>
+                  </sc-if>
+                </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </section>
+      </sc-for>
+    </aside>
+
+    <section class="stage" ref="{{stageRef}}" aria-label="The door">
+      <svg class="draw {{drawCls}}" width="{{stageW}}" height="{{stageH}}" viewBox="{{viewBox}}" role="img" aria-label="{{drawLabel}}" onPointerDown="{{onStageDown}}" onPointerMove="{{onStageMove}}" onPointerUp="{{onStageUp}}" onPointerLeave="{{onStageLeave}}" onPointerCancel="{{onStageCancel}}">
+        <rect x="0" y="0" width="{{stageW}}" height="{{stageH}}" fill="#E3E7EB" data-bg="1"></rect>
+        <sc-for list="{{faces}}" as="f" hint-placeholder-count="0">
+          <path d="{{f.d}}" fill="{{f.fill}}" stroke="{{f.stroke}}" stroke-width="{{f.sw}}" stroke-linejoin="round" data-part="{{f.part}}" data-axis="{{f.axis}}" data-sign="{{f.sign}}"></path>
+        </sc-for>
+        <sc-for list="{{dashes}}" as="d" hint-placeholder-count="0">
+          <path d="{{d.d}}" fill="none" stroke="#56606B" stroke-width="1.4" stroke-dasharray="5 4" stroke-linejoin="round" pointer-events="none"></path>
+        </sc-for>
+        <sc-for list="{{dimLines}}" as="l" hint-placeholder-count="0">
+          <path d="{{l.d}}" fill="none" stroke="{{l.color}}" stroke-width="{{l.w}}" stroke-linecap="round" pointer-events="none"></path>
+        </sc-for>
+      </svg>
+
+      <sc-for list="{{badges}}" as="b" hint-placeholder-count="0">
+        <div class="badge" style="left: {{b.x}}px; top: {{b.y}}px" title="{{b.text}}" aria-label="{{b.text}}"></div>
+      </sc-for>
+
+      <sc-for list="{{labels}}" as="l" hint-placeholder-count="0">
+        <div class="dl" style="left: {{l.x}}px; top: {{l.y}}px" onMouseEnter="{{l.enter}}" onMouseLeave="{{l.leave}}">
+          <sc-if value="{{l.editing}}" hint-placeholder-val="{{false}}">
+            <input class="nin sm" aria-label="{{l.aria}}" value="{{editDraft}}" onChange="{{onDraft}}" onKeyDown="{{onEditKey}}" onBlur="{{onEditBlur}}" onFocus="{{selectAll}}" autoFocus="{{true}}" inputMode="decimal">
+          </sc-if>
+          <sc-if value="{{l.showStep}}" hint-placeholder-val="{{false}}">
+            <div class="lstep {{l.hotCls}}">
+              <span class="lname">{{l.name}}</span>
+              <div class="lrow">
+                <button class="sb xs" onClick="{{l.dec}}" aria-label="{{l.decAria}}" title="{{l.decAria}}">−</button>
+                <button class="chip sm {{l.cls}}" onClick="{{l.click}}" aria-label="{{l.aria}}" title="{{l.aria}}"><span>{{l.f.w}}</span><sc-if value="{{l.f.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{l.f.n}}</span><span class="fd">{{l.f.d}}</span></span></sc-if><span class="u">″</span></button>
+                <button class="sb xs" onClick="{{l.inc}}" aria-label="{{l.incAria}}" title="{{l.incAria}}">+</button>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{l.showChip}}" hint-placeholder-val="{{true}}">
+            <button class="chip sm {{l.cls}} {{l.hotCls}}" onClick="{{l.click}}" aria-label="{{l.aria}}" title="{{l.aria}}"><sc-if value="{{l.hasPre}}" hint-placeholder-val="{{false}}"><span class="pre">{{l.pre}}</span></sc-if><span>{{l.f.w}}</span><sc-if value="{{l.f.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{l.f.n}}</span><span class="fd">{{l.f.d}}</span></span></sc-if><span class="u">″</span></button>
+          </sc-if>
+        </div>
+      </sc-for>
+
+      <sc-for list="{{pins}}" as="p" hint-placeholder-count="0">
+        <button class="pin" style="left: {{p.x}}px; top: {{p.y}}px" onClick="{{p.open}}" aria-label="{{p.aria}}" title="{{p.aria}}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12.6 12.6 17 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path></svg></button>
+      </sc-for>
+
+      <sc-if value="{{notJoint}}" hint-placeholder-val="{{true}}">
+        <div class="stagebar">
+          <div class="seg" role="group" aria-label="View">
+            <button onClick="{{viewCorner}}" aria-pressed="{{isCorner}}">Corner</button>
+            <button onClick="{{viewFront}}" aria-pressed="{{isFront}}">Front</button>
+            <button onClick="{{viewSide}}" aria-pressed="{{isSide}}">Side</button>
+            <button onClick="{{viewTop}}" aria-pressed="{{isTop}}">Top</button>
+          </div>
+          <div class="seg">
+            <button onClick="{{toggleApart}}" aria-pressed="{{apart}}">Pull the parts apart</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{inJoint}}" hint-placeholder-val="{{false}}">
+        <div class="jbar">
+          <button class="btn" onClick="{{closeJoint}}">Whole door</button>
+          <div class="seg" role="group" aria-label="How the joint is shown">
+            <button onClick="{{jApart}}" aria-pressed="{{jIsApart}}">Apart</button>
+            <button onClick="{{jTogether}}" aria-pressed="{{jIsTogether}}">Together</button>
+            <button onClick="{{jCut}}" aria-pressed="{{jIsCut}}">Cut in half</button>
+          </div>
+          <div class="seg" role="group" aria-label="View">
+            <button onClick="{{viewCorner}}" aria-pressed="{{isCorner}}">Corner</button>
+            <button onClick="{{viewFront}}" aria-pressed="{{isFront}}">Front</button>
+            <button onClick="{{viewSide}}" aria-pressed="{{isSide}}">Side</button>
+            <button onClick="{{viewTop}}" aria-pressed="{{isTop}}">Top</button>
+          </div>
+          <span class="grow"></span>
+          <button class="btn" onClick="{{nextJoint}}" aria-label="{{jNext}}" title="{{jNext}}">Next joint</button>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{hasRefusal}}" hint-placeholder-val="{{false}}">
+        <div class="refuse {{refuseCls}}" role="alert">
+          <p class="rmsg"><strong>Not changed.</strong> {{refusalMsg}}</p>
+          <div class="ract">
+            <sc-if value="{{refusalHasFix}}" hint-placeholder-val="{{false}}">
+              <button class="btn primary" onClick="{{refusalFix}}">{{refusalFixLabel}}</button>
+            </sc-if>
+            <button class="btn" onClick="{{dismissRefusal}}">OK</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{hasWhy}}" hint-placeholder-val="{{false}}">
+        <div class="why" style="left: {{whyX}}px; top: {{whyY}}px" role="dialog" aria-label="{{whyTitle}}">
+          <div class="whyhead">
+            <sc-if value="{{whyCanBack}}" hint-placeholder-val="{{false}}">
+              <button class="lnk" onClick="{{whyBack}}">Back</button>
+            </sc-if>
+            <strong>{{whyTitle}}</strong>
+            <button class="xb" onClick="{{closeWhy}}" aria-label="Close">×</button>
+          </div>
+          <div class="eq">
+            <sc-for list="{{whyToks}}" as="t" hint-placeholder-count="5">
+              <sc-if value="{{t.isOp}}" hint-placeholder-val="{{false}}">
+                <span class="op">{{t.s}}</span>
+              </sc-if>
+              <sc-if value="{{t.isNum}}" hint-placeholder-val="{{true}}">
+                <div class="tok">
+                  <button class="chip sm {{t.cls}}" onClick="{{t.click}}" disabled="{{t.inert}}" aria-label="{{t.aria}}"><sc-if value="{{t.isIn}}" hint-placeholder-val="{{true}}"><span>{{t.f.w}}</span><sc-if value="{{t.f.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{t.f.n}}</span><span class="fd">{{t.f.d}}</span></span></sc-if><span class="u">″</span></sc-if><sc-if value="{{t.isPlain}}" hint-placeholder-val="{{false}}"><span>{{t.plain}}</span></sc-if></button>
+                  <small>{{t.label}}</small>
+                </div>
+              </sc-if>
+            </sc-for>
+          </div>
+          <p class="whyfoot">Violet numbers are yours: click one to change it. Click a white one to see where it comes from.</p>
+        </div>
+      </sc-if>
+
+      <div class="hint {{hintCls}}">
+        <span>{{hintText}}</span>
+        <sc-if value="{{isArmed}}" hint-placeholder-val="{{false}}">
+          <button class="btn" onClick="{{disarm}}">Cancel</button>
+        </sc-if>
+      </div>
+    </section>
+
+    <aside class="side" aria-label="The picked part and the cut list">
+      <section class="card">
+        <div class="cardhead">
+          <h2>{{card.title}}</h2>
+          <sc-if value="{{card.canClear}}" hint-placeholder-val="{{false}}">
+            <button class="lnk" onClick="{{unpick}}">{{card.clearLabel}}</button>
+          </sc-if>
+        </div>
+        <p class="sub">{{card.sub}}</p>
+        <p class="place">{{card.place}}</p>
+
+        <sc-if value="{{card.isRail}}" hint-placeholder-val="{{false}}">
+          <h3 class="ch">{{card.endsTitle}}</h3>
+          <sc-if value="{{card.compact}}" hint-placeholder-val="{{false}}">
+            <div class="segs wide" role="group" aria-label="Joint">
+              <sc-for list="{{card.joints}}" as="j" hint-placeholder-count="5">
+                <button onClick="{{j.pick}}" aria-pressed="{{j.pressed}}" title="{{j.add}}">{{j.short}}</button>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{card.showDepth}}" hint-placeholder-val="{{false}}">
+            <h3 class="ch">Tenons on every rail</h3>
+            <div class="segs" role="group" aria-label="How far the tenons go">
+              <button onClick="{{setBlind}}" aria-pressed="{{card.isBlind}}">Blind</button>
+              <button onClick="{{setThrough}}" aria-pressed="{{card.isThrough}}">Through, showing on the edge</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{card.canResetHaunch}}" hint-placeholder-val="{{false}}">
+            <div class="rowbtns"><button class="lnk" onClick="{{resetHaunch}}">{{card.resetHaunchLabel}}</button></div>
+          </sc-if>
+          <sc-if value="{{card.full}}" hint-placeholder-val="{{true}}">
+          <div class="joints">
+            <sc-for list="{{card.joints}}" as="j" hint-placeholder-count="5">
+              <button class="jb" onClick="{{j.pick}}" aria-pressed="{{j.pressed}}">
+                <sc-if value="{{j.isMT}}" hint-placeholder-val="{{true}}">
+                  <svg viewBox="0 0 64 40" aria-hidden="true"><rect x="24" y="7" width="38" height="26" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect><rect x="8" y="14" width="16" height="12" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect></svg>
+                </sc-if>
+                <sc-if value="{{j.isTwin}}" hint-placeholder-val="{{false}}">
+                  <svg viewBox="0 0 64 40" aria-hidden="true"><rect x="24" y="7" width="38" height="26" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect><rect x="8" y="10" width="16" height="7" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect><rect x="8" y="23" width="16" height="7" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect></svg>
+                </sc-if>
+                <sc-if value="{{j.isStub}}" hint-placeholder-val="{{false}}">
+                  <svg viewBox="0 0 64 40" aria-hidden="true"><rect x="24" y="7" width="38" height="26" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect><rect x="17" y="7" width="7" height="26" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect></svg>
+                </sc-if>
+                <sc-if value="{{j.isLoose}}" hint-placeholder-val="{{false}}">
+                  <svg viewBox="0 0 64 40" aria-hidden="true"><rect x="24" y="7" width="38" height="26" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect><rect x="8" y="14" width="30" height="12" fill="#F6EEDB" stroke="#20252B" stroke-width="1.3"></rect></svg>
+                </sc-if>
+                <sc-if value="{{j.isButt}}" hint-placeholder-val="{{false}}">
+                  <svg viewBox="0 0 64 40" aria-hidden="true"><rect x="24" y="7" width="38" height="26" fill="#E9D2A6" stroke="#20252B" stroke-width="1.3"></rect><path d="M6 20h26" fill="none" stroke="#20252B" stroke-width="1.3" stroke-dasharray="3 3"></path></svg>
+                </sc-if>
+                <span><span class="jl">{{j.label}}</span><span class="ja">{{j.add}}</span></span>
+              </button>
+            </sc-for>
+          </div>
+          </sc-if>
+          <sc-if value="{{card.canJoint}}" hint-placeholder-val="{{false}}">
+            <div class="rowbtns"><button class="btn" onClick="{{openPickedJoint}}">See this joint up close</button></div>
+          </sc-if>
+        </sc-if>
+
+        <sc-if value="{{card.hasFacts}}" hint-placeholder-val="{{false}}">
+          <h3 class="ch">What you see</h3>
+          <div class="facts">
+            <sc-for list="{{card.facts}}" as="x" hint-placeholder-count="5">
+              <div class="fact {{x.cls}}"><span class="fk">{{x.k}}</span><span class="fv">{{x.v}}</span></div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{card.isDoor}}" hint-placeholder-val="{{true}}">
+          <h3 class="ch">Wood</h3>
+          <div class="segs" role="group" aria-label="Wood">
+            <sc-for list="{{woods}}" as="w" hint-placeholder-count="2">
+              <button onClick="{{w.pick}}" aria-pressed="{{w.pressed}}">{{w.name}}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{card.isSlab}}" hint-placeholder-val="{{false}}">
+          <h3 class="ch">Glued from</h3>
+          <div class="stepper">
+            <button class="sb" onClick="{{stripsDec}}" aria-label="One fewer strip">−</button>
+            <span class="cnt">{{strips}}</span><span>strips</span>
+            <button class="sb" onClick="{{stripsInc}}" aria-label="One more strip">+</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{card.isMid}}" hint-placeholder-val="{{false}}">
+          <h3 class="ch">How many</h3>
+          <div class="step">
+            <button class="sb" onClick="{{midDec}}" aria-label="One fewer middle rail">−</button>
+            <button class="chip yours" onClick="{{editMidCount}}" aria-label="Middle rails, change">{{midCount}}</button>
+            <button class="sb" onClick="{{midInc}}" aria-label="One more middle rail">+</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{card.isPanel}}" hint-placeholder-val="{{false}}">
+          <h3 class="ch">Stock</h3>
+          <div class="segs" role="group" aria-label="How the panel stock is sawn">
+            <button onClick="{{setFlat}}" aria-pressed="{{isFlat}}">Flat-sawn</button>
+            <button onClick="{{setQuarter}}" aria-pressed="{{isQuarter}}">Quartersawn</button>
+          </div>
+          <h3 class="ch">Cut when the stock is</h3>
+          <div class="segs" role="group" aria-label="How damp the stock is when you cut the panels">
+            <button onClick="{{setDry}}" aria-pressed="{{isDry}}">Dry</button>
+            <button onClick="{{setMidDamp}}" aria-pressed="{{isMidDamp}}">In between</button>
+            <button onClick="{{setHumid}}" aria-pressed="{{isHumid}}">Humid</button>
+          </div>
+          <h3 class="ch">Grain runs</h3>
+          <div class="segs" role="group" aria-label="Which way the panel grain runs">
+            <button onClick="{{setAcross}}" aria-pressed="{{isAcross}}">Across the door</button>
+            <button onClick="{{setUpDown}}" aria-pressed="{{isUpDown}}">Up and down</button>
+          </div>
+          <h3 class="ch">Glued from</h3>
+          <div class="stepper">
+            <button class="sb" onClick="{{stripsDec}}" aria-label="One fewer strip">−</button>
+            <span class="cnt">{{strips}}</span><span>strips</span>
+            <button class="sb" onClick="{{stripsInc}}" aria-label="One more strip">+</button>
+          </div>
+          <h3 class="ch">Blank for each panel</h3>
+          <sc-for list="{{card.eqs}}" as="e" hint-placeholder-count="3">
+            <div class="eqrow">
+              <p class="eqname">{{e.name}}</p>
+              <div class="eq">
+                <sc-for list="{{e.toks}}" as="t" hint-placeholder-count="5">
+                  <sc-if value="{{t.isOp}}" hint-placeholder-val="{{false}}">
+                    <span class="op">{{t.s}}</span>
+                  </sc-if>
+                  <sc-if value="{{t.isNum}}" hint-placeholder-val="{{true}}">
+                    <div class="tok">
+                      <button class="chip sm {{t.cls}}" onClick="{{t.click}}" disabled="{{t.inert}}" aria-label="{{t.aria}}"><sc-if value="{{t.isIn}}" hint-placeholder-val="{{true}}"><span>{{t.f.w}}</span><sc-if value="{{t.f.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{t.f.n}}</span><span class="fd">{{t.f.d}}</span></span></sc-if><span class="u">″</span></sc-if><sc-if value="{{t.isPlain}}" hint-placeholder-val="{{false}}"><span>{{t.plain}}</span></sc-if></button>
+                      <small>{{t.label}}</small>
+                    </div>
+                  </sc-if>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+          <p class="place">{{card.cutAtText}}</p>
+          <sc-if value="{{card.panelOk}}" hint-placeholder-val="{{true}}">
+            <p class="ok">{{card.bearingText}}</p>
+          </sc-if>
+          <sc-if value="{{card.panelWarn}}" hint-placeholder-val="{{false}}">
+            <p class="warn">{{card.bearingText}}</p>
+          </sc-if>
+        </sc-if>
+
+        <sc-if value="{{card.isHw}}" hint-placeholder-val="{{false}}">
+          <p class="place">{{card.hwWhere}}</p>
+          <sc-if value="{{card.hasHwWarn}}" hint-placeholder-val="{{false}}">
+            <p class="warn">{{card.hwWarn}}</p>
+          </sc-if>
+          <div class="rowbtns">
+            <sc-if value="{{card.canMirror}}" hint-placeholder-val="{{false}}">
+              <button class="btn" onClick="{{mirrorHw}}">Put one on the other face too</button>
+            </sc-if>
+            <button class="btn danger" onClick="{{removeHw}}">Take it off the door</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{card.canNote}}" hint-placeholder-val="{{false}}">
+          <sc-if value="{{card.noteEditing}}" hint-placeholder-val="{{false}}">
+            <div class="noteline">
+              <input class="notein" aria-label="Shaped later note" placeholder="Arched top rail, 1 1/2 in rise" value="{{noteDraft}}" onChange="{{onNoteDraft}}" onKeyDown="{{onNoteKey}}" autoFocus="{{true}}">
+              <button class="btn primary" onClick="{{saveNote}}">Save note</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{card.noteShow}}" hint-placeholder-val="{{false}}">
+            <div class="noteline"><span class="mk" aria-hidden="true"></span><span>Shaped later: {{card.noteText}}</span><button class="lnk" onClick="{{editNote}}">Change</button><button class="lnk" onClick="{{clearNote}}">Remove</button></div>
+          </sc-if>
+          <sc-if value="{{card.noteAdd}}" hint-placeholder-val="{{true}}">
+            <div class="noteline"><button class="lnk" onClick="{{editNote}}">Add a “shaped later” note, for an arch or curve the drawing can’t show</button></div>
+          </sc-if>
+        </sc-if>
+      </section>
+
+      <section class="cut" aria-label="What you'll cut">
+        <h2>What you'll cut</h2>
+        <p class="sub">{{cutLede}}</p>
+        <div class="tablebox">
+          <table class="t">
+            <thead>
+              <tr><th scope="col" style="width: 43%">Part</th><th scope="col" style="width: 9%; text-align: right">No.</th><th scope="col" style="width: 17%; text-align: right">Length</th><th scope="col" style="width: 17%; text-align: right">Width</th><th scope="col" style="width: 14%; text-align: right">Thick</th></tr>
+            </thead>
+            <tbody>
+              <sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+                <tr class="{{r.cls}}" onMouseEnter="{{r.enter}}" onMouseLeave="{{r.leave}}">
+                  <th scope="row">
+                    <button class="rowpick" onClick="{{r.pick}}">{{r.name}}</button>
+                    <sc-for list="{{r.notes}}" as="nt" hint-placeholder-count="1"><span class="rnote">{{nt.text}}</span></sc-for>
+                    <sc-if value="{{r.hasWarn}}" hint-placeholder-val="{{false}}"><span class="rwarn">{{r.warn}}</span></sc-if>
+                  </th>
+                  <td style="text-align: right">{{r.qty}}</td>
+                  <td class="n"><span class="num"><span>{{r.Lf.w}}</span><sc-if value="{{r.Lf.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{r.Lf.n}}</span><span class="fd">{{r.Lf.d}}</span></span></sc-if></span></td>
+                  <td class="n"><span class="num"><span>{{r.Wf.w}}</span><sc-if value="{{r.Wf.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{r.Wf.n}}</span><span class="fd">{{r.Wf.d}}</span></span></sc-if></span></td>
+                  <td class="n"><span class="num"><span>{{r.Tf.w}}</span><sc-if value="{{r.Tf.f}}" hint-placeholder-val="{{false}}"><span class="fr"><span class="fn">{{r.Tf.n}}</span><span class="fd">{{r.Tf.d}}</span></span></sc-if></span></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+        <p class="bf">{{bfLine}}</p>
+
+        <sc-if value="{{hasLayout}}" hint-placeholder-val="{{true}}">
+          <h3 class="ch">Stile layout (story stick)</h3>
+          <p class="layn">{{layoutNote}}</p>
+          <div class="tablebox">
+            <table class="t lay">
+              <thead>
+                <tr><th scope="col" style="width: 30%">Rail</th><th scope="col" style="width: 30%">Rail edges</th><th scope="col" style="width: 40%">Mortises</th></tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{layout}}" as="y" hint-placeholder-count="4">
+                  <tr><th scope="row">{{y.name}}</th><td>{{y.edges}}</td><td>{{y.morts}}</td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </sc-if>
+
+        <h3 class="ch">Hardware</h3>
+        <sc-if value="{{noHw}}" hint-placeholder-val="{{true}}">
+          <p class="empty">Nothing on the door yet. Drag hardware from the bottom of the screen onto a face.</p>
+        </sc-if>
+        <sc-if value="{{hasHw}}" hint-placeholder-val="{{false}}">
+          <div class="tablebox hwt">
+            <table class="t">
+              <thead>
+                <tr><th scope="col" style="width: 52%">Item</th><th scope="col" style="width: 10%; text-align: right">No.</th><th scope="col" style="width: 38%">On</th></tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{hwRows}}" as="h" hint-placeholder-count="2">
+                  <tr class="{{h.cls}}">
+                    <th scope="row"><button class="rowpick" onClick="{{h.pick}}">{{h.name}}</button><span class="rnote">From the drawing</span></th>
+                    <td style="text-align: right; font-weight: 600">{{h.qty}}</td>
+                    <td>{{h.on}}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </sc-if>
+        <p class="fine">Panels allow for a 4% seasonal swing in the wood's moisture. Change it in Settings.</p>
+      </section>
+      <sc-if value="{{hasChanged}}" hint-placeholder-val="{{false}}">
+        <div class="changed" role="status">
+          <strong>What changed in the cut list</strong>
+          <sc-for list="{{chItems}}" as="c" hint-placeholder-count="2"><span>{{c.text}}</span></sc-for>
+          <sc-if value="{{hasChMore}}" hint-placeholder-val="{{false}}"><span>{{chMore}}</span></sc-if>
+        </div>
+      </sc-if>
+    </aside>
+  </div>
+
+  <footer class="tray" aria-label="Hardware to place">
+    <p class="trayhint">Drag hardware onto a face of the door, or click one and then click a face.</p>
+    <div class="hwlist">
+      <sc-for list="{{hwTypes}}" as="h" hint-placeholder-count="6">
+        <button class="hwb" aria-pressed="{{h.armed}}" onKeyDown="{{h.keyd}}" onPointerDown="{{h.down}}" onPointerMove="{{onHwMove}}" onPointerUp="{{onHwUp}}" onPointerCancel="{{onHwCancel}}">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><path d="{{h.icon}}" fill="#7A818A" stroke="#20252B" stroke-width="1.2" fill-rule="evenodd" stroke-linejoin="round"></path></svg>
+          <span><span class="hwn">{{h.name}}</span><span class="hws">{{h.note}}</span></span>
+        </button>
+      </sc-for>
+    </div>
+  </footer>
+
+  <sc-if value="{{saving}}" hint-placeholder-val="{{false}}">
+    <div class="savepop" role="dialog" aria-label="Save as a new style">
+      <label for="savename">Name on the Doors shelf</label>
+      <input id="savename" class="sin" value="{{saveDraft}}" onChange="{{onSaveDraft}}" onKeyDown="{{onSaveKey}}" autoFocus="{{true}}">
+      <p class="fine">Saves this door as it is now: its numbers, joints and hardware. Doors already made from a style never change when the style does.</p>
+      <div class="rowbtns">
+        <button class="btn primary" onClick="{{doSave}}">Save to the Doors shelf</button>
+        <button class="btn" onClick="{{cancelSave}}">Cancel</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{shelfOpen}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{closeShelf}}">
+      <div class="shelf" role="dialog" aria-label="Doors shelf" onClick="{{stop}}">
+        <div class="shelfhead">
+          <h2>Doors shelf</h2>
+          <button class="btn" onClick="{{closeShelf}}">Close</button>
+        </div>
+        <p class="lede">Drawn to the same scale, so you can see their real sizes side by side. Starting from one adds a new door to the Front hall job; the door you have open stays in its tab.</p>
+        <div class="ledge">
+          <sc-for list="{{shelf}}" as="s" hint-placeholder-count="3">
+            <div class="item">
+              <div class="pic">
+                <svg width="{{s.pw}}" height="{{s.ph}}" viewBox="{{s.vb}}" role="img" aria-label="{{s.aria}}">
+                  <sc-for list="{{s.rects}}" as="q" hint-placeholder-count="4">
+                    <rect x="{{q.x}}" y="{{q.y}}" width="{{q.w}}" height="{{q.h}}" fill="{{q.fill}}" stroke="#5E4628" stroke-width="0.9" vector-effect="non-scaling-stroke"></rect>
+                  </sc-for>
+                </svg>
+              </div>
+              <p class="iname">{{s.name}}</p>
+              <p class="isize">{{s.size}}</p>
+              <p class="itag">{{s.tag}}</p>
+              <button class="btn usebtn" onClick="{{s.use}}">Start a new door from this</button>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{hasToast}}" hint-placeholder-val="{{false}}">
+    <div class="toast" role="status">{{toast}}</div>
+  </sc-if>
+
+  <sc-if value="{{hasGhost}}" hint-placeholder-val="{{false}}">
+    <div class="ghost" style="left: {{ghostX}}px; top: {{ghostY}}px">{{ghostText}}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+var VIOLET = '#5B3FD1';
+var SWING = 4;
+var LIGHT = (function () { var l = [-0.45, 0.8, 0.55], m = Math.hypot(l[0], l[1], l[2]); return [l[0] / m, l[1] / m, l[2] / m]; })();
+var SPECIES = {
+  oak: { name: 'White oak', tan: 10.5, rad: 5.6, frame: [238, 214, 170], panel: [229, 201, 152] },
+  cherry: { name: 'Cherry', tan: 7.1, rad: 3.7, frame: [221, 162, 122], panel: [211, 149, 108] }
+};
+var SPECIES_ORDER = ['oak', 'cherry'];
+var PICK_RGB = [204, 192, 247];
+var METAL_RGB = [112, 118, 126];
+var LOOSE_RGB = [236, 226, 204];
+var HIDDEN = '#56606B';
+// 'twin' is the engine's name for double tenons; the screen says "Double tenons".
+var JOINT_KINDS = [
+  { key: 'mt', label: 'Tenon', short: 'Tenon' },
+  { key: 'twin', label: 'Double tenons', short: 'Double' },
+  { key: 'stub', label: 'Stub tenon', short: 'Stub' },
+  { key: 'loose', label: 'Loose tenon', short: 'Loose' },
+  { key: 'butt', label: 'Butt joint', short: 'Butt' }
+];
+// How damp the panel stock is when it is cut: the share of the movement taken off the blank.
+var CUT_AT = { dry: { f: 1, label: 'Dry', says: 'cut dry, as in a heated shop in winter' }, mid: { f: 0.5, label: 'In between', says: 'cut in between dry and humid' }, humid: { f: 0, label: 'Humid', says: 'cut humid, as in a summer shop' } };
+var END_GAP = 1 / 16;
+var JOB = 'Front hall';
+var HWT = [
+  { key: 'hanger', name: 'Pocket door hanger', note: 'Top edge', size: [3, 1.5, 1.5], icon: 'M8 25h24v6H8z M12 11h4v14h-4z M24 11h4v14h-4z M9 7h22v5H9z' },
+  { key: 'cup', name: 'Flush cup pull', note: '2″ round', size: [2, 2, 0.125], round: true, icon: 'M8 20a12 12 0 1 0 24 0a12 12 0 1 0 -24 0z M13 20a7 7 0 1 0 14 0a7 7 0 1 0 -14 0z' },
+  { key: 'edge', name: 'Edge pull', note: 'Leading edge', size: [3.5, 1, 0.125], icon: 'M15 4h10v32H15z M18 8h4v24h-4z' },
+  { key: 'hinge', name: 'Butt hinge', note: '3″', size: [3, 1, 0.125], icon: 'M5 9h13v22H5z M22 9h13v22H22z M18 8h4v24h-4z' },
+  { key: 'knob', name: 'Knob', note: '1 1/4″', size: [1.25, 1.25, 1.125], round: true, icon: 'M9 20a11 11 0 1 0 22 0a11 11 0 1 0 -22 0z M15 20a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z' },
+  { key: 'bar', name: 'Bar pull', note: '5″', size: [5.5, 0.5, 1.25], icon: 'M3 15h34v6H3z M8 21h5v9H8z M27 21h5v9h-5z' }
+];
+var HWBY = {}; HWT.forEach(function (h) { HWBY[h.key] = h; });
+var STARTERS = [
+  { id: 'three', name: 'Three-panel door', kind: 'frame', species: 'oak', hasMid: true, grain: 'x', strips: 4,
+    nums: { width: 42, height: 80, thick: 1.75, stile_w: 5, top_rail_w: 5, bottom_rail_w: 10, mid_rail_w: 5, mid_rails: 2, panel_t: 0.5, groove_d: 0.5, groove_w: 0.5, tenon_len: 3, tenon_t: 0.5 },
+    joints: { top: 'mt', bottom: 'twin', mid: 'mt' } },
+  { id: 'shaker', name: 'Shaker cabinet door', kind: 'frame', species: 'cherry', hasMid: false, grain: 'y', strips: 2,
+    nums: { width: 15, height: 30, thick: 0.75, stile_w: 2.25, top_rail_w: 2.25, bottom_rail_w: 2.75, mid_rail_w: 2.25, mid_rails: 1, panel_t: 0.25, groove_d: 0.375, groove_w: 0.25, tenon_len: 1.25, tenon_t: 0.25 },
+    joints: { top: 'stub', bottom: 'stub', mid: 'stub' } },
+  { id: 'slab', name: 'Slab door', kind: 'slab', species: 'cherry', strips: 3,
+    nums: { width: 15, height: 30, thick: 0.75 }, joints: {} }
+];
+var NUMDEFS = [
+  { key: 'width', label: 'Width', group: 'Size' },
+  { key: 'height', label: 'Height', group: 'Size' },
+  { key: 'thick', label: 'Thickness', group: 'Size' },
+  { key: 'stile_w', label: 'Stile width', group: 'Frame', frame: true },
+  { key: 'top_rail_w', label: 'Top rail width', group: 'Frame', frame: true },
+  { key: 'bottom_rail_w', label: 'Bottom rail width', group: 'Frame', frame: true },
+  { key: 'mid_rails', label: 'Middle rails', group: 'Frame', frame: true, count: true },
+  { key: 'mid_rail_w', label: 'Middle rail width', group: 'Frame', frame: true, mid: true },
+  { key: 'panel_t', label: 'Panel thickness', group: 'Panels', frame: true },
+  { key: 'groove_d', label: 'Groove depth', group: 'Panels', frame: true },
+  { key: 'groove_w', label: 'Groove width', group: 'Panels', frame: true },
+  { key: 'tenon_len', label: 'Tenon length', group: 'Joints', frame: true, tenon: true, step: 'Tenon length, all rails' },
+  { key: 'tenon_t', label: 'Tenon thickness', group: 'Joints', frame: true, tenon: true, step: 'Tenon thickness, all rails' }
+];
+var NUMDEF = {}; NUMDEFS.forEach(function (d) { NUMDEF[d.key] = d; });
+NUMDEF.panel_t.step = 'Panel thickness'; NUMDEF.groove_d.step = 'Groove depth'; NUMDEF.groove_w.step = 'Groove width';
+function noop() {}
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+function startDoc(s) {
+  var d = clone(s);
+  d.from = s.name; d.sawn = d.sawn || 'flat'; d.notes = d.notes || {}; d.hardware = d.hardware || [];
+  d.through = !!d.through; d.cutAt = d.cutAt || 'dry'; d.haunch = d.haunch || {};
+  return d;
+}
+function r32(x) { return Math.round(x * 32) / 32; }
+function up16(x) { return Math.ceil(x * 16 - 1e-9) / 16; }
+function isTenon(kind) { return kind === 'mt' || kind === 'twin' || kind === 'loose'; }
+// A through tenon runs the full stile width; otherwise it is the tenon length you set.
+function tLen(doc, n) { return doc.through ? n.stile_w : n.tenon_len; }
+function haunchKey(which) { return 'haunch:' + which; }
+function frac(x) {
+  if (typeof x !== 'number' || !isFinite(x)) return { w: '?', n: '', d: '', f: false, s: '?' };
+  var neg = x < -1e-9, a = Math.abs(x);
+  var t = Math.round(a * 32), w = Math.floor(t / 32), r = t % 32, d = 32;
+  while (r && r % 2 === 0) { r = r / 2; d = d / 2; }
+  var ws = (w === 0 && r) ? '' : String(w);
+  if (neg) ws = '−' + ws;
+  var s = ws + (r ? ((ws && ws !== '−') ? ' ' : '') + r + '/' + d : '');
+  return { w: ws, n: r ? String(r) : '', d: r ? String(d) : '', f: r > 0, s: s };
+}
+function inT(x) { return frac(x).s + '″'; }
+function nearT(x) {
+  var r = Math.round(x * 32) / 32;
+  if (r > x + 0.001) return 'just under ' + inT(r);
+  if (r < x - 0.001) return 'just over ' + inT(r);
+  return inT(x);
+}
+function parseIn(s) {
+  s = String(s == null ? '' : s).trim().replace(/−/g, '-').replace(/(″|"|”|inches|inch|in)$/i, '').trim();
+  if (!s) return NaN;
+  var m = s.match(/^(-?\d+(?:\.\d+)?)(?:\s*[-\s]\s*(\d+)\s*\/\s*(\d+))?$/);
+  if (m) {
+    var v = parseFloat(m[1]);
+    if (m[2]) { var q = parseInt(m[2], 10) / parseInt(m[3], 10); v = v < 0 ? v - q : v + q; }
+    return v;
+  }
+  m = s.match(/^(-?)(\d+)\s*\/\s*(\d+)$/);
+  if (m) { var f = parseInt(m[2], 10) / parseInt(m[3], 10); return m[1] ? -f : f; }
+  if (/^-?\.\d+$/.test(s)) return parseFloat(s);
+  return NaN;
+}
+function parseNum(s) {
+  s = String(s == null ? '' : s).trim().replace(/−/g, '-');
+  return /^-?\d+(\.\d+)?$/.test(s) ? parseFloat(s) : NaN;
+}
+// What a rail gains at each end: a tenon's length, a stub's groove depth, nothing for loose tenons or butts.
+function jointAdd(doc, kind, n) { return (kind === 'mt' || kind === 'twin') ? tLen(doc, n) : kind === 'stub' ? n.groove_d : 0; }
+// Where the panel sits across the door's thickness. A panel thicker than its groove keeps its back
+// face on the groove's back wall and is rabbeted on the front down to a groove-wide tongue.
+function panelZ(n) {
+  var T = n.thick, z0 = T / 2 - n.groove_w / 2;
+  return n.panel_t > n.groove_w + 1e-9 ? [z0, z0 + n.panel_t] : [T / 2 - n.panel_t / 2, T / 2 + n.panel_t / 2];
+}
+function railWhiches(doc) { var w = ['top', 'bottom']; if (doc.hasMid) w.push('mid'); return w; }
+function usesKind(doc, kinds) {
+  if (doc.kind !== 'frame') return false;
+  return railWhiches(doc).some(function (w) { return kinds.indexOf(doc.joints[w]) >= 0; });
+}
+function evaluate(doc, n) {
+  var W = n.width, H = n.height, T = n.thick, parts = [];
+  if (doc.kind === 'slab') {
+    parts.push({ id: 'slab', name: 'Door', role: 'slab', box: [[0, 0, 0], [W, H, T]] });
+    return { parts: parts, W: W, H: H, T: T, span: W, openings: [], g: 0, cnt: 0 };
+  }
+  var sw = n.stile_w, tr = n.top_rail_w, br = n.bottom_rail_w, mr = n.mid_rail_w, pt = n.panel_t;
+  var cnt = doc.hasMid ? Math.max(0, Math.round(n.mid_rails)) : 0;
+  var span = W - 2 * sw;
+  parts.push({ id: 'stileL', name: 'Left stile', role: 'stile', side: -1, box: [[0, 0, 0], [sw, H, T]] });
+  parts.push({ id: 'stileR', name: 'Right stile', role: 'stile', side: 1, box: [[W - sw, 0, 0], [W, H, T]] });
+  parts.push({ id: 'railTop', name: 'Top rail', role: 'rail', which: 'top', box: [[sw, H - tr, 0], [W - sw, H, T]] });
+  parts.push({ id: 'railBottom', name: 'Bottom rail', role: 'rail', which: 'bottom', box: [[sw, 0, 0], [W - sw, br, T]] });
+  var openings = [], g = 0, k;
+  if (doc.hasMid && cnt >= 1) {
+    g = (H - tr - br - cnt * mr) / (cnt + 1);
+    for (k = 0; k < cnt; k++) {
+      var y0 = br + g * (k + 1) + mr * k;
+      parts.push({ id: 'mid' + k, name: k ? 'Middle rail ' + (k + 1) : 'Middle rail', role: 'rail', which: 'mid', index: k, copyOf: k ? 'mid0' : null, box: [[sw, y0, 0], [W - sw, y0 + mr, T]] });
+    }
+    for (k = 0; k <= cnt; k++) { var b = br + k * (g + mr); openings.push([b, b + g]); }
+  } else { openings.push([br, H - tr]); g = H - tr - br; }
+  var pz = panelZ(n);
+  openings.forEach(function (o, i) {
+    parts.push({ id: 'panel' + i, name: i ? 'Panel ' + (i + 1) : 'Panel', role: 'panel', index: i, copyOf: i ? 'panel0' : null, box: [[sw, o[0], pz[0]], [W - sw, o[1], pz[1]]] });
+  });
+  return { parts: parts, W: W, H: H, T: T, span: span, openings: openings, g: g, cnt: cnt };
+}
+function check(doc, n) {
+  var keys = doc.kind === 'frame' ? NUMDEFS.filter(function (d) { return !d.count; }).map(function (d) { return d.key; }) : ['width', 'height', 'thick'];
+  for (var i = 0; i < keys.length; i++) {
+    var v = n[keys[i]];
+    if (!(typeof v === 'number' && isFinite(v) && v > 0)) return { msg: NUMDEF[keys[i]].label + ' has to be more than 0.' };
+  }
+  if (doc.kind !== 'frame') return null;
+  var W = n.width, H = n.height, sw = n.stile_w, span = W - 2 * sw;
+  if (span <= 1e-9) return { msg: 'The rails run between the left and right stiles. Two stiles ' + inT(sw) + ' wide take up all of a ' + inT(W) + ' door, leaving the top rail ' + inT(span) + ' long. Keep stile width under ' + inT(W / 2) + ', or make the door wider.' };
+  var T = n.thick;
+  if (usesKind(doc, ['mt', 'twin']) && !doc.through && n.tenon_len >= sw - 1e-9) return { msg: 'A ' + inT(n.tenon_len) + ' tenon reaches the far edge of a ' + inT(sw) + ' stile. Keep it under ' + inT(sw) + ', or make it a through tenon that shows on the stile’s outer edge.', fix: 'through', fixLabel: 'Make it a through tenon' };
+  if (usesKind(doc, ['loose']) && n.tenon_len >= sw - 1e-9) return { msg: 'A loose tenon ' + inT(n.tenon_len) + ' deep would come out the far side of a ' + inT(sw) + ' stile. Keep tenon length under ' + inT(sw) + '.' };
+  if (usesKind(doc, ['mt', 'twin', 'loose']) && n.tenon_t >= T - 1e-9) return { msg: 'A ' + inT(n.tenon_t) + ' tenon is as thick as the ' + inT(T) + ' stock, so there is nothing left for the mortise walls. Keep tenon thickness under ' + inT(T) + '.' };
+  if (n.groove_w >= T - 1e-9) return { msg: 'A ' + inT(n.groove_w) + ' groove would split ' + inT(T) + ' stock in two. Keep groove width under ' + inT(T) + '.' };
+  var room = H - n.top_rail_w - n.bottom_rail_w;
+  if (doc.hasMid) {
+    var c = n.mid_rails;
+    if (!(typeof c === 'number' && Math.floor(c) === c && c >= 1)) return { msg: 'Middle rails has to be a whole number, 1 or more. To have a single panel, remove the middle rail.', fix: 'removeMid', fixLabel: 'Remove the middle rail' };
+    if ((room - c * n.mid_rail_w) / (c + 1) <= 1e-9) return { msg: c + ' middle rail' + (c > 1 ? 's' : '') + ' ' + inT(n.mid_rail_w) + ' wide need ' + inT(c * n.mid_rail_w) + ', but there is only ' + inT(room) + ' between the top and bottom rails. Use fewer or narrower middle rails.' };
+  } else if (room <= 1e-9) return { msg: 'The top and bottom rails (' + inT(n.top_rail_w) + ' and ' + inT(n.bottom_rail_w) + ') take up all of a ' + inT(H) + ' door. Make them narrower or the door taller.' };
+  var back = T / 2 - n.groove_w / 2;
+  if (n.panel_t > T - back + 1e-9) return { msg: 'Set on the groove’s back wall ' + inT(back) + ' in from the back, a ' + inT(n.panel_t) + ' panel would stand ' + inT(back + n.panel_t - T) + ' proud of the front face. Keep the panel ' + inT(T - back) + ' thick or less.' };
+  if (n.groove_d >= sw - 1e-9) return { msg: 'A ' + inT(n.groove_d) + ' groove would cut through a ' + inT(sw) + ' stile. Keep groove depth under ' + inT(sw) + '.' };
+  return null;
+}
+function panelInfo(doc, n, ev) {
+  var sp = SPECIES[doc.species];
+  var ow = ev.span, oh = ev.openings.length ? ev.openings[0][1] - ev.openings[0][0] : 0;
+  var horiz = doc.grain === 'x';
+  var cross = horiz ? oh : ow, alongO = horiz ? ow : oh;
+  var pct = doc.sawn === 'quarter' ? sp.rad : sp.tan;
+  // Every term is rounded the way it is shown (opening to 1/32, movement up to 1/16) before it is
+  // added, so the sums on screen add up to the cut list.
+  var mvRaw = cross * pct / 100 / 30 * SWING, mv = up16(mvRaw);
+  var crossR = r32(cross), alongR = r32(alongO), gd = n.groove_d, cut = CUT_AT[doc.cutAt] || CUT_AT.dry;
+  var rab = n.panel_t > n.groove_w + 1e-9;
+  return { ow: ow, oh: oh, cross: cross, alongO: alongO, crossR: crossR, alongR: alongR, pct: pct, mvRaw: mvRaw, mv: mv, f: cut.f, cutSays: cut.says,
+    across: crossR + 2 * gd - mv * cut.f, along: alongR + 2 * gd - 2 * END_GAP,
+    bearing: gd - mv / 2, settle: gd - mv, horiz: horiz, rabbet: rab, rabW: rab ? gd + 1 / 8 : 0, tongue: n.groove_w };
+}
+function grooveEdges(which) { return which === 'top' ? 'the bottom edge' : which === 'bottom' ? 'the top edge' : 'both edges'; }
+// One rail end, in words: what is cut on it.
+function endNote(doc, kind, which, spec, n) {
+  var tt = inT(n.tenon_t), L = tLen(doc, n);
+  var tens = spec.filter(function (t) { return !t.haunch && !t.loose; }), hn = spec.filter(function (t) { return t.haunch; });
+  var w = function (t) { return inT(t.y[1] - t.y[0]); };
+  if (kind === 'mt' || kind === 'twin') {
+    var s = (kind === 'twin' ? 'Two tenons each ' + w(tens[0]) : 'Tenon ' + w(tens[0])) + ' wide, ' + inT(L) + (doc.through ? ' long (through)' : ' long') + ', ' + tt + ' thick';
+    var outer = hn.filter(function (t) { return !t.mid; }), mid = hn.filter(function (t) { return t.mid; });
+    if (outer.length) s += '; haunch ' + w(outer[0]) + ' wide';
+    if (mid.length) s += '; ' + w(mid[0]) + ' stub between';
+    if (hn.length) s += ', ' + inT(n.groove_d) + ' long';
+    return s + ', at each end';
+  }
+  if (kind === 'stub') return 'Stub tenon ' + inT(n.groove_d) + ' long and ' + inT(n.groove_w) + ' thick at each end';
+  if (kind === 'loose') return 'Mortise each end ' + inT(n.tenon_len) + ' deep for a loose tenon ' + w(spec[0]) + ' wide, ' + tt + ' thick';
+  return 'Square ends; a butt joint needs screws or dowels to hold';
+}
+function railRowsInfo(doc, n, ev) {
+  var out = [];
+  ['top', 'bottom', 'mid'].forEach(function (w) {
+    var p = railOf(ev, w); if (!p) return;
+    out.push({ which: w, part: p, kind: doc.joints[w], spec: tenonSpec(doc, doc.joints[w], w, p.box[0][1], p.box[1][1], n) });
+  });
+  return out;
+}
+// The stile's story stick: every rail and its mortises, measured up from the bottom of the stile.
+function stileLayout(doc, n, ev) {
+  var rows = [];
+  ev.parts.filter(function (p) { return p.role === 'rail'; }).sort(function (a, b) { return a.box[0][1] - b.box[0][1]; }).forEach(function (p) {
+    var kind = doc.joints[p.which], spec = tenonSpec(doc, kind, p.which, p.box[0][1], p.box[1][1], n);
+    var deep = spec.filter(function (t) { return t.len > n.groove_d + 1e-9 || t.loose; });
+    rows.push({ name: p.name, from: p.box[0][1], to: p.box[1][1], morts: deep.map(function (t) { return [t.y[0], t.y[1]]; }) });
+  });
+  return rows;
+}
+function cutRows(doc, n, ev) {
+  var rows = [], sp = SPECIES[doc.species];
+  var note = function (id) { return doc.notes[id] ? 'Shaped later: ' + doc.notes[id] : null; };
+  if (doc.kind === 'slab') {
+    rows.push({ key: 'slab', part: 'slab', parts: ['slab'], name: 'Door', qty: 1, L: n.height, W: n.width, T: n.thick, notes: ['Glued from ' + doc.strips + ' strips', note('slab')] });
+  } else {
+    var morts = usesKind(doc, ['mt', 'twin', 'loose']) ? 'Mortises ' + inT(n.tenon_t) + ' wide, ' + (usesKind(doc, ['mt', 'twin']) && doc.through ? 'through' : inT(n.tenon_len) + ' deep') + '; see the stile layout below' : null;
+    rows.push({ key: 'stiles', part: 'stileL', parts: ['stileL', 'stileR'], name: 'Stiles', qty: 2, L: n.height, W: n.stile_w, T: n.thick, notes: ['Groove ' + inT(n.groove_w) + ' wide, ' + inT(n.groove_d) + ' deep on the inside edge', morts, note('stileL')] });
+    var loose = [];
+    railRowsInfo(doc, n, ev).forEach(function (ri) {
+      var w = ri.which, e = jointAdd(doc, ri.kind, n), isMid = w === 'mid';
+      var key = w === 'top' ? 'railTop' : w === 'bottom' ? 'railBottom' : 'mids', qty = isMid ? ev.cnt : 1;
+      var parts = isMid ? ev.parts.filter(function (p) { return p.which === 'mid'; }).map(function (p) { return p.id; }) : [ri.part.id];
+      var name = isMid ? (ev.cnt > 1 ? 'Middle rails' : 'Middle rail') : ri.part.name;
+      var wkey = w === 'top' ? 'top_rail_w' : w === 'bottom' ? 'bottom_rail_w' : 'mid_rail_w';
+      rows.push({ key: key, part: ri.part.id, parts: parts, name: name, qty: qty, L: ev.span + 2 * e, W: n[wkey], T: n.thick,
+        notes: [inT(ev.span) + ' between shoulders', endNote(doc, ri.kind, w, ri.spec, n), 'Groove ' + inT(n.groove_w) + ' wide, ' + inT(n.groove_d) + ' deep along ' + grooveEdges(w), note(ri.part.id)] });
+      if (ri.kind === 'loose' && ri.spec.length) loose.push({ ri: ri, qty: 2 * qty, name: isMid ? 'middle rail' : ri.part.name.toLowerCase() });
+    });
+    loose.forEach(function (l) {
+      var t = l.ri.spec[0];
+      rows.push({ key: 'loose-' + l.ri.which, part: l.ri.part.id, parts: [], name: 'Loose tenons for the ' + l.name, qty: l.qty, L: 2 * n.tenon_len - 1 / 16, W: t.y[1] - t.y[0], T: n.tenon_t,
+        notes: ['Glued into mortises ' + inT(n.tenon_len) + ' deep in the stile and the rail end', '1/16″ shorter than the two mortises, so it can’t bottom out'] });
+    });
+    var pi = panelInfo(doc, n, ev), pans = [];
+    ev.openings.forEach(function (o, i) { pans.push('panel' + i); });
+    rows.push({ key: 'panels', part: 'panel0', parts: pans, name: pans.length > 1 ? 'Panels' : 'Panel', qty: pans.length, L: pi.along, W: pi.across, T: n.panel_t, isPanel: true,
+      notes: ['Glued from ' + doc.strips + ' strips, grain along the length',
+        'Sized for stock ' + pi.cutSays + '; allows ' + inT(pi.mv) + ' for movement, ' + (doc.sawn === 'quarter' ? 'quartersawn' : 'flat-sawn'),
+        pi.rabbet ? 'Rabbet the front edges to a ' + inT(pi.tongue) + ' tongue, ' + inT(pi.rabW) + ' wide' : null,
+        pi.horiz ? 'Pin each panel at mid-height through each stile, so it stays centred and keeps ' + inT(pi.bearing) + ' in every groove' : null,
+        note('panel0')],
+      warn: pi.bearing < 0.25 - 1e-9 ? 'At its driest it sits ' + inT(pi.bearing) + ' into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.' : null });
+  }
+  rows.forEach(function (r) { r.notes = r.notes.filter(Boolean); });
+  var bf = rows.reduce(function (s, r) { return s + r.qty * r.L * r.W * r.T / 144; }, 0);
+  return { rows: rows, bf: bf, species: sp };
+}
+function Yt(v, label, key, unit) { return { t: 'num', v: v, label: label, kind: 'yours', key: key, unit: unit || 'in' }; }
+function Ft(v, label, why, unit) { return { t: 'num', v: v, label: label, kind: 'follows', why: why || null, unit: unit || 'in' }; }
+function Ct(v, label, unit) { return { t: 'num', v: v, label: label || '', kind: 'const', unit: unit || 'n' }; }
+function Rt(v, label, unit) { return { t: 'num', v: v, label: label || '', kind: 'result', unit: unit || 'in' }; }
+function Op(s) { return { t: 'op', s: s }; }
+function spanWhy(n, title) {
+  return { title: title || 'Between the stiles', v: n.width - 2 * n.stile_w, toks: [Yt(n.width, 'door width', 'width'), Op('−'), Yt(n.stile_w, 'stile', 'stile_w'), Op('−'), Yt(n.stile_w, 'stile', 'stile_w')] };
+}
+function endTok(doc, kind, n) {
+  if ((kind === 'mt' || kind === 'twin') && doc.through) return Ft(n.stile_w, 'through tenon, the stile width', { title: 'Through tenon length', v: n.stile_w, toks: [Yt(n.stile_w, 'stile width', 'stile_w')] });
+  if (kind === 'mt' || kind === 'twin') return Yt(n.tenon_len, kind === 'twin' ? 'double tenons' : 'tenon', 'tenon_len');
+  if (kind === 'stub') return Yt(n.groove_d, 'stub tenon, as deep as the groove', 'groove_d');
+  return Ct(0, kind === 'loose' ? 'loose tenon, square end' : 'butt joint', 'in');
+}
+function railWhy(doc, n, kind, name) {
+  var e = endTok(doc, kind, n);
+  return { title: name + ' length', v: n.width - 2 * n.stile_w + 2 * jointAdd(doc, kind, n), toks: [Ft(n.width - 2 * n.stile_w, 'between the stiles', spanWhy(n)), Op('+'), e, Op('+'), e] };
+}
+function openHWhy(doc, n, ev) {
+  if (doc.hasMid && ev.cnt >= 1) {
+    var c = ev.cnt;
+    return { title: 'Opening height', v: ev.g, toks: [Op('('), Yt(n.height, 'door height', 'height'), Op('−'), Yt(n.top_rail_w, 'top rail', 'top_rail_w'), Op('−'), Yt(n.bottom_rail_w, 'bottom rail', 'bottom_rail_w'), Op('−'),
+      Ft(c * n.mid_rail_w, c + ' middle rail' + (c > 1 ? 's' : ''), { title: 'Middle rails together', v: c * n.mid_rail_w, toks: [Yt(c, 'middle rails', 'mid_rails', 'n'), Op('×'), Yt(n.mid_rail_w, 'middle rail width', 'mid_rail_w')] }),
+      Op(')'), Op('÷'), Ft(c + 1, 'panels', { title: 'Panels', v: c + 1, unit: 'n', toks: [Yt(c, 'middle rails', 'mid_rails', 'n'), Op('+'), Ct(1, '')] }, 'n')] };
+  }
+  return { title: 'Opening height', v: n.height - n.top_rail_w - n.bottom_rail_w, toks: [Yt(n.height, 'door height', 'height'), Op('−'), Yt(n.top_rail_w, 'top rail', 'top_rail_w'), Op('−'), Yt(n.bottom_rail_w, 'bottom rail', 'bottom_rail_w')] };
+}
+function lerpNums(a, b, t) {
+  var o = {};
+  Object.keys(b).forEach(function (k) { o[k] = (k === 'mid_rails' || typeof a[k] !== 'number') ? b[k] : a[k] + (b[k] - a[k]) * t; });
+  return o;
+}
+function cam(yaw, pitch) {
+  var t = yaw * Math.PI / 180, p = pitch * Math.PI / 180;
+  return { r: [Math.cos(t), 0, -Math.sin(t)], u: [-Math.sin(t) * Math.sin(p), Math.cos(p), -Math.cos(t) * Math.sin(p)], v: [Math.sin(t) * Math.cos(p), Math.sin(p), Math.cos(t) * Math.cos(p)] };
+}
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function boxFaces(mn, mx) {
+  var f = [];
+  for (var a = 0; a < 3; a++) {
+    for (var sg = -1; sg <= 1; sg += 2) {
+      var j = (a + 1) % 3, k = (a + 2) % 3, c = sg > 0 ? mx[a] : mn[a];
+      var pts = [[mn[j], mn[k]], [mx[j], mn[k]], [mx[j], mx[k]], [mn[j], mx[k]]].map(function (q) { var p = [0, 0, 0]; p[a] = c; p[j] = q[0]; p[k] = q[1]; return p; });
+      var nn = [0, 0, 0]; nn[a] = sg;
+      f.push({ pts: pts, n: nn, axis: a, sign: sg });
+    }
+  }
+  return f;
+}
+function prismFaces(c, a, A, B, r, h, N) {
+  var ring = [], i;
+  for (i = 0; i < N; i++) { var an = 2 * Math.PI * i / N; ring.push([Math.cos(an) * r, Math.sin(an) * r]); }
+  function pt(q, t) { var p = c.slice(); p[A] += q[0]; p[B] += q[1]; p[a] += t; return p; }
+  var f = [], n1 = [0, 0, 0], n2 = [0, 0, 0]; n1[a] = 1; n2[a] = -1;
+  f.push({ pts: ring.map(function (q) { return pt(q, h / 2); }), n: n1, axis: -1, sign: 0 });
+  f.push({ pts: ring.map(function (q) { return pt(q, -h / 2); }), n: n2, axis: -1, sign: 0 });
+  for (i = 0; i < N; i++) {
+    var q0 = ring[i], q1 = ring[(i + 1) % N], m = 2 * Math.PI * (i + 0.5) / N, nn = [0, 0, 0];
+    nn[A] = Math.cos(m); nn[B] = Math.sin(m);
+    f.push({ pts: [pt(q0, -h / 2), pt(q1, -h / 2), pt(q1, h / 2), pt(q0, h / 2)], n: nn, axis: -1, sign: 0 });
+  }
+  return f;
+}
+// What a rail end carries, as bands up the rail (the engine's layout): the shoulder on a grooved
+// edge is the groove depth, so tenons start where the rail's own groove ends; at the top and
+// bottom of the door a haunch, a quarter of the rest unless you set it, fills the stile's groove;
+// double tenons split what is left in thirds with a groove-deep stub in the middle.
+// Each band: y range, len (how far into the stile), z ('tenon' = tenon thick, 'groove' = groove
+// thick), haunch (groove-deep filler), loose (a separate loose tenon, len deep each way).
+function haunchW(doc, which, U) { var o = doc.haunch && doc.haunch[which]; return typeof o === 'number' ? o : U / 4; }
+function tenonSpec(doc, kind, which, y0, y1, n) {
+  var gd = n.groove_d, L = tLen(doc, n);
+  var lo = y0 + (which !== 'bottom' ? gd : 0), hi = y1 - (which !== 'top' ? gd : 0);
+  if (hi - lo < 1e-6) return [];
+  if (kind === 'stub') return [{ y: [lo, hi], len: gd, z: 'groove', haunch: false }];
+  if (!isTenon(kind)) return [];
+  var U = hi - lo, hw = which === 'mid' ? 0 : Math.min(haunchW(doc, which, U), U - 1 / 8), p = lo, q = hi, out = [];
+  if (which === 'top') q = hi - hw; else if (which === 'bottom') p = lo + hw;
+  if (kind === 'loose') return [{ y: [p, q], len: n.tenon_len, z: 'tenon', loose: true }];
+  if (which === 'top') out.push({ y: [q, hi], len: gd, z: 'tenon', haunch: true });
+  else if (which === 'bottom') out.push({ y: [lo, p], len: gd, z: 'tenon', haunch: true });
+  if (kind === 'mt') out.push({ y: [p, q], len: L, z: 'tenon' });
+  else {
+    var tw = (q - p) / 3;
+    out.push({ y: [p, p + tw], len: L, z: 'tenon' });
+    out.push({ y: [p + tw, q - tw], len: gd, z: 'tenon', haunch: true, mid: true });
+    out.push({ y: [q - tw, q], len: L, z: 'tenon' });
+  }
+  return out;
+}
+function bandZ(t, n) {
+  var T = n.thick, w = t.z === 'groove' ? n.groove_w : n.tenon_t;
+  return [T / 2 - w / 2, T / 2 + w / 2];
+}
+// What sticks out of each rail end. A loose tenon is glued into the rail first, so pulled apart it
+// sticks out like a tenon (in its own colour); hidden, it runs into the rail as far as the stile.
+function tenonBoxes(doc, n, p, b, apart) {
+  var spec = tenonSpec(doc, doc.joints[p.which], p.which, b.mn[1], b.mx[1], n), out = [];
+  spec.forEach(function (t) {
+    var z = bandZ(t, n), back = t.loose && !apart ? t.len : 0;
+    out.push({ mn: [b.mn[0] - t.len, t.y[0], z[0]], mx: [b.mn[0] + back, t.y[1], z[1]], loose: !!t.loose });
+    out.push({ mn: [b.mx[0] - back, t.y[0], z[0]], mx: [b.mx[0] + t.len, t.y[1], z[1]], loose: !!t.loose });
+  });
+  return out;
+}
+var JOINT_KEYS = { tenon_len: true, tenon_t: true, groove_d: true, groove_w: true, panel_t: true };
+var JOINT_NAMES = { top: 'Top rail', bottom: 'Bottom rail', mid: 'Middle rail' };
+var GAP_RGB = [238, 128, 74];
+var HATCH = { stile: Math.PI / 4, rail: -Math.PI / 4, panel: Math.PI / 4, loose: 0, gap: Math.PI / 4 };
+function isHaunchKey(k) { return typeof k === 'string' && k.indexOf('haunch:') === 0; }
+function railOf(ev, which) { return ev.parts.filter(function (p) { return p.role === 'rail' && p.which === which && !p.copyOf; })[0] || null; }
+function validJoint(doc, ev, joint) { return joint && doc.kind === 'frame' && railOf(ev, joint.which) ? joint.which : null; }
+function uniqSorted(a) { var s = a.slice().sort(function (p, q) { return p - q; }), o = []; s.forEach(function (v) { if (!o.length || v - o[o.length - 1] > 1e-7) o.push(v); }); return o; }
+function grid(r, cuts) { return uniqSorted([r[0], r[1]].concat(cuts.filter(function (v) { return v > r[0] + 1e-7 && v < r[1] - 1e-7; }))); }
+function inR(v, r) { return v > r[0] && v < r[1]; }
+// One piece of wood as a grid of cells; solid(x, y, z) says which cells are wood. Each run of solid
+// cells up the y axis becomes one box to sort; each box carries only the faces that show (open to
+// air), and each face only the edges where the surface really turns, so a piece made of many cells
+// still draws as one piece, holes and all. cutAt(axis, sign, c) marks section faces for hatching.
+function gridPiece(out, piece, base, xs, ys, zs, solid, cutAt, tagAt) {
+  var nx = xs.length - 1, ny = ys.length - 1, nz = zs.length - 1, C = [xs, ys, zs], S = [];
+  if (nx < 1 || ny < 1 || nz < 1) return;
+  var id = function (i, j, k) { return (i * ny + j) * nz + k; };
+  var at = function (c) { return c[0] >= 0 && c[1] >= 0 && c[2] >= 0 && c[0] < nx && c[1] < ny && c[2] < nz && S[id(c[0], c[1], c[2])]; };
+  var step = function (c, a, s) { var d = c.slice(); d[a] += s; return d; };
+  var i, j, k;
+  for (i = 0; i < nx; i++) for (j = 0; j < ny; j++) for (k = 0; k < nz; k++) S[id(i, j, k)] = !!solid((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2, (zs[k] + zs[k + 1]) / 2);
+  function cellFaces(c, faces) {
+    for (var a = 0; a < 3; a++) for (var sg = -1; sg <= 1; sg += 2) {
+      if (at(step(c, a, sg))) continue;
+      var u = (a + 1) % 3, w = (a + 2) % 3, pc = C[a][c[a] + (sg > 0 ? 1 : 0)];
+      var u0 = C[u][c[u]], u1 = C[u][c[u] + 1], w0 = C[w][c[w]], w1 = C[w][c[w] + 1];
+      var P = (function (a, u, w, pc) { return function (uu, ww) { var p = [0, 0, 0]; p[a] = pc; p[u] = uu; p[w] = ww; return p; }; })(a, u, w, pc);
+      var edges = [];
+      [[u, -1, u0], [u, 1, u1], [w, -1, w0], [w, 1, w1]].forEach(function (e) {
+        var nb = step(c, e[0], e[1]);
+        if (at(nb) && !at(step(nb, a, sg))) return; // the surface carries on flat: no line
+        edges.push(e[0] === u ? [P(e[2], w0), P(e[2], w1)] : [P(u0, e[2]), P(u1, e[2])]);
+      });
+      var nn = [0, 0, 0]; nn[a] = sg;
+      faces.push({ pts: [P(u0, w0), P(u1, w0), P(u1, w1), P(u0, w1)], n: nn, axis: a, sign: sg, edges: edges, cut: !!(cutAt && cutAt(a, sg, pc)) });
+    }
+  }
+  for (i = 0; i < nx; i++) for (k = 0; k < nz; k++) {
+    var start = -1;
+    for (j = 0; j <= ny; j++) {
+      var sol = j < ny && S[id(i, j, k)];
+      if (sol && start < 0) start = j;
+      if (!sol && start >= 0) {
+        var sh = { id: piece + out.length, piece: piece, base: base, mn: [xs[i], ys[start], zs[k]], mx: [xs[i + 1], ys[j], zs[k + 1]], faces: [],
+          tag: tagAt ? tagAt((xs[i] + xs[i + 1]) / 2) : null };
+        for (var jj = start; jj < j; jj++) cellFaces([i, jj, k], sh.faces);
+        out.push(sh); start = -1;
+      }
+    }
+  }
+}
+// The joint close-up: the left stile, a short piece of the rail with its tenons, and the corner of
+// the panel, each built as a solid with real holes. mode: apart | together | cut.
+function jointScene(doc, n, ev, which, mode) {
+  var sw = n.stile_w, T = n.thick, gd = n.groove_d, H = ev.H, cutM = mode === 'cut', zc = T / 2;
+  var G = [T / 2 - n.groove_w / 2, T / 2 + n.groove_w / 2], PZ = panelZ(n), TZ = [T / 2 - n.tenon_t / 2, T / 2 + n.tenon_t / 2];
+  var rail = railOf(ev, which), y0 = rail.box[0][1], y1 = rail.box[1][1], h = y1 - y0;
+  var kind = doc.joints[which], loose = kind === 'loose';
+  var lo = y0 + (which !== 'bottom' ? gd : 0), hi = y1 - (which !== 'top' ? gd : 0);
+  var ext = Math.min(ev.g, Math.max(1, Math.min(2.5, h * 0.5)));
+  var spec = tenonSpec(doc, kind, which, y0, y1, n), bz = spec.map(function (t) { return bandZ(t, n); });
+  var deep = gd; spec.forEach(function (t) { if (t.len > deep) deep = t.len; });
+  var Lr = Math.min(ev.span, Math.max(1.5, Math.min(3, 0.6 * Math.max(sw, h))));
+  if (loose) Lr = Math.min(ev.span, Math.max(Lr, n.tenon_len + 1));
+  var sy0 = which === 'bottom' ? 0 : y0 - ext, sy1 = which === 'top' ? H : y1 + ext;
+  // apart: the stile slides 1″ clear of the tenon; a loose tenon floats with 1″ either side
+  var sx = mode === 'apart' ? -((loose ? n.tenon_len : deep) + 1) : 0;
+  var rs = mode === 'apart' && loose ? n.tenon_len + 1 : 0;
+  var sIn = sx + sw, rx0 = sw + rs, rx1 = rx0 + Lr;
+  var sp = SPECIES[doc.species], pi = panelInfo(doc, n, ev);
+  var bearing = Math.max(0, Math.min(gd, pi.bearing));
+  var dX = pi.horiz ? gd : bearing, dY = pi.horiz ? bearing : gd;
+  var zsplit = cutM ? [zc] : [];
+  var keep = function (z) { return !cutM || z < zc; };
+  var cutZ = function (a, sg, c) { return cutM && a === 2 && sg > 0 && Math.abs(c - zc) < 1e-7; };
+  var near = function (a, b) { return Math.abs(a - b) < 1e-7; };
+  var shapes = [];
+  // the stile: the groove up its inside edge, and a mortise or haunch slot for every band
+  var sxs = [sIn - gd], sys = [], szs = G.concat(zsplit);
+  spec.forEach(function (t, i) { if (!t.loose || true) { sxs.push(sIn - t.len); sys.push(t.y[0], t.y[1]); szs.push(bz[i][0], bz[i][1]); } });
+  gridPiece(shapes, 'stile', sp.frame, grid([sx, sIn], sxs), grid([sy0, sy1], sys), grid([0, T], szs), function (x, y, z) {
+    if (!keep(z)) return false;
+    if (x > sIn - gd && inR(z, G)) return false;
+    for (var i = 0; i < spec.length; i++) if (x > sIn - spec[i].len && inR(y, spec[i].y) && inR(z, bz[i])) return false;
+    return true;
+  }, function (a, sg, c) { return cutZ(a, sg, c) || (a === 1 && ((sg < 0 && which !== 'bottom' && near(c, sy0)) || (sg > 0 && which !== 'top' && near(c, sy1)))); });
+  // the rail and the tenons cut on its end (one piece); a loose tenon's mortise goes into the rail
+  var tx = loose ? 0 : deep, rxs = [rx0], rys = [lo, hi], rzs = G.concat(zsplit);
+  spec.forEach(function (t, i) { rxs.push(t.loose ? rx0 + t.len : rx0 - t.len); rys.push(t.y[0], t.y[1]); rzs.push(bz[i][0], bz[i][1]); });
+  gridPiece(shapes, 'rail', sp.frame, grid([rx0 - tx, rx1], rxs), grid([y0, y1], rys), grid([0, T], rzs), function (x, y, z) {
+    if (!keep(z)) return false;
+    var i;
+    if (x < rx0) { for (i = 0; i < spec.length; i++) if (!spec[i].loose && x > rx0 - spec[i].len && inR(y, spec[i].y) && inR(z, bz[i])) return true; return false; }
+    if (inR(z, G) && (y < lo || y > hi)) return false;
+    for (i = 0; i < spec.length; i++) if (spec[i].loose && x < rx0 + spec[i].len && inR(y, spec[i].y) && inR(z, bz[i])) return false;
+    return true;
+  }, function (a, sg, c) { return cutZ(a, sg, c) || (a === 0 && sg > 0 && near(c, rx1)); }, function (x) { return x < rx0 ? 'tenon' : null; });
+  spec.forEach(function (t, i) {
+    if (!t.loose) return;
+    gridPiece(shapes, 'loose', LOOSE_RGB, grid([sw - t.len, sw + t.len], []), grid(t.y, []), grid(bz[i], zsplit), function (x, y, z) { return keep(z); }, cutZ, function () { return 'tenon'; });
+  });
+  // the panel corner; a thick panel is rabbeted on the front down to a tongue
+  var rab = pi.rabbet, r = pi.rabW, px0 = sw - dX + rs, px1 = rx1;
+  function panelPiece(yA, yB, grooveEnd, endSign, endC) {
+    var yr = grooveEnd > 0 ? yB - r : yA + r;
+    gridPiece(shapes, 'panel', sp.panel, grid([px0, px1], rab ? [px0 + r] : []), grid([yA, yB], rab ? [yr] : []), grid(rab ? [G[0], PZ[1]] : PZ, (rab ? [G[1]] : []).concat(zsplit)), function (x, y, z) {
+      if (!keep(z)) return false;
+      if (!rab || inR(z, G)) return true;
+      return x > px0 + r && (grooveEnd > 0 ? y < yr : y > yr);
+    }, function (a, sg, c) { return cutZ(a, sg, c) || (a === 0 && sg > 0 && near(c, px1)) || (a === 1 && sg === endSign && near(c, endC)); });
+  }
+  if (which !== 'bottom') panelPiece(sy0, y0 + dY, 1, -1, sy0);
+  if (which !== 'top') panelPiece(y1 - dY, sy1, -1, 1, sy1);
+  // too little panel in the groove: the empty part of the groove shows orange
+  var short = pi.bearing < 0.25 - 1e-9, gz = rab ? G : PZ;
+  function gapBox(mn, mx, cutF) {
+    if (mx[0] - mn[0] < 1e-6 || mx[1] - mn[1] < 1e-6) return;
+    gridPiece(shapes, 'gap', GAP_RGB, grid([mn[0], mx[0]], []), grid([mn[1], mx[1]], []), grid([mn[2], mx[2]], zsplit), function (x, y, z) { return keep(z); }, cutF);
+  }
+  if (short && pi.horiz) {
+    if (which !== 'bottom') gapBox([rx0, y0 + dY, gz[0]], [rx1, lo, gz[1]], function (a, sg, c) { return cutZ(a, sg, c) || (a === 0 && sg > 0 && near(c, rx1)); });
+    if (which !== 'top') gapBox([rx0, hi, gz[0]], [rx1, y1 - dY, gz[1]], function (a, sg, c) { return cutZ(a, sg, c) || (a === 0 && sg > 0 && near(c, rx1)); });
+  } else if (short) {
+    if (which !== 'bottom') gapBox([sIn - gd, sy0, gz[0]], [sIn - dX, lo, gz[1]], function (a, sg, c) { return cutZ(a, sg, c) || (a === 1 && sg < 0 && near(c, sy0)); });
+    if (which !== 'top') gapBox([sIn - gd, hi, gz[0]], [sIn - dX, sy1, gz[1]], function (a, sg, c) { return cutZ(a, sg, c) || (a === 1 && sg > 0 && near(c, sy1)); });
+  }
+  // hidden mortises, drawn as dashed lines when the parts are apart
+  var morts = [];
+  spec.forEach(function (t, i) {
+    if (t.len > gd + 1e-9 || t.loose) morts.push({ mn: [sIn - t.len, t.y[0], bz[i][0]], mx: [sIn, t.y[1], bz[i][1]] });
+    if (t.loose) morts.push({ mn: [rx0, t.y[0], bz[i][0]], mx: [rx0 + t.len, t.y[1], bz[i][1]] });
+  });
+  return { shapes: shapes, meta: { sx: sx, sw: sw, sIn: sIn, sy0: sy0, sy1: sy1, y0: y0, y1: y1, lo: lo, hi: hi, Lr: Lr, rx0: rx0, rx1: rx1, rs: rs, px1: px1,
+    G: G, TZ: TZ, PZ: PZ, dX: dX, dY: dY, kind: kind, spec: spec, bz: bz, deep: deep, short: short, pi: pi, morts: morts } };
+}
+// Section hatching: parallel lines at angle ang, gap px apart, clipped to a convex screen polygon.
+function hatchPath(poly, ang, gap) {
+  var c = Math.cos(ang), s = Math.sin(ang), N = poly.length, d = '';
+  var pr = poly.map(function (p) { return -s * p[0] + c * p[1]; });
+  var lo = Math.min.apply(null, pr), hi = Math.max.apply(null, pr);
+  for (var k = Math.ceil(lo / gap) * gap; k < hi; k += gap) {
+    var t0 = Infinity, t1 = -Infinity;
+    for (var i = 0; i < N; i++) {
+      var fa = pr[i] - k, fb = pr[(i + 1) % N] - k;
+      if ((fa < 0) === (fb < 0)) continue;
+      var u = fa / (fa - fb), A = poly[i], B = poly[(i + 1) % N];
+      var t = c * (A[0] + (B[0] - A[0]) * u) + s * (A[1] + (B[1] - A[1]) * u);
+      if (t < t0) t0 = t;
+      if (t > t1) t1 = t;
+    }
+    if (t1 - t0 > 1) d += 'M' + (-s * k + c * t0).toFixed(1) + ' ' + (c * k + s * t0).toFixed(1) + 'L' + (-s * k + c * t1).toFixed(1) + ' ' + (c * k + s * t1).toFixed(1);
+  }
+  return d;
+}
+// The haunch's width: a quarter of the rail inside its groove unless you set it.
+function haunchWhy(doc, n, which) {
+  var wkey = which === 'top' ? 'top_rail_w' : 'bottom_rail_w', name = JOINT_NAMES[which].toLowerCase();
+  return { title: 'Haunch width', v: (n[wkey] - n.groove_d) / 4, toks: [Op('('), Yt(n[wkey], name + ' width', wkey), Op('−'), Yt(n.groove_d, 'groove depth', 'groove_d'), Op(')'), Op('÷'), Ct(4, '')] };
+}
+function jointFacts(doc, n, ev, which) {
+  var kind = doc.joints[which], f = [], T = n.thick, sw = n.stile_w, gd = n.groove_d, gw = n.groove_w, tt = n.tenon_t;
+  var rail = railOf(ev, which), spec = tenonSpec(doc, kind, which, rail.box[0][1], rail.box[1][1], n), L = tLen(doc, n);
+  var pi = panelInfo(doc, n, ev), w = function (t) { return inT(t.y[1] - t.y[0]); };
+  var tens = spec.filter(function (t) { return !t.haunch; }), outer = spec.filter(function (t) { return t.haunch && !t.mid; })[0], midStub = spec.filter(function (t) { return t.mid; })[0];
+  var endWood = function (lead) {
+    if (which === 'mid' || !tens.length) return;
+    var tn = tens[0], far = which === 'top' ? ev.H - tn.y[1] : tn.y[0];
+    f.push({ k: 'End of the stile', v: inT(far) + ' of stile beyond the mortise' + lead });
+  };
+  if (kind === 'mt' || kind === 'twin') {
+    f.push({ k: kind === 'twin' ? 'Each tenon' : 'Tenon', v: w(tens[0]) + ' wide, ' + inT(L) + ' long, ' + inT(tt) + ' thick' });
+    f.push({ k: 'Into the stile', v: doc.through ? 'All the way through the ' + inT(sw) + ' stile; the end shows on its outer edge' : inT(L) + ' of the ' + inT(sw) + ' width, leaving ' + inT(sw - L) + ' behind it' });
+    if (outer) f.push({ k: 'Haunch', v: w(outer) + ' wide, ' + inT(gd) + ' long: it fills the groove to the end of the stile' + (typeof (doc.haunch || {})[which] === 'number' ? ' (yours)' : ' (a quarter of the rail)') });
+    if (midStub) f.push({ k: 'Between the tenons', v: 'A stub ' + w(midStub) + ' wide, ' + inT(gd) + ' long, fills the groove' });
+    endWood(', cut only ' + inT(gd) + ' deep for the haunch');
+  } else if (kind === 'stub') f.push({ k: 'Stub tenon', v: inT(gd) + ' long and ' + inT(gw) + ' thick: it fills the groove' });
+  else if (kind === 'loose') {
+    f.push({ k: 'Loose tenon', v: w(tens[0]) + ' wide, ' + inT(2 * n.tenon_len - 1 / 16) + ' long, ' + inT(tt) + ' thick, in ' + inT(n.tenon_len) + ' mortises in the stile and the rail; 1/16″ short so it can’t bottom out' });
+    endWood(which === 'mid' ? '' : '; the groove shows at the end unless you stop it or plug it');
+  } else f.push({ k: 'Butt joint', v: 'No tenon: it needs screws or dowels to hold' + (which === 'mid' ? '' : ', and the groove shows at the end of the stile'), cls: 'bad' });
+  if (isTenon(kind)) {
+    f.push({ k: 'Cheeks beside the tenon', v: inT((T - tt) / 2) + ' each side' });
+    if (tt < T / 4 - 1e-9) f.push({ k: 'Tenon thickness', v: 'Thin for ' + inT(T) + ' stock: about a third (' + inT(Math.round(T / 3 * 16) / 16) + ') is usual', cls: 'bad' });
+    if ((outer || midStub) && Math.abs(tt - gw) > 1e-9) f.push({ k: 'Haunch and groove', v: 'The haunch is ' + inT(tt) + ' thick in a ' + inT(gw) + ' groove, so its slot shows at the end of the stile', cls: 'bad' });
+  }
+  f.push({ k: 'Walls beside the groove', v: inT((T - gw) / 2) + ' each side' });
+  var play = (gw - n.panel_t) / 2;
+  f.push({ k: 'Panel in the groove', v: pi.rabbet ? 'Rabbeted on the front to a ' + inT(gw) + ' tongue, ' + inT(pi.rabW) + ' wide' : play > 1e-6 ? inT(play) + ' of play each side' : 'A snug fit, no play' });
+  var short = pi.bearing < 0.25 - 1e-9;
+  f.push({ k: pi.horiz ? 'Panel into the rail grooves' : 'Panel into the stile grooves', v: inT(pi.bearing) + ' at its driest' + (pi.horiz ? ', pinned at mid-height' : '') + (short ? '; it needs at least 1/4″' : ''), cls: short ? 'bad' : '' });
+  if (pi.horiz) f.push({ k: 'If it isn’t pinned', v: 'It can drop and leave ' + (pi.settle > 0 ? inT(pi.settle) : 'nothing') + ' in the top groove', cls: pi.settle < 0.25 - 1e-9 ? 'bad' : '' });
+  f.push({ k: pi.horiz ? 'Panel into the stile grooves' : 'Panel into the rail grooves', v: 'The full ' + inT(gd) });
+  return f.map(function (x) { return { k: x.k, v: x.v, cls: x.cls || '' }; });
+}
+// Where hardware sits, measured from the door's own edges (moved with its part when pulled apart).
+var DOOR_EDGE = { '0:min': 'left edge of the door', '0:max': 'right edge of the door', '1:min': 'bottom of the door', '1:max': 'top of the door' };
+function hwPos(s, ax, ext) { return s.from === 'min' ? s.dist : s.from === 'max' ? ext[ax] - s.dist : ext[ax] / 2 + s.dist; }
+function hwGeom(h, b, ext) {
+  var t = HWBY[h.t], a = h.axis, A = h.A, B = h.B, c = [0, 0, 0], off = b.off || [0, 0, 0];
+  c[a] = h.sign > 0 ? b.mx[a] + t.size[2] / 2 : b.mn[a] - t.size[2] / 2;
+  c[A] = hwPos(h.along, A, ext) + off[A];
+  c[B] = hwPos(h.across, B, ext) + off[B];
+  var half = [0, 0, 0];
+  if (t.round) { half[A] = t.size[0] / 2; half[B] = t.size[0] / 2; } else { half[A] = t.size[0] / 2; half[B] = t.size[1] / 2; }
+  half[a] = t.size[2] / 2;
+  var mn = [c[0] - half[0], c[1] - half[1], c[2] - half[2]], mx = [c[0] + half[0], c[1] + half[1], c[2] + half[2]];
+  return { c: c, half: half, mn: mn, mx: mx, faces: t.round ? prismFaces(c, a, A, B, t.size[0] / 2, t.size[2], 20) : boxFaces(mn, mx) };
+}
+// Does this piece of hardware sit over a tenon inside a stile? Returns how deep its recess can go.
+function hwOverJoint(doc, n, ev, h) {
+  if (doc.kind !== 'frame') return null;
+  var part = ev.parts.filter(function (p) { return p.id === h.part; })[0];
+  if (!part || part.role !== 'stile') return null;
+  var ext = [n.width, n.height, n.thick], t = HWBY[h.t], a = h.axis, c = [0, 0, 0], half = [0, 0, 0];
+  c[h.A] = hwPos(h.along, h.A, ext); c[h.B] = hwPos(h.across, h.B, ext);
+  if (t.round) { half[h.A] = t.size[0] / 2; half[h.B] = t.size[0] / 2; } else { half[h.A] = t.size[0] / 2; half[h.B] = t.size[1] / 2; }
+  var best = null, sw = n.stile_w, left = part.side < 0;
+  railRowsInfo(doc, n, ev).forEach(function (ri) {
+    ri.spec.forEach(function (bd) {
+      var z = bandZ(bd, n), x = left ? [sw - bd.len, sw] : [n.width - sw, n.width - sw + bd.len];
+      var R = [x, bd.y, z];
+      var hit = [h.A, h.B].every(function (ax) { return c[ax] + half[ax] > R[ax][0] + 1e-9 && c[ax] - half[ax] < R[ax][1] - 1e-9; });
+      if (!hit) return;
+      var face = h.sign > 0 ? ext[a] : 0, depth = h.sign > 0 ? face - R[a][1] : R[a][0] - face;
+      if (!best || depth < best.depth) best = { depth: Math.max(0, depth), rail: ri.part.name, haunch: !!bd.haunch };
+    });
+  });
+  return best;
+}
+function shade(rgb, lum) { return 'rgb(' + rgb.map(function (c) { return Math.max(0, Math.min(255, Math.round(c * lum))); }).join(',') + ')'; }
+function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function corners(mn, mx) { var o = []; for (var i = 0; i < 8; i++) o.push([i & 1 ? mx[0] : mn[0], i & 2 ? mx[1] : mn[1], i & 4 ? mx[2] : mn[2]]); return o; }
+function orderPair(A, B, v) {
+  for (var i = 0; i < 3; i++) {
+    if (Math.abs(v[i]) < 1e-6) continue;
+    if (A.mx[i] <= B.mn[i] + 1e-6) return v[i] > 0 ? 1 : -1;
+    if (A.mn[i] >= B.mx[i] - 1e-6) return v[i] > 0 ? -1 : 1;
+  }
+  return 0;
+}
+function sortShapes(shapes, v, P) {
+  var N = shapes.length, i, j;
+  shapes.forEach(function (sh) {
+    var bx = [1e9, 1e9, -1e9, -1e9];
+    corners(sh.mn, sh.mx).forEach(function (c) { var q = P(c); bx[0] = Math.min(bx[0], q[0]); bx[1] = Math.min(bx[1], q[1]); bx[2] = Math.max(bx[2], q[0]); bx[3] = Math.max(bx[3], q[1]); });
+    sh.sb = bx; sh.depth = dot([(sh.mn[0] + sh.mx[0]) / 2, (sh.mn[1] + sh.mx[1]) / 2, (sh.mn[2] + sh.mx[2]) / 2], v);
+  });
+  var adj = [], indeg = [];
+  for (i = 0; i < N; i++) { adj.push([]); indeg.push(0); }
+  for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+    var a = shapes[i].sb, b = shapes[j].sb;
+    if (a[2] <= b[0] + 1e-3 || b[2] <= a[0] + 1e-3 || a[3] <= b[1] + 1e-3 || b[3] <= a[1] + 1e-3) continue;
+    var r = orderPair(shapes[i], shapes[j], v);
+    if (r === 1) { adj[i].push(j); indeg[j]++; } else if (r === -1) { adj[j].push(i); indeg[i]++; }
+  }
+  var out = [], done = [], ready = [];
+  for (i = 0; i < N; i++) if (!indeg[i]) ready.push(i);
+  while (out.length < N) {
+    if (!ready.length) {
+      var best = -1;
+      for (i = 0; i < N; i++) if (!done[i] && (best < 0 || shapes[i].depth < shapes[best].depth)) best = i;
+      indeg[best] = 0; ready.push(best);
+    }
+    ready.sort(function (x, y) { return shapes[x].depth - shapes[y].depth; });
+    var k = ready.shift();
+    if (done[k]) continue;
+    done[k] = true; out.push(shapes[k]);
+    adj[k].forEach(function (m) { if (!done[m] && --indeg[m] === 0) ready.push(m); });
+  }
+  return out;
+}
+var FACE_NAMES = { '2:1': 'front face', '2:-1': 'back face', '0:-1': 'left edge', '0:1': 'right edge', '1:1': 'top edge', '1:-1': 'bottom edge' };
+var EDGE_NAMES = { '0:min': 'left edge', '0:max': 'right edge', '1:min': 'bottom', '1:max': 'top', '2:min': 'back', '2:max': 'front' };
+function initialState() {
+  var d = startDoc(STARTERS[0]);
+  d.name = 'Pocket door';
+  return { doc: d, past: [], future: [], picked: null, hoverNum: null, hoverPart: null, hoverRow: null, editing: null, editDraft: '', why: null, refusal: null,
+    yaw: 30, pitch: 14, apart: false, stageW: 772, stageH: 756, shelfOpen: false, saving: false, saveDraft: '', saved: [], toast: null, armed: null,
+    ghost: null, dropFace: null, flash: null, noteEdit: false, noteDraft: '', dragging: false,
+    joint: null, jmode: 'apart', jyaw: JYAW, jpitch: JPITCH, changed: null,
+    pieces: [{ id: 'p1', doc: d, past: [], future: [] }], cur: 'p1' };
+}
+// The close-up starts looking from the front left, at the rail's end, so every tenon shows.
+var JYAW = -32, JPITCH = 22;
+// What changed in the cut list, in words, for the strip that stays in view.
+function describeChanges(oldRows, newRows) {
+  var out = [], old = {};
+  oldRows.forEach(function (r) { old[r.key] = r; });
+  newRows.forEach(function (r) {
+    var o = old[r.key];
+    if (!o) { out.push(r.name + ': added'); return; }
+    var bits = [];
+    if (r.qty !== o.qty) bits.push(r.qty + ' now (was ' + o.qty + ')');
+    [['L', 'long'], ['W', 'wide'], ['T', 'thick']].forEach(function (q) {
+      if (Math.round(r[q[0]] * 64) !== Math.round(o[q[0]] * 64)) bits.push(inT(r[q[0]]) + ' ' + q[1] + ' (was ' + inT(o[q[0]]) + ')');
+    });
+    if (bits.length) out.push(r.name + ': ' + bits.join(', '));
+    delete old[r.key];
+  });
+  Object.keys(old).forEach(function (k) { out.push(old[k].name + ': gone'); });
+  return out;
+}
+
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this.state = initialState();
+    this.fitS = null; this.refit = true; this.anim = null; this.flashN = 0; this.hwN = 0; this.savedN = 0; this.pieceN = 1;
+    this.drag = null; this.hwDrag = null; this.stageEl = null; this.ro = null; this.proj = null; this.boxes = {};
+    this.stageRef = (el) => {
+      if (this.ro) { this.ro.disconnect(); this.ro = null; }
+      this.stageEl = el;
+      if (el && typeof ResizeObserver !== 'undefined') { this.ro = new ResizeObserver(() => this.measure()); this.ro.observe(el); }
+      if (el) this.measure();
+    };
+    this.tick = () => {
+      if (!this.anim) return;
+      if (performance.now() - this.anim.t0 >= this.anim.dur) { this.anim = null; this.forceUpdate(); return; }
+      this.forceUpdate();
+      requestAnimationFrame(this.tick);
+    };
+  }
+  componentWillUnmount() { if (this.ro) this.ro.disconnect(); }
+  measure() {
+    var el = this.stageEl; if (!el) return;
+    var w = Math.round(el.clientWidth), h = Math.round(el.clientHeight);
+    if (w > 0 && h > 0 && (w !== this.state.stageW || h !== this.state.stageH)) { this.refit = true; this.setState({ stageW: w, stageH: h }); }
+  }
+  toastMsg(msg) {
+    var id = (this.toastId || 0) + 1; this.toastId = id;
+    this.setState({ toast: msg });
+    setTimeout(() => { if (this.toastId === id) this.setState({ toast: null }); }, 2800);
+  }
+  commitDoc(nd, opt) {
+    opt = opt || {};
+    var st = this.state, od = st.doc;
+    var bad = check(nd, nd.nums);
+    if (bad) { this.setState({ refusal: { key: opt.key || null, msg: bad.msg, fix: bad.fix || null, fixLabel: bad.fixLabel || '' }, editing: null }); return false; }
+    var oldEv = evaluate(od, od.nums), newEv = evaluate(nd, nd.nums);
+    var oldRows = {}, keys = {}, oldList = cutRows(od, od.nums, oldEv).rows, newList = cutRows(nd, nd.nums, newEv).rows;
+    oldList.forEach(function (r) { oldRows[r.key] = [r.qty, r.L, r.W, r.T].map(function (x) { return Math.round(x * 64); }).join(','); });
+    newList.forEach(function (r) { var s = [r.qty, r.L, r.W, r.T].map(function (x) { return Math.round(x * 64); }).join(','); if (oldRows[r.key] !== s) keys[r.key] = true; });
+    var n = ++this.flashN;
+    var changes = opt.fresh ? [] : describeChanges(oldList, newList);
+    var reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!opt.fresh && !reduce && nd.kind === od.kind) { this.anim = { from: od.nums, to: nd.nums, t0: performance.now(), dur: 320 }; requestAnimationFrame(this.tick); }
+    else this.anim = null;
+    if (opt.fresh) this.refit = true;
+    var picked = st.picked;
+    if (picked && picked.part && !newEv.parts.some(function (p) { return p.id === picked.part; })) picked = null;
+    if (picked && picked.hw && !nd.hardware.some(function (h) { return h.id === picked.hw; })) picked = null;
+    if (opt.pick !== undefined) picked = opt.pick;
+    var joint = opt.fresh || !validJoint(nd, newEv, st.joint) ? null : st.joint;
+    this.setState({ doc: nd, past: st.past.concat([od]).slice(-80), future: [], refusal: null, editing: null, why: null, picked: picked, flash: { keys: keys, n: n }, noteEdit: false, joint: joint,
+      changed: changes.length ? { n: n, items: changes } : st.changed });
+    setTimeout(() => { if (this.state.flash && this.state.flash.n === n) this.setState({ flash: null }); }, 1300);
+    if (changes.length) setTimeout(() => { if (this.state.changed && this.state.changed.n === n) this.setState({ changed: null }); }, 7000);
+    return true;
+  }
+  // The job holds every door; the open one lives in doc/past/future, the rest wait in pieces.
+  storeCur() { var st = this.state; return st.pieces.map(function (p) { return p.id === st.cur ? { id: p.id, doc: st.doc, past: st.past, future: st.future } : p; }); }
+  switchPiece(id) {
+    var st = this.state; if (id === st.cur) return;
+    var pieces = this.storeCur(), p = pieces.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+    this.anim = null; this.refit = true;
+    this.setState({ pieces: pieces, cur: id, doc: p.doc, past: p.past, future: p.future, picked: null, joint: null, why: null, refusal: null, editing: null, changed: null, armed: null });
+  }
+  newPiece(d, label) {
+    var id = 'p' + (++this.pieceN), pieces = this.storeCur().concat([{ id: id, doc: d, past: [], future: [] }]);
+    this.anim = null; this.refit = true;
+    this.setState({ pieces: pieces, cur: id, doc: d, past: [], future: [], picked: null, joint: null, why: null, refusal: null, editing: null, changed: null, armed: null, shelfOpen: false });
+    this.toastMsg('Started a new door from ' + label + ' in the ' + JOB + ' job. Your other doors are in the tabs at the top.');
+  }
+  removeMid() {
+    var nd = clone(this.state.doc); nd.hasMid = false;
+    if (this.commitDoc(nd, { key: 'mid_rails' })) this.toastMsg('Removed the middle rail: the door has one panel now. Undo brings it back.');
+  }
+  stepMid(dir) { var n = this.state.doc.nums; if (dir < 0 && n.mid_rails <= 1) this.removeMid(); else this.setNum('mid_rails', n.mid_rails + dir); }
+  railU(which) { var doc = this.state.doc, ev = evaluate(doc, doc.nums), p = railOf(ev, which); return p ? p.box[1][1] - p.box[0][1] - doc.nums.groove_d : 0; }
+  setHaunch(which, v) {
+    var st = this.state, doc = st.doc, U = this.railU(which), key = haunchKey(which);
+    var twin = doc.joints[which] === 'twin', room = twin ? 3 * 0.375 : 0.5;
+    if (!(isFinite(v) && v >= 1 / 8 - 1e-9)) { this.setState({ refusal: { key: key, msg: 'A haunch under 1/8″ won’t fill the groove. For no haunch, pick a stub tenon or a loose tenon.' }, editing: null }); return false; }
+    if (U - v < room - 1e-9) { this.setState({ refusal: { key: key, msg: 'A ' + inT(v) + ' haunch leaves only ' + inT(Math.max(0, U - v)) + ' for the ' + (twin ? 'two tenons and the stub between them' : 'tenon') + '. Keep the haunch ' + inT(U - room) + ' or less.' }, editing: null }); return false; }
+    var nd = clone(doc); nd.haunch = nd.haunch || {}; nd.haunch[which] = v;
+    return this.commitDoc(nd, { key: key });
+  }
+  clearHaunch(which) { var nd = clone(this.state.doc); if (nd.haunch) delete nd.haunch[which]; this.commitDoc(nd, {}); }
+  setThrough(on) {
+    var doc = this.state.doc; if (!!doc.through === !!on) return;
+    var nd = clone(doc); nd.through = !!on;
+    this.commitDoc(nd, { key: 'tenon_len' });
+  }
+  setNum(key, v) { var nd = clone(this.state.doc); nd.nums[key] = v; return this.commitDoc(nd, { key: key }); }
+  startEdit(key, src, lid) {
+    var st = this.state, draft;
+    if (key && key.hw) { var h = st.doc.hardware.filter(function (x) { return x.id === key.hw; })[0]; draft = h ? frac(h[key.which].dist).s : ''; }
+    else if (isHaunchKey(key)) { var w = key.slice(7); draft = frac(haunchW(st.doc, w, this.railU(w))).s; }
+    else draft = NUMDEF[key].count ? String(st.doc.nums[key]) : frac(st.doc.nums[key]).s;
+    this.setState({ editing: { key: key, src: src, lid: lid || null }, editDraft: draft, why: null, refusal: null });
+  }
+  commitEdit() {
+    var ed = this.state.editing; if (!ed || ed.done) return; ed.done = true;
+    var text = this.state.editDraft, v;
+    if (ed.key && ed.key.hw) {
+      v = parseIn(text);
+      if (!(isFinite(v) && v >= 0)) { this.setState({ editing: null, refusal: { msg: 'Type a distance in inches, 0 or more, like 36 or 2 1/2.' } }); return; }
+      var nd = clone(this.state.doc);
+      nd.hardware.forEach(function (h) { if (h.id === ed.key.hw) h[ed.key.which].dist = v; });
+      this.commitDoc(nd, {});
+      return;
+    }
+    if (isHaunchKey(ed.key)) {
+      v = parseIn(text);
+      if (!isFinite(v)) { this.setState({ editing: null, refusal: { key: ed.key, msg: 'Tenon reads inches, like 1 1/8, 1-1/8 or 1.125.' } }); return; }
+      this.setHaunch(ed.key.slice(7), v);
+      return;
+    }
+    var def = NUMDEF[ed.key];
+    v = def.count ? parseNum(text) : parseIn(text);
+    if (!isFinite(v)) { this.setState({ editing: null, refusal: { key: ed.key, msg: def.count ? 'Type a whole number, like 2.' : 'Tenon reads inches, like 41 1/2, 41-1/2 or 41.5.' } }); return; }
+    if (v === this.state.doc.nums[ed.key]) { this.setState({ editing: null }); return; }
+    this.setNum(ed.key, v);
+  }
+  cancelEdit() { var ed = this.state.editing; if (ed) ed.done = true; this.setState({ editing: null }); }
+  pickPart(id) {
+    if (this.state.joint) this.refit = true;
+    this.setState({ picked: id ? { part: id } : null, why: null, noteEdit: false, editing: null, joint: null });
+  }
+  openJoint(which) {
+    var st = this.state;
+    if (!validJoint(st.doc, evaluate(st.doc, st.doc.nums), { which: which })) return;
+    this.refit = true;
+    this.setState({ joint: { which: which }, jyaw: JYAW, jpitch: JPITCH, why: null, editing: null, armed: null, refusal: null });
+  }
+  closeJoint() { this.refit = true; this.setState({ joint: null, why: null, editing: null }); }
+  whichFor(key) {
+    var st = this.state, doc = st.doc, pk = st.picked && st.picked.part, ev = evaluate(doc, doc.nums);
+    var p = pk ? ev.parts.filter(function (x) { return x.id === pk; })[0] : null;
+    if (p && p.role === 'rail') return p.which;
+    if (key === 'tenon_len' || key === 'tenon_t') {
+      var ws = railWhiches(doc).filter(function (w) { return isTenon(doc.joints[w]); });
+      if (ws.length) return ws[0];
+    }
+    return 'top';
+  }
+  // Every violet number types when clicked. A joint size clicked in the column also brings up its
+  // joint close-up, so you see the joint while you type.
+  editNum(key, src, lid) {
+    var st = this.state;
+    if (src === 'col' && JOINT_KEYS[key] && st.doc.kind === 'frame' && !validJoint(st.doc, evaluate(st.doc, st.doc.nums), st.joint)) this.openJoint(this.whichFor(key));
+    this.startEdit(key, src, lid);
+  }
+  lookAt(key) { if (this.state.doc.kind === 'frame') this.openJoint(this.whichFor(key)); }
+  stepNum(key, dir) {
+    if (isHaunchKey(key)) { var w = key.slice(7); this.setHaunch(w, Math.round((haunchW(this.state.doc, w, this.railU(w)) + dir / 16) * 16) / 16); return; }
+    this.setNum(key, Math.round((this.state.doc.nums[key] + dir / 16) * 16) / 16);
+  }
+  placeHw(t, tgt, cx, cy) {
+    var b = this.boxes[tgt.part], st = this.state;
+    if (!b || !this.stageEl || !this.proj) return;
+    var p = b.p;
+    if (p.role === 'panel') { this.setState({ refusal: { msg: 'Hardware goes on a stile, a rail or a slab door, not on a panel: the panel moves in its grooves.' }, armed: null }); return; }
+    if (p.copyOf) { this.setState({ refusal: { msg: p.name + ' is a copy of ' + this.boxes[p.copyOf].p.name + '. Put the hardware on ' + this.boxes[p.copyOf].p.name + ' instead.' }, armed: null }); return; }
+    var rect = this.stageEl.getBoundingClientRect(), pr = this.proj, cm = pr.cm;
+    var X = cx - rect.left, Y = cy - rect.top, a = (X - pr.ox) / pr.s, bb = -(Y - pr.oy) / pr.s;
+    var p0 = [a * cm.r[0] + bb * cm.u[0], a * cm.r[1] + bb * cm.u[1], a * cm.r[2] + bb * cm.u[2]];
+    var ax = tgt.axis, c = tgt.sign > 0 ? b.mx[ax] : b.mn[ax];
+    var tt = Math.abs(cm.v[ax]) > 1e-6 ? (c - p0[ax]) / cm.v[ax] : 0;
+    var w = [p0[0] + tt * cm.v[0], p0[1] + tt * cm.v[1], p0[2] + tt * cm.v[2]];
+    var j = (ax + 1) % 3, k = (ax + 2) % 3;
+    var A = (b.mx[j] - b.mn[j]) >= (b.mx[k] - b.mn[k]) ? j : k, B = A === j ? k : j;
+    var n = st.doc.nums, ext = [n.width, n.height, n.thick], off = b.off || [0, 0, 0];
+    // Measured from the door's edges: across from the nearer side, heights up from the bottom,
+    // centred in the thickness. It snaps to a stile's centre line, the door's centre, a rail's
+    // centre line and 36″ up.
+    function dist(axis) {
+      if (axis === 2) return { from: 'mid', dist: 0 };
+      var v = w[axis] - off[axis], E = ext[axis];
+      if (axis === 0) {
+        if (p.role === 'stile') { var cx = p.side < 0 ? n.stile_w / 2 : E - n.stile_w / 2; if (Math.abs(v - cx) < 0.75) v = cx; }
+        if (Math.abs(v - E / 2) < 0.75) v = E / 2;
+      } else if (Math.abs(v - 36) < 1.5) v = 36;
+      else if (p.role === 'rail') { var cy = (p.box[0][1] + p.box[1][1]) / 2; if (Math.abs(v - cy) < 0.75) v = cy; }
+      var from = axis === 1 ? 'min' : (v <= E - v ? 'min' : 'max');
+      return { from: from, dist: Math.max(0, Math.round((from === 'min' ? v : E - v) * 16) / 16) };
+    }
+    var id = 'hw' + Date.now().toString(36) + (++this.hwN);
+    var nd = clone(st.doc);
+    nd.hardware.push({ id: id, t: t, part: tgt.part, axis: ax, sign: tgt.sign, A: A, B: B, along: dist(A), across: dist(B) });
+    this.setState({ armed: null });
+    this.commitDoc(nd, { pick: { hw: id } });
+  }
+  mirrorHw(id) {
+    var st = this.state, h = st.doc.hardware.filter(function (x) { return x.id === id; })[0]; if (!h) return;
+    var nd = clone(st.doc), c = clone(h); c.id = 'hw' + Date.now().toString(36) + (++this.hwN); c.sign = -h.sign;
+    nd.hardware.push(c);
+    if (this.commitDoc(nd, {})) this.toastMsg('Put a ' + HWBY[h.t].name.toLowerCase() + ' on the ' + (c.sign > 0 ? 'front' : 'back') + ' face too, in the same place.');
+  }
+  faceAt(cx, cy) {
+    if (typeof document === 'undefined') return null;
+    var el = document.elementFromPoint(cx, cy);
+    if (!el || !el.getAttribute) return null;
+    var part = el.getAttribute('data-part'), axis = parseInt(el.getAttribute('data-axis'), 10), sign = parseInt(el.getAttribute('data-sign'), 10);
+    if (!part || part.indexOf('hw:') === 0 || !(axis >= 0) || !sign) return null;
+    return { part: part, axis: axis, sign: sign };
+  }
+  setView(yaw, pitch) { this.refit = true; this.setState({ yaw: yaw, pitch: pitch, why: null }); }
+  setJView(yaw, pitch) { this.refit = true; this.setState({ jyaw: yaw, jpitch: pitch, why: null }); }
+  useDoc(d, label) { this.newPiece(clone(d), label); }
+
+  renderVals() {
+    var self = this, st = this.state, doc = st.doc, n = doc.nums;
+    var isFrame = doc.kind === 'frame';
+    var evF = evaluate(doc, n);
+    var animT = 1, nG = n;
+    if (this.anim) {
+      animT = Math.min(1, (performance.now() - this.anim.t0) / this.anim.dur);
+      var e = 1 - Math.pow(1 - animT, 3);
+      nG = lerpNums(this.anim.from, this.anim.to, e);
+    }
+    var evG = this.anim ? evaluate(doc, nG) : evF;
+    var sp = SPECIES[doc.species];
+    var picked = st.picked;
+    var pickedPart = picked && picked.part ? evG.parts.filter(function (p) { return p.id === picked.part; })[0] : null;
+    var pickedHw = picked && picked.hw ? doc.hardware.filter(function (h) { return h.id === picked.hw; })[0] : null;
+    var jw = validJoint(doc, evF, st.joint), inJoint = !!jw;
+
+    // ---------- which parts light up ----------
+    var hot = {};
+    if (st.hoverNum && !inJoint) {
+      var k = st.hoverNum;
+      evG.parts.forEach(function (p) {
+        var r = p.role, w = p.which, on = false;
+        if (k === 'width') on = r === 'rail' || r === 'panel' || p.id === 'stileR' || r === 'slab';
+        else if (k === 'height') on = r === 'stile' || r === 'panel' || w === 'top' || w === 'mid' || r === 'slab';
+        else if (k === 'thick') on = r !== 'panel';
+        else if (k === 'stile_w') on = r === 'stile' || r === 'rail' || r === 'panel';
+        else if (k === 'top_rail_w') on = w === 'top' || w === 'mid' || r === 'panel';
+        else if (k === 'bottom_rail_w') on = w === 'bottom' || w === 'mid' || r === 'panel';
+        else if (k === 'mid_rail_w' || k === 'mid_rails') on = w === 'mid' || r === 'panel';
+        else if (k === 'panel_t') on = r === 'panel';
+        else if (k === 'groove_d' || k === 'groove_w') on = r === 'stile' || r === 'rail' || r === 'panel';
+        else if (k === 'tenon_len' || k === 'tenon_t') on = r === 'stile' || (r === 'rail' && isTenon(doc.joints[w]));
+        if (on) hot[p.id] = true;
+      });
+    }
+    if (st.hoverRow) {
+      var hr = cutRows(doc, n, evF).rows.filter(function (r) { return r.key === st.hoverRow; })[0];
+      if (hr) hr.parts.forEach(function (id) { hot[id] = true; });
+    }
+
+    // ---------- scene ----------
+    var stageW = st.stageW, stageH = st.stageH, ext = [evG.W, evG.H, evG.T];
+    var boxes = {}, shapes = [], hwG = {}, js = null;
+    if (inJoint) { js = jointScene(doc, nG, evG, jw, st.jmode); shapes = js.shapes; }
+    else {
+    var dx = st.apart ? Math.max(2.5, (isFrame ? tLen(doc, nG) : 0) + 2.5) : 0;
+    var dz = st.apart ? evG.T + 2.5 : 0;
+    evG.parts.forEach(function (p) {
+      var mn = p.box[0].slice(), mx = p.box[1].slice();
+      if (p.role === 'stile') { mn[0] += p.side * dx; mx[0] += p.side * dx; }
+      if (p.role === 'panel') { mn[2] += dz; mx[2] += dz; }
+      boxes[p.id] = { mn: mn, mx: mx, p: p, off: [mn[0] - p.box[0][0], mn[1] - p.box[0][1], mn[2] - p.box[0][2]] };
+      var decals = [], T = evG.T, gw = nG.groove_w, z0 = T / 2 - gw / 2, z1 = T / 2 + gw / 2;
+      if (p.role === 'stile') decals.push({ axis: 0, sign: -p.side, r: [null, [mn[1], mx[1]], [z0, z1]] });
+      if (p.role === 'rail') {
+        if (p.which !== 'top') decals.push({ axis: 1, sign: 1, r: [[mn[0], mx[0]], null, [z0, z1]] });
+        if (p.which !== 'bottom') decals.push({ axis: 1, sign: -1, r: [[mn[0], mx[0]], null, [z0, z1]] });
+      }
+      var lines = [];
+      if (p.role === 'panel' || p.role === 'slab') {
+        var strips = doc.strips || 1, s;
+        var horiz = p.role === 'panel' && doc.grain === 'x';
+        for (s = 1; s < strips; s++) {
+          if (horiz) { var yy = mn[1] + (mx[1] - mn[1]) * s / strips; lines.push([[mn[0], yy], [mx[0], yy]]); }
+          else { var xx = mn[0] + (mx[0] - mn[0]) * s / strips; lines.push([[xx, mn[1]], [xx, mx[1]]]); }
+        }
+      }
+      shapes.push({ id: p.id, part: p.id, mn: mn, mx: mx, faces: boxFaces(mn, mx), base: p.role === 'panel' ? sp.panel : sp.frame, decals: decals, lines: lines });
+    });
+    if (st.apart && isFrame) {
+      evG.parts.forEach(function (p) {
+        if (p.role !== 'rail') return;
+        tenonBoxes(doc, nG, p, boxes[p.id], true).forEach(function (tb, i) {
+          shapes.push({ id: p.id + 't' + i, part: p.id, mn: tb.mn, mx: tb.mx, faces: boxFaces(tb.mn, tb.mx), base: tb.loose ? LOOSE_RGB : sp.frame, decals: [], lines: [] });
+        });
+      });
+    }
+    doc.hardware.forEach(function (h) {
+      var b = boxes[h.part]; if (!b) return;
+      var g = hwGeom(h, b, ext); hwG[h.id] = g;
+      shapes.push({ id: h.id, part: 'hw:' + h.id, hw: h.id, mn: g.mn, mx: g.mx, faces: g.faces, base: METAL_RGB, decals: [], lines: [] });
+    });
+    }
+    this.boxes = boxes;
+
+    var cm = inJoint ? cam(st.jyaw, st.jpitch) : cam(st.yaw, st.pitch);
+    var P = function (p) { return [dot(p, cm.r), -dot(p, cm.u)]; };
+    var bx = [1e9, 1e9, -1e9, -1e9];
+    shapes.forEach(function (sh) { corners(sh.mn, sh.mx).forEach(function (c) { var q = P(c); bx[0] = Math.min(bx[0], q[0]); bx[1] = Math.min(bx[1], q[1]); bx[2] = Math.max(bx[2], q[0]); bx[3] = Math.max(bx[3], q[1]); }); });
+    var bw = Math.max(1, bx[2] - bx[0]), bh = Math.max(1, bx[3] - bx[1]);
+    var topPad = inJoint ? 120 : 64, sidePad = inJoint ? 150 : 104, botPad = inJoint ? 90 : 56;
+    var sFit = Math.max(0.5, Math.min((stageW - 2 * sidePad) / bw, (stageH - topPad - botPad - 60) / bh));
+    if (!this.fitS || this.refit || sFit < this.fitS * 0.995 || sFit > this.fitS * 1.8) { this.fitS = sFit; this.refit = false; }
+    var s = this.fitS;
+    var ox = stageW / 2 - s * (bx[0] + bx[2]) / 2;
+    var oy = topPad + 30 + (stageH - topPad - botPad - 60) / 2 - s * (bx[1] + bx[3]) / 2;
+    this.proj = { s: s, ox: ox, oy: oy, cm: cm };
+    var S = function (p) { var q = P(p); return [ox + s * q[0], oy + s * q[1]]; };
+    var fmtPt = function (q) { return q[0].toFixed(1) + ' ' + q[1].toFixed(1); };
+    var polyD = function (pts) { return 'M' + pts.map(function (p) { return fmtPt(S(p)); }).join('L') + 'Z'; };
+
+    var ordered = sortShapes(shapes, cm.v, P);
+    var faces = [], dashes = [];
+    var segPath = function (segs) { return segs.map(function (sg) { return 'M' + fmtPt(S(sg[0])) + 'L' + fmtPt(S(sg[1])); }).join(''); };
+    if (inJoint) {
+      ordered.forEach(function (sh) {
+        sh.faces.forEach(function (f) {
+          if (dot(f.n, cm.v) <= 1e-4) return;
+          var lum = 0.73 + 0.29 * Math.max(0, dot(f.n, LIGHT));
+          var fill = f.cut ? shade(sh.base, 1.05) : shade(sh.base, lum);
+          faces.push({ d: polyD(f.pts), fill: fill, stroke: fill, sw: 0.7, part: '', axis: -1, sign: 0 });
+          if (f.cut) {
+            var hp = hatchPath(f.pts.map(S), HATCH[sh.piece] || 0, sh.piece === 'panel' ? 8 : 5.5);
+            if (hp) faces.push({ d: hp, fill: 'none', stroke: shade(sh.base, 0.66), sw: 0.8, part: '', axis: -1, sign: 0 });
+          }
+          if (f.edges.length) faces.push({ d: segPath(f.edges), fill: 'none', stroke: sh.piece === 'gap' ? '#B23A0B' : shade(sh.base, 0.42), sw: 1.1, part: '', axis: -1, sign: 0 });
+        });
+      });
+      // hidden lines: the tenons inside the stile when together, the mortises when apart
+      if (st.jmode === 'together') ordered.forEach(function (sh) {
+        if (sh.tag !== 'tenon') return;
+        sh.faces.forEach(function (f) { if (dot(f.n, cm.v) > 1e-4 && f.edges.length) dashes.push({ d: segPath(f.edges) }); });
+      });
+      if (st.jmode === 'apart') js.meta.morts.forEach(function (mb) {
+        boxFaces(mb.mn, mb.mx).forEach(function (f) { if (dot(f.n, cm.v) > 1e-4) dashes.push({ d: polyD(f.pts) }); });
+      });
+    } else ordered.forEach(function (sh) {
+      var partId = sh.hw ? null : sh.part;
+      var isPicked = (pickedPart && partId === pickedPart.id) || (pickedHw && sh.hw === pickedHw.id);
+      var isHot = partId && hot[partId];
+      var isHover = st.hoverPart && st.hoverPart === sh.part;
+      var base = isPicked ? PICK_RGB : isHot ? mix(sh.base, PICK_RGB, 0.55) : sh.base;
+      var stroke = isPicked ? VIOLET : isHot ? '#6A50DA' : isHover ? '#20252B' : shade(sh.base, 0.48);
+      var sw = isPicked ? 1.7 : isHot ? 1.4 : isHover ? 1.5 : 0.8;
+      sh.faces.forEach(function (f) {
+        if (dot(f.n, cm.v) <= 1e-4) return;
+        var lum = 0.73 + 0.29 * Math.max(0, dot(f.n, LIGHT));
+        var key = sh.part + ':' + f.axis + ':' + f.sign;
+        var fill = st.dropFace === key ? 'rgb(176,160,240)' : shade(base, lum);
+        faces.push({ d: polyD(f.pts), fill: fill, stroke: stroke, sw: sw, part: sh.part, axis: f.axis, sign: f.sign });
+        if (f.axis < 0) return;
+        sh.decals.forEach(function (dc) {
+          if (dc.axis !== f.axis || dc.sign !== f.sign) return;
+          var a = f.axis, j = (a + 1) % 3, kk = (a + 2) % 3, c = f.sign > 0 ? sh.mx[a] : sh.mn[a];
+          var pts = [[dc.r[j][0], dc.r[kk][0]], [dc.r[j][1], dc.r[kk][0]], [dc.r[j][1], dc.r[kk][1]], [dc.r[j][0], dc.r[kk][1]]].map(function (q) { var p = [0, 0, 0]; p[a] = c; p[j] = q[0]; p[kk] = q[1]; return p; });
+          faces.push({ d: polyD(pts), fill: shade(base, lum * 0.62), stroke: 'none', sw: 0, part: sh.part, axis: f.axis, sign: f.sign });
+        });
+        if (f.axis === 2 && sh.lines.length) {
+          var zc = f.sign > 0 ? sh.mx[2] : sh.mn[2];
+          var dd = sh.lines.map(function (ln) { return 'M' + fmtPt(S([ln[0][0], ln[0][1], zc])) + 'L' + fmtPt(S([ln[1][0], ln[1][1], zc])); }).join('');
+          faces.push({ d: dd, fill: 'none', stroke: shade(base, 0.62), sw: 0.9, part: sh.part, axis: f.axis, sign: f.sign });
+        }
+      });
+    });
+
+    // ---------- dimensions ----------
+    var dims = [];
+    var D = function (a, b, off, level, lab, outside) { dims.push({ a: a, b: b, off: off, level: level, lab: lab, outside: outside || null }); };
+    var Yl = function (key, v, title) { return { kind: 'yours', key: key, v: v === undefined ? nG[key] : v, title: title || NUMDEF[key].label }; };
+    var Fl = function (v, why, title) { return { kind: 'follows', v: v, why: why, title: title }; };
+    var throughWhy = function () { return { title: 'Through tenon length', v: nG.stile_w, toks: [Yt(nG.stile_w, 'stile width', 'stile_w')] }; };
+    if (inJoint) {
+      var m = js.meta, cutM = st.jmode === 'cut', zc = evG.T / 2, jpi = m.pi;
+      var tens = m.spec.filter(function (t) { return !t.haunch && t.len > nG.groove_d + 1e-9 || t.loose; });
+      if (tens.length) {
+        var yb = Math.min.apply(null, tens.map(function (t) { return t.y[0]; })), zt = cutM ? zc : m.TZ[1], L = tens[0].len;
+        var lenLab = doc.through && !tens[0].loose ? Fl(L, throughWhy(), 'Through tenon length') : Yl('tenon_len');
+        D([m.sw - L, yb, zt], [m.sw, yb, zt], [0, -1, 0], 0, lenLab);
+        if (!cutM) D([m.sw - L, yb, m.TZ[0]], [m.sw - L, yb, m.TZ[1]], [-1, 0, 0], 0, Yl('tenon_t'));
+      }
+      var hb = m.spec.filter(function (t) { return t.haunch && !t.mid; })[0];
+      if (hb) {
+        var own = typeof (doc.haunch || {})[jw] === 'number', hv = hb.y[1] - hb.y[0];
+        var hlab = own ? { kind: 'yours', key: haunchKey(jw), v: hv, title: 'Haunch width' } : { kind: 'follows', key: haunchKey(jw), v: hv, why: haunchWhy(doc, nG, jw), title: 'Haunch width' };
+        D([m.sw - nG.groove_d, hb.y[0], cutM ? zc : m.TZ[1]], [m.sw - nG.groove_d, hb.y[1], cutM ? zc : m.TZ[1]], [-1, 0, 0], 0, hlab);
+      }
+      var zq = cutM ? zc : m.G[1];
+      D([m.sIn - nG.groove_d, m.sy1, zq], [m.sIn, m.sy1, zq], [0, 1, 0], 0, Yl('groove_d'));
+      D([m.sx, m.sy1, 0], [m.sIn, m.sy1, 0], [0, 1, 0], 1, Yl('stile_w'));
+      var pEnd = jw !== 'bottom' ? m.sy0 : m.sy1, pOff = [0, jw !== 'bottom' ? -1 : 1, 0];
+      if (!cutM) {
+        D([m.sIn, m.sy1, m.G[0]], [m.sIn, m.sy1, m.G[1]], [1, 0, 0], 0, Yl('groove_w'));
+        D([m.px1, pEnd, m.PZ[0]], [m.px1, pEnd, m.PZ[1]], pOff, 0, Yl('panel_t'));
+      }
+      var mvWhy = { title: 'Movement, rounded up to 1/16″', v: jpi.mv, toks: [Ft(jpi.crossR, 'across the grain'), Op('×'), Ct(jpi.pct, 'shrinkage', '%'), Op('÷'), Ct(30, ''), Op('×'), Ct(SWING, 'swing', '%')] };
+      var bWhy = { title: 'In the groove at its driest', v: jpi.bearing, toks: [Yt(nG.groove_d, 'groove depth', 'groove_d'), Op('−'), Ft(jpi.mv, 'movement', mvWhy), Op('÷'), Ct(2, '')] };
+      var blab = { kind: m.short ? 'short' : 'follows', v: jpi.bearing, why: bWhy, title: 'Panel in the groove at its driest' };
+      var zb = cutM ? zc : (jpi.rabbet ? m.G[1] : m.PZ[1]);
+      if (jpi.horiz) {
+        if (jw !== 'bottom') D([m.px1, m.y0, zb], [m.px1, m.y0 + m.dY, zb], [1, 0, 0], 0, blab);
+        else D([m.px1, m.y1 - m.dY, zb], [m.px1, m.y1, zb], [1, 0, 0], 0, blab);
+      } else D([m.sw - m.dX + m.rs, pEnd, zb], [m.sw + m.rs, pEnd, zb], pOff, 1, blab);
+    } else if (pickedHw && hwG[pickedHw.id]) {
+      var hb2 = boxes[pickedHw.part], hg = hwG[pickedHw.id], ha = pickedHw.axis, hoff = hb2.off || [0, 0, 0];
+      var fc = pickedHw.sign > 0 ? hb2.mx[ha] : hb2.mn[ha];
+      [['along', pickedHw.A, pickedHw.B], ['across', pickedHw.B, pickedHw.A]].forEach(function (q) {
+        var which = q[0], A = q[1], B = q[2], spec = pickedHw[which];
+        if (spec.from === 'mid') return;
+        var edge = (spec.from === 'min' ? 0 : ext[A]) + hoff[A];
+        var p1 = [0, 0, 0], p2 = [0, 0, 0];
+        p1[ha] = fc; p2[ha] = fc; p1[A] = edge; p2[A] = hg.c[A]; p1[B] = hg.c[B]; p2[B] = hg.c[B];
+        var off = [0, 0, 0]; off[B] = hg.c[B] - (hb2.mn[B] + hb2.mx[B]) / 2 >= 0 ? 1 : -1;
+        D(p1, p2, off, 0, { kind: 'yours', hw: { hw: pickedHw.id, which: which }, v: spec.dist, title: 'From the ' + DOOR_EDGE[A + ':' + spec.from] });
+      });
+    } else if (pickedPart && pickedPart.role !== 'slab') {
+      var bxp = boxes[pickedPart.id], mn = bxp.mn, mx = bxp.mx, T = evG.T;
+      if (pickedPart.role === 'stile') {
+        var side = pickedPart.side, xo = side < 0 ? mn[0] : mx[0];
+        D([xo, mn[1], mx[2]], [xo, mx[1], mx[2]], [side, 0, 0], 0, Fl(nG.height, { title: 'Stile length', v: nG.height, toks: [Yt(nG.height, 'door height', 'height')] }, 'Stile length'));
+        D([mn[0], mx[1], mx[2]], [mx[0], mx[1], mx[2]], [0, 1, 0], 0, Yl('stile_w'));
+        D([xo, mn[1], mn[2]], [xo, mn[1], mx[2]], [0, -1, 0], 0, Fl(T, { title: 'Stile thickness', v: T, toks: [Yt(T, 'door thickness', 'thick')] }, 'Stile thickness'));
+      } else if (pickedPart.role === 'rail') {
+        var kind = doc.joints[pickedPart.which], ee = jointAdd(doc, kind, nG);
+        var top = pickedPart.which !== 'bottom', ye = top ? mx[1] : mn[1], off2 = [0, top ? 1 : -1, 0], zf = mx[2];
+        var tl = kind === 'stub' ? Yl('groove_d', ee, 'Stub tenon length (the groove depth)') : doc.through ? Fl(ee, throughWhy(), 'Through tenon length') : Yl('tenon_len', ee, 'Tenon length');
+        if (ee > 0) { D([mn[0] - ee, ye, zf], [mn[0], ye, zf], off2, 0, tl, 'a'); D([mx[0], ye, zf], [mx[0] + ee, ye, zf], off2, 0, tl, 'b'); }
+        D([mn[0], ye, zf], [mx[0], ye, zf], off2, 0, Fl(evG.span, spanWhy(nG), 'Between the stiles'));
+        if (ee > 0) D([mn[0] - ee, ye, zf], [mx[0] + ee, ye, zf], off2, 1, Fl(evG.span + 2 * ee, railWhy(doc, nG, kind, pickedPart.which === 'mid' ? 'Middle rail' : pickedPart.name), pickedPart.name + ' length'));
+        var xr = boxes.stileR.mx[0];
+        var wkey = pickedPart.which === 'top' ? 'top_rail_w' : pickedPart.which === 'bottom' ? 'bottom_rail_w' : 'mid_rail_w';
+        D([xr, mn[1], zf], [xr, mx[1], zf], [1, 0, 0], 0, Yl(wkey));
+        if (!st.apart) {
+          tenonBoxes(doc, nG, pickedPart, bxp, false).forEach(function (tb) {
+            boxFaces(tb.mn, tb.mx).forEach(function (f) { if (dot(f.n, cm.v) > 1e-4) dashes.push({ d: polyD(f.pts) }); });
+          });
+        }
+      } else if (pickedPart.role === 'panel') {
+        var zp = mx[2];
+        D([mn[0], mx[1], zp], [mx[0], mx[1], zp], [0, 1, 0], 0, Fl(evG.span, spanWhy(nG, 'Opening width'), 'Opening width'));
+        D([mx[0], mn[1], zp], [mx[0], mx[1], zp], [1, 0, 0], 0, Fl(mx[1] - mn[1], openHWhy(doc, nG, evG), 'Opening height'));
+        D([mn[0], mn[1], mn[2]], [mn[0], mn[1], mx[2]], [-1, 0, 0], 0, Yl('panel_t'));
+      }
+    } else {
+      D([0, 0, evG.T], [evG.W, 0, evG.T], [0, -1, 0], 0, Yl('width'));
+      D([0, 0, evG.T], [0, evG.H, evG.T], [-1, 0, 0], 0, Yl('height'));
+      D([evG.W, 0, 0], [evG.W, 0, evG.T], [1, 0, 0], 0, Yl('thick'));
+    }
+    var dimLines = [], labels = [];
+    var cx0 = stageW / 2, cy0 = stageH / 2;
+    var chipW = function (f, pre) { return 22 + 8.8 * String(f.w).length + (f.f ? 17 : 0) + 8 + (pre ? 40 : 0); };
+    dims.forEach(function (dm, i) {
+      var A = S(dm.a), B = S(dm.b);
+      var len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      if (len < 1.5) return;
+      var o = [dot(dm.off, cm.r), -dot(dm.off, cm.u)], ol = Math.hypot(o[0], o[1]);
+      if (ol < 0.3) {
+        o = [-(B[1] - A[1]) / len, (B[0] - A[0]) / len];
+        var mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+        if ((mid[0] - cx0) * o[0] + (mid[1] - cy0) * o[1] < 0) o = [-o[0], -o[1]];
+      } else o = [o[0] / ol, o[1] / ol];
+      var dist = 22 + dm.level * 32;
+      var A2 = [A[0] + o[0] * dist, A[1] + o[1] * dist], B2 = [B[0] + o[0] * dist, B[1] + o[1] * dist];
+      var t = [(B2[0] - A2[0]) / len, (B2[1] - A2[1]) / len];
+      var wv = [t[0] + o[0], t[1] + o[1]], wl = Math.hypot(wv[0], wv[1]) || 1; wv = [wv[0] / wl * 5, wv[1] / wl * 5];
+      var lab = dm.lab;
+      var color = lab.kind === 'yours' ? VIOLET : lab.kind === 'short' ? '#C2410C' : '#3B434C';
+      var step = !!(inJoint && lab.key && (JOINT_KEYS[lab.key] || isHaunchKey(lab.key)) && (lab.kind === 'yours' || isHaunchKey(lab.key)));
+      var d = 'M' + fmtPt([A[0] + o[0] * 4, A[1] + o[1] * 4]) + 'L' + fmtPt([A[0] + o[0] * (dist + 6), A[1] + o[1] * (dist + 6)]) +
+        'M' + fmtPt([B[0] + o[0] * 4, B[1] + o[1] * 4]) + 'L' + fmtPt([B[0] + o[0] * (dist + 6), B[1] + o[1] * (dist + 6)]) +
+        'M' + fmtPt(A2) + 'L' + fmtPt(B2) +
+        'M' + fmtPt([A2[0] - wv[0], A2[1] - wv[1]]) + 'L' + fmtPt([A2[0] + wv[0], A2[1] + wv[1]]) +
+        'M' + fmtPt([B2[0] - wv[0], B2[1] - wv[1]]) + 'L' + fmtPt([B2[0] + wv[0], B2[1] + wv[1]]);
+      dimLines.push({ d: d, color: color, w: 1.2 });
+      var lid = 'd' + i, mx2 = (A2[0] + B2[0]) / 2, my2 = (A2[1] + B2[1]) / 2, lx = mx2, ly = my2;
+      var ed = st.editing, editingThis = !!(ed && ed.src === 'draw' && ed.lid === lid);
+      var f = frac(lab.v), pre = lab.kind === 'short' && r32(lab.v) > lab.v + 1e-4;
+      var name = step ? (isHaunchKey(lab.key) ? 'Haunch width' : NUMDEF[lab.key].step || lab.title) : '';
+      var lw = editingThis ? 96 : step ? Math.max(chipW(f, false) + 70, name.length * 6.3 + 18) : chipW(f, pre), lh = editingThis ? 36 : step ? 58 : 30;
+      if (len < 34 || step) {
+        if (dm.outside === 'a' && !step) { lx = A2[0] - t[0] * 22; ly = A2[1] - t[1] * 22; d += 'M' + fmtPt(A2) + 'L' + fmtPt([A2[0] - t[0] * 10, A2[1] - t[1] * 10]); }
+        else if (dm.outside === 'b' && !step) { lx = B2[0] + t[0] * 22; ly = B2[1] + t[1] * 22; d += 'M' + fmtPt(B2) + 'L' + fmtPt([B2[0] + t[0] * 10, B2[1] + t[1] * 10]); }
+        else { var push = 8 + Math.abs(o[0]) * lw / 2 + Math.abs(o[1]) * lh / 2; lx += o[0] * push; ly += o[1] * push; }
+        dimLines[dimLines.length - 1].d = d;
+      }
+      var low = lab.title.charAt(0).toLowerCase() + lab.title.slice(1), hk = lab.key || null;
+      labels.push({
+        key: hk, x: lx, y: ly, w: lw, h: lh, o: o, ax: mx2, ay: my2, color: color, f: f, cls: lab.kind, editing: editingThis,
+        hasPre: pre, pre: 'under', name: name,
+        hotCls: hk && st.hoverNum === hk ? 'hot' : '',
+        showChip: !editingThis && !step, showStep: !editingThis && step,
+        aria: lab.title + ', ' + inT(lab.v) + (lab.kind === 'yours' ? '. Click to change.' : '. Click to see where it comes from.'),
+        decAria: 'Make the ' + low + ' 1/16″ smaller', incAria: 'Make the ' + low + ' 1/16″ bigger',
+        dec: function () { self.stepNum(lab.key, -1); }, inc: function () { self.stepNum(lab.key, 1); },
+        enter: function () { if (hk && self.state.hoverNum !== hk) self.setState({ hoverNum: hk }); },
+        leave: function () { if (hk && self.state.hoverNum === hk) self.setState({ hoverNum: null }); },
+        click: lab.kind === 'yours'
+          ? function () { if (lab.hw) self.startEdit(lab.hw, 'draw', lid); else if (isHaunchKey(lab.key)) self.startEdit(lab.key, 'draw', lid); else self.editNum(lab.key, 'draw', lid); }
+          : function () { self.setState({ why: { x: lx, y: ly, stack: [lab.why] }, editing: null }); }
+      });
+    });
+    // Keep labels inside the stage, off the joint and off each other: each takes the nearest free
+    // spot along its dimension's offset (or beside it); a moved label gets a thin leader line.
+    var barH = inJoint ? 64 : 56, hintH = 40;
+    var clampL = function (l, x, y) { return [Math.max(l.w / 2 + 6, Math.min(stageW - l.w / 2 - 6, x)), Math.max(barH + l.h / 2, Math.min(stageH - hintH - l.h / 2, y))]; };
+    var rectOf = function (l, x, y) { return [x - l.w / 2 - 3, y - l.h / 2 - 3, x + l.w / 2 + 3, y + l.h / 2 + 3]; };
+    var hitR = function (a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; };
+    var obst = inJoint ? ordered.filter(function (sh) { return sh.sb; }).map(function (sh) { return [ox + s * sh.sb[0], oy + s * sh.sb[1], ox + s * sh.sb[2], oy + s * sh.sb[3]]; }) : [];
+    var placed = [];
+    labels.forEach(function (l) {
+      var best = null;
+      if (inJoint) {
+        for (var dd = 0; dd <= 200 && !best; dd += 8) {
+          for (var sd = 0; sd <= 120 && !best; sd += 20) {
+            [1, -1].forEach(function (sg) {
+              if (best || (sd === 0 && sg < 0)) return;
+              var q = clampL(l, l.x + l.o[0] * dd - l.o[1] * sd * sg, l.y + l.o[1] * dd + l.o[0] * sd * sg), r = rectOf(l, q[0], q[1]);
+              if (obst.some(function (b) { return hitR(r, b); }) || placed.some(function (b) { return hitR(r, b); })) return;
+              best = q;
+            });
+          }
+        }
+      }
+      var q = best || clampL(l, l.x, l.y);
+      if (Math.hypot(q[0] - l.x, q[1] - l.y) > 10) dimLines.push({ d: 'M' + fmtPt([l.ax, l.ay]) + 'L' + fmtPt(q), color: l.color, w: 0.9 });
+      l.x = Math.round(q[0]); l.y = Math.round(q[1]);
+      placed.push(rectOf(l, l.x, l.y));
+    });
+    var pins = [];
+    if (!inJoint && pickedPart && pickedPart.role === 'rail' && boxes[pickedPart.id]) {
+      var rb = boxes[pickedPart.id], ymid = (rb.mn[1] + rb.mx[1]) / 2, pw = pickedPart.which;
+      [rb.mn[0], rb.mx[0]].forEach(function (xe, i) {
+        var q = S([xe, ymid, rb.mx[2]]);
+        pins.push({ x: Math.round(q[0]), y: Math.round(q[1]), aria: 'See the ' + (pw === 'mid' ? 'middle rail' : pickedPart.name.toLowerCase()) + ' joint up close', open: function () { self.openJoint(pw); } });
+      });
+    }
+    var badges = [];
+    evG.parts.forEach(function (p) {
+      var src = p.copyOf || p.id, txt = doc.notes[src];
+      if (!txt || inJoint) return;
+      var b = boxes[p.id], q = S([(b.mn[0] + b.mx[0]) / 2, (b.mn[1] + b.mx[1]) / 2, b.mx[2]]);
+      badges.push({ x: Math.round(q[0]), y: Math.round(q[1]), text: 'Shaped later: ' + txt });
+    });
+
+    // ---------- tokens ----------
+    var tv = function (tok, drill) {
+      if (tok.t === 'op') return { isOp: true, isNum: false, s: tok.s };
+      var isIn = tok.unit === 'in';
+      var plain = isIn ? '' : String(Math.round(tok.v * 1000) / 1000) + (tok.unit === '%' ? '%' : '');
+      var click = null;
+      if (tok.kind === 'yours') click = function () { self.editNum(tok.key, 'col'); };
+      else if (tok.kind === 'follows' && tok.why && drill) click = function () { drill(tok.why); };
+      return { isOp: false, isNum: true, f: frac(tok.v), isIn: isIn, isPlain: !isIn, plain: plain, cls: tok.kind, label: tok.label, click: click || noop, inert: !click,
+        aria: (tok.label || 'value') + ', ' + (isIn ? inT(tok.v) : plain) + (tok.kind === 'yours' ? '. Click to change.' : click ? '. Click to see where it comes from.' : '') };
+    };
+    var why = st.why, whyNode = why ? why.stack[why.stack.length - 1] : null, whyToks = [];
+    if (whyNode) {
+      var drill = function (w) { self.setState({ why: { x: why.x, y: why.y, stack: why.stack.concat([w]) } }); };
+      whyToks = [tv(Rt(whyNode.v, '', whyNode.unit || 'in')), tv(Op('='))].concat(whyNode.toks.map(function (t) { return tv(t, drill); }));
+    }
+    var whyX = why ? Math.round(Math.max(10, Math.min(stageW - 450, why.x - 40))) : 0;
+    var whyY = why ? Math.round(why.y + 22 > stageH - 200 ? Math.max(60, why.y - 190) : why.y + 22) : 0;
+
+    // ---------- numbers column ----------
+    var groupsOrder = ['Size', 'Frame', 'Panels', 'Joints'], groups = [];
+    var GROUP_NAMES = { Size: 'Size', Frame: 'Frame', Panels: 'Panels', Joints: 'Joints, the same on every rail' };
+    var showTenon = usesKind(doc, ['mt', 'twin', 'loose']), showStub = usesKind(doc, ['stub']), blindOnly = usesKind(doc, ['mt', 'twin']);
+    groupsOrder.forEach(function (gname) {
+      var rows = [];
+      NUMDEFS.forEach(function (d) {
+        if (d.group !== gname) return;
+        if (d.frame && !isFrame) return;
+        if (d.mid && !doc.hasMid) return;
+        if (d.tenon && !showTenon) return;
+        if (d.key === 'tenon_len' && doc.through && blindOnly && !usesKind(doc, ['loose'])) {
+          rows.push({ isField: false, isNote: true, text: 'Through tenons: they run the full ' + inT(n.stile_w) + ' stile width.', cls: '', enter: noop, leave: noop });
+          return;
+        }
+        var ed = st.editing, editing = !!(ed && ed.src === 'col' && ed.key === d.key);
+        var bad = st.refusal && st.refusal.key === d.key;
+        var row = { isField: true, isNote: false, key: d.key, label: d.label, labId: 'lab-' + d.key, editing: editing,
+          cls: bad ? 'bad' : (st.hoverNum === d.key ? 'hot' : ''), f: frac(n[d.key]), count: n[d.key],
+          aria: d.label + ', ' + (d.count ? n[d.key] : inT(n[d.key])) + '. Click to change.',
+          showChip: !editing && !d.count, showStep: !editing && !!d.count && doc.hasMid, showAdd: !editing && !!d.count && !doc.hasMid,
+          canLook: !editing && isFrame && !inJoint && !!JOINT_KEYS[d.key], lookAria: 'See the ' + d.label.toLowerCase() + ' on a joint up close',
+          look: function () { self.lookAt(d.key); },
+          edit: function () { self.editNum(d.key, 'col'); },
+          inc: function () { self.stepMid(1); },
+          dec: function () { self.stepMid(-1); },
+          add: function () { var nd = clone(doc); nd.hasMid = true; nd.nums.mid_rails = 1; nd.joints.mid = nd.joints.mid || nd.joints.top; self.commitDoc(nd, { key: 'mid_rails' }); },
+          enter: function () { if (self.state.hoverNum !== d.key) self.setState({ hoverNum: d.key }); },
+          leave: function () { if (self.state.hoverNum === d.key) self.setState({ hoverNum: null }); } };
+        rows.push(row);
+      });
+      if (gname === 'Joints' && isFrame && showStub) rows.push({ isField: false, isNote: true, text: 'Stub tenons are as long as the groove is deep, and as thick as it is wide.', cls: '', enter: noop, leave: noop });
+      if (gname === 'Joints' && isFrame && !showTenon && !showStub) rows.push({ isField: false, isNote: true, text: 'Butt joints add no hidden length.', cls: '', enter: noop, leave: noop });
+      if (rows.length) groups.push({ label: GROUP_NAMES[gname], rows: rows });
+    });
+
+    // ---------- card ----------
+    var card = { title: doc.name, sub: '', place: '', canClear: false, clearLabel: 'Show the whole door', isRail: false, isMid: false, isPanel: false, isHw: false, isDoor: false, isSlab: false,
+      canNote: false, canJoint: false, hasFacts: false, facts: [], joints: [], compact: false, full: false, showDepth: false, isBlind: false, isThrough: false,
+      canResetHaunch: false, resetHaunchLabel: '', eqs: [], endsTitle: '', panelOk: false, panelWarn: false, bearingText: '', cutAtText: '',
+      hwWhere: '', canMirror: false, hwWarn: '', hasHwWarn: false, noteEditing: false, noteShow: false, noteAdd: false, noteText: '' };
+    var jointChoices = function (which) {
+      return JOINT_KINDS.map(function (j) {
+        var add = j.key === 'mt' || j.key === 'twin' ? (doc.through ? 'Through: adds ' + inT(n.stile_w) + ' at each end' : 'Adds ' + inT(n.tenon_len) + ' at each end') : j.key === 'stub' ? 'Adds ' + inT(n.groove_d) + ', the groove depth' : j.key === 'loose' ? 'Adds nothing; a separate tenon' : 'Adds nothing; needs screws or dowels';
+        return { key: j.key, label: j.label, short: j.short, add: add, pressed: doc.joints[which] === j.key, isMT: j.key === 'mt', isTwin: j.key === 'twin', isStub: j.key === 'stub', isLoose: j.key === 'loose', isButt: j.key === 'butt',
+          pick: function () {
+            var go = function () { if (!self.state.joint) self.openJoint(which); };
+            if (doc.joints[which] === j.key) { go(); return; }
+            var nd = clone(doc); nd.joints[which] = j.key;
+            if (self.commitDoc(nd, { key: isTenon(j.key) ? 'tenon_len' : null })) go();
+          } };
+      });
+    };
+    var jTitle = inJoint ? JOINT_NAMES[jw] + ' into the left stile' : '';
+    if (inJoint) {
+      var jk = doc.joints[jw];
+      card.title = jTitle; card.canClear = true; card.clearLabel = 'Back to the whole door';
+      card.sub = sp.name + ', ' + inT(n.thick) + ' stock. ' + (jw === 'mid' ? 'Every middle rail meets the stiles the same way.' : 'The right end is the same, mirrored.');
+      card.place = 'Step the sizes on the drawing 1/16″ at a time with − and +, or click a number to type it.';
+      card.isRail = true; card.compact = true; card.endsTitle = jw === 'mid' ? 'Every middle rail, both ends' : 'Both ends of the ' + JOINT_NAMES[jw].toLowerCase();
+      card.joints = jointChoices(jw);
+      card.showDepth = jk === 'mt' || jk === 'twin'; card.isBlind = !doc.through; card.isThrough = !!doc.through;
+      if ((jk === 'mt' || jk === 'twin') && jw !== 'mid' && typeof (doc.haunch || {})[jw] === 'number') {
+        card.canResetHaunch = true; card.resetHaunchLabel = 'Back to a quarter of the rail (' + inT((n[jw === 'top' ? 'top_rail_w' : 'bottom_rail_w'] - n.groove_d) / 4) + ')';
+      }
+      card.hasFacts = true; card.facts = jointFacts(doc, n, evF, jw);
+    } else if (pickedHw) {
+      var ht = HWBY[pickedHw.t], onp = boxes[pickedHw.part];
+      card.title = ht.name; card.canClear = true; card.isHw = true;
+      card.sub = 'On the ' + (onp ? onp.p.name.toLowerCase() : 'door') + ', ' + FACE_NAMES[pickedHw.axis + ':' + pickedHw.sign];
+      var where = [['along', pickedHw.A], ['across', pickedHw.B]].map(function (q) {
+        var sp2 = pickedHw[q[0]], ax = q[1];
+        if (sp2.from === 'mid') return 'centred in the thickness';
+        if (ax === 1) return inT(sp2.dist) + (sp2.from === 'min' ? ' up from the bottom of the door' : ' down from the top of the door');
+        return inT(sp2.dist) + ' from the ' + DOOR_EDGE[ax + ':' + sp2.from];
+      });
+      card.place = where.join(', ') + '.';
+      card.place = card.place.charAt(0).toUpperCase() + card.place.slice(1);
+      card.hwWhere = 'Measured from the door’s edges, so it stays put when the door changes size. Click a violet number on the drawing to change one.';
+      card.canMirror = pickedHw.axis === 2 && !doc.hardware.some(function (h) { return h.id !== pickedHw.id && h.t === pickedHw.t && h.part === pickedHw.part && h.axis === 2 && h.sign === -pickedHw.sign && h.along.dist === pickedHw.along.dist && h.across.dist === pickedHw.across.dist; });
+      var oj = hwOverJoint(doc, n, evF, pickedHw);
+      if (oj) { card.hasHwWarn = true; card.hwWarn = oj.depth < 1e-6 ? 'The ' + oj.rail.toLowerCase() + '’s through tenon ends right here.' : 'It sits over the ' + oj.rail.toLowerCase() + '’s ' + (oj.haunch ? 'haunch' : 'tenon') + ': keep its recess and screws under ' + inT(oj.depth) + ' deep, or move it.'; }
+    } else if (pickedPart) {
+      var pp = pickedPart, src = pp.copyOf || pp.id;
+      card.title = pp.name; card.canClear = true; card.canNote = true;
+      card.sub = sp.name + (pp.role === 'panel' ? ', ' + inT(n.panel_t) + ' thick, ' + (doc.sawn === 'quarter' ? 'quartersawn' : 'flat-sawn') : ', ' + inT(n.thick) + ' thick');
+      var places = {
+        stileL: 'Runs the full height of the door on the left. The right stile mirrors it.',
+        stileR: 'Mirrors the left stile. Change either one and both change.',
+        railTop: 'Runs between the stiles, at the top of the door.',
+        railBottom: 'Runs between the stiles, at the bottom of the door.',
+        slab: 'One glued-up board the size of the whole door.'
+      };
+      if (pp.role === 'rail' && pp.which === 'mid') card.place = evF.cnt + ' middle rail' + (evF.cnt > 1 ? 's' : '') + ', spaced evenly between the bottom and top rails.' + (pp.copyOf ? ' This one is a copy: a change here changes all of them.' : '');
+      else if (pp.role === 'panel') card.place = 'Fills the space between the rails and sits in the grooves.' + (pp.copyOf ? ' This one is a copy: a change here changes every panel.' : '');
+      else card.place = places[pp.id] || '';
+      if (pp.role === 'rail') {
+        var which = pp.which;
+        card.isRail = true; card.full = true; card.isMid = which === 'mid'; card.canJoint = true;
+        card.endsTitle = which === 'mid' ? 'Both ends of every middle rail' : 'Both ends';
+        card.joints = jointChoices(which);
+      }
+      if (pp.role === 'slab') card.isSlab = true;
+      if (pp.role === 'panel') {
+        card.isPanel = true;
+        var pi = panelInfo(doc, n, evF), hz = pi.horiz;
+        var acrossToks = [Ft(pi.crossR, hz ? 'opening height' : 'opening width'), Op('+'), Ct(2, ''), Op('×'), Yt(n.groove_d, 'groove depth', 'groove_d')];
+        if (pi.f > 0) acrossToks = acrossToks.concat([Op('−'), Ft(pi.mv, 'movement')]);
+        if (pi.f > 0 && pi.f < 1) acrossToks = acrossToks.concat([Op('÷'), Ct(2, 'cut in between')]);
+        card.eqs = [
+          { name: 'Across the grain', toks: acrossToks.concat([Op('='), Rt(pi.across, 'blank')]) },
+          { name: 'Along the grain', toks: [Ft(pi.alongR, hz ? 'opening width' : 'opening height'), Op('+'), Ct(2, ''), Op('×'), Yt(n.groove_d, 'groove depth', 'groove_d'), Op('−'), Ct(2 * END_GAP, '1/16″ at each end', 'in'), Op('='), Rt(pi.along, 'blank')] },
+          { name: 'Movement', toks: [Ft(pi.crossR, 'across the grain'), Op('×'), Ct(pi.pct, 'shrinkage', '%'), Op('÷'), Ct(30, ''), Op('×'), Ct(SWING, 'swing', '%'), Op('='), Rt(pi.mv, 'rounded up to 1/16″')] }
+        ].map(function (e) { return { name: e.name, toks: e.toks.map(function (t) { return tv(t, null); }) }; });
+        var okB = pi.bearing >= 0.25 - 1e-9;
+        card.panelOk = okB; card.panelWarn = !okB;
+        card.cutAtText = 'Sized for stock ' + pi.cutSays + '. At its widest it just fills both grooves.';
+        var unpinned = hz ? ' Pin it at mid-height through each stile: unpinned, it could drop and leave ' + inT(Math.max(0, pi.settle)) + ' in the top groove.' : '';
+        card.bearingText = (okB ? 'At its driest it still sits ' + inT(pi.bearing) + ' into each groove.' : 'At its driest it sits ' + inT(pi.bearing) + ' into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.') + unpinned;
+      }
+      var nt = doc.notes[src];
+      card.noteEditing = !!st.noteEdit; card.noteShow = !st.noteEdit && !!nt; card.noteAdd = !st.noteEdit && !nt; card.noteText = nt || '';
+    } else {
+      card.isDoor = true;
+      card.sub = inT(n.width) + ' × ' + inT(n.height) + ' × ' + inT(n.thick) + ', ' + sp.name.toLowerCase() + '. Started from the ' + doc.from + ' on the Doors shelf.';
+      card.place = 'Click a part on the drawing, or a row below, to see its sizes and choices.';
+    }
+
+    // ---------- cut list ----------
+    var cl = cutRows(doc, n, evF), flash = st.flash;
+    var pickedRowKey = null;
+    cl.rows.forEach(function (r) { if (pickedPart && r.parts.indexOf(pickedPart.id) >= 0) pickedRowKey = r.key; });
+    var rows = cl.rows.map(function (r) {
+      var cls = [];
+      if (r.key === pickedRowKey) cls.push('picked');
+      else if (st.hoverRow === r.key) cls.push('hot');
+      if (flash && flash.keys[r.key]) cls.push(flash.n % 2 ? 'flashA' : 'flashB');
+      return { key: r.key, name: r.name, qty: r.qty, Lf: frac(r.L), Wf: frac(r.W), Tf: frac(r.T), notes: r.notes.map(function (t) { return { text: t }; }), hasWarn: !!r.warn, warn: r.warn || '', cls: cls.join(' '),
+        pick: function () { self.pickPart(r.part); },
+        enter: function () { if (self.state.hoverRow !== r.key) self.setState({ hoverRow: r.key }); },
+        leave: function () { if (self.state.hoverRow === r.key) self.setState({ hoverRow: null }); } };
+    });
+    var layout = isFrame ? stileLayout(doc, n, evF).map(function (r) {
+      var span = function (a) { return frac(a[0]).s + ' to ' + frac(a[1]).s; };
+      return { name: r.name, edges: span([r.from, r.to]), morts: r.morts.length ? r.morts.map(span).join(', ') : 'None' };
+    }) : [];
+    var layoutNote = !isFrame ? '' : usesKind(doc, ['mt', 'twin', 'loose']) ? 'Inches up from the bottom of each stile. Mortises ' + inT(n.tenon_t) + ' wide, ' + (doc.through && usesKind(doc, ['mt', 'twin']) ? 'through' : inT(n.tenon_len) + ' deep') + ', centred on the inside edge; the groove fills the rest.' : 'Inches up from the bottom of each stile.';
+    var cutLede = isFrame ? sp.name + '. Frame from ' + inT(n.thick) + ' stock, panels ' + inT(n.panel_t) + ' thick.' : sp.name + ', ' + inT(n.thick) + ' thick.';
+    var bfLine = 'About ' + cl.bf.toFixed(1) + ' board feet of ' + sp.name.toLowerCase() + ', before waste.';
+    var hwGroups = {}, hwOrder = [];
+    doc.hardware.forEach(function (h) {
+      if (!hwGroups[h.t]) { hwGroups[h.t] = { t: h.t, qty: 0, on: [], first: h.id }; hwOrder.push(h.t); }
+      var g = hwGroups[h.t]; g.qty++;
+      var pn = (boxes[h.part] ? boxes[h.part].p.name : (evF.parts.filter(function (p) { return p.id === h.part; })[0] || { name: h.part }).name) + (h.axis === 2 ? (h.sign > 0 ? ', front' : ', back') : '');
+      if (g.on.indexOf(pn) < 0) g.on.push(pn);
+    });
+    var hwRows = hwOrder.map(function (t) {
+      var g = hwGroups[t];
+      return { name: HWBY[t].name, qty: g.qty, on: g.on.join('; '), cls: pickedHw && pickedHw.t === t ? 'picked' : '', pick: function () { self.setState({ picked: { hw: g.first }, why: null, joint: null }); self.refit = true; } };
+    });
+    var ch = st.changed, chItems = ch ? ch.items.slice(0, 3).map(function (t) { return { text: t }; }) : [];
+    var chMore = ch && ch.items.length > 3 ? 'and ' + (ch.items.length - 3) + ' more' : '';
+
+    // ---------- shelf ----------
+    var shelfItems = STARTERS.map(function (s) { return { name: s.name, doc: startDoc(s), mine: false }; }).concat(st.saved.map(function (s) { return { name: s.name, doc: s.doc, mine: true }; }));
+    var shelf = shelfItems.map(function (it) {
+      var d = it.doc, ev = evaluate(d, d.nums), spp = SPECIES[d.species], H = d.nums.height, Wd = d.nums.width, scale = 2.7;
+      var rects = ev.parts.slice().sort(function (a, b) { return (a.role === 'panel' ? 0 : 1) - (b.role === 'panel' ? 0 : 1); }).map(function (p) {
+        var col = shade(p.role === 'panel' ? spp.panel : spp.frame, p.role === 'panel' ? 0.86 : 0.95);
+        return { x: p.box[0][0], y: H - p.box[1][1], w: p.box[1][0] - p.box[0][0], h: p.box[1][1] - p.box[0][1], fill: col };
+      });
+      var tag = it.mine ? 'Saved by you' : (doc.from === it.name ? 'Your open door started from this' : '');
+      return { name: it.name, size: frac(Wd).s + ' × ' + frac(H).s + ' × ' + frac(d.nums.thick).s + '″, ' + spp.name.toLowerCase(), tag: tag, rects: rects,
+        pw: Math.round(Wd * scale), ph: Math.round(H * scale), vb: '0 0 ' + Wd + ' ' + H, aria: it.name + ', front view',
+        use: function () { var nd = clone(it.doc); nd.from = it.name; nd.name = it.name; self.useDoc(nd, it.name); } };
+    });
+    var tabs = st.pieces.map(function (p) {
+      var cur = p.id === st.cur;
+      return { name: cur ? doc.name : p.doc.name, current: cur, cls: cur ? 'tab on' : 'tab', pick: function () { self.switchPiece(p.id); } };
+    });
+
+    // ---------- tray ----------
+    var arm = function (key) { if (self.state.joint) self.closeJoint(); self.setState({ armed: self.state.armed === key ? null : key }); };
+    var hwTypes = HWT.map(function (h) {
+      return { key: h.key, name: h.name, note: h.note, icon: h.icon, armed: st.armed === h.key,
+        down: function (ev) {
+          if (ev.button !== undefined && ev.button !== 0) return;
+          try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (x) {}
+          if (self.state.joint) self.closeJoint();
+          self.hwDrag = { t: h.key, x0: ev.clientX, y0: ev.clientY, moved: false };
+        },
+        keyd: function (ev) { if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') { ev.preventDefault(); arm(h.key); } } };
+    });
+
+    var isArmed = !!st.armed;
+    var hintText = isArmed ? 'Click a face of the door to place the ' + HWBY[st.armed].name.toLowerCase() + '. It snaps to the middle of a stile and to 36″ up.'
+      : inJoint ? 'Drag to turn the joint. Dashed lines are hidden edges.'
+      : pins.length ? 'Drag to turn the door. The round buttons at the ends of the rail show its joint up close.'
+      : 'Drag to turn the door. Click a part to see its sizes, or the magnifier beside a joint size to see a joint up close.';
+    var near = function (a, b) { return Math.abs(a - b) < 0.01; };
+    var jOrder = isFrame ? railWhiches(doc).filter(function (w) { return !!railOf(evF, w); }) : [];
+    var jNextW = inJoint ? jOrder[(jOrder.indexOf(jw) + 1) % jOrder.length] : null;
+    var cy = inJoint ? st.jyaw : st.yaw, cp = inJoint ? st.jpitch : st.pitch, cornerY = inJoint ? JYAW : 30, cornerP = inJoint ? JPITCH : 14;
+    var setV = function (y, p) { if (inJoint) self.setJView(y, p); else self.setView(y, p); };
+    var setMode = function (md) { if (st.jmode !== md) { self.refit = true; self.setState({ jmode: md, why: null }); } };
+    var setDoc = function (f) { var nd = clone(doc); f(nd); self.commitDoc(nd, {}); };
+
+    return {
+      docName: doc.name, job: JOB, tabs: tabs, savedText: 'Saved in the ' + JOB + ' job',
+      undo: function () { var p = st.past; if (!p.length) return; self.anim = null; self.refit = true; self.setState({ doc: p[p.length - 1], past: p.slice(0, -1), future: st.future.concat([doc]), picked: null, why: null, refusal: null, editing: null, changed: null }); },
+      redo: function () { var f = st.future; if (!f.length) return; self.anim = null; self.refit = true; self.setState({ doc: f[f.length - 1], future: f.slice(0, -1), past: st.past.concat([doc]), picked: null, why: null, refusal: null, editing: null, changed: null }); },
+      noUndo: !st.past.length, noRedo: !st.future.length,
+      openShelf: function () { self.setState({ shelfOpen: true, saving: false, why: null }); },
+      closeShelf: function () { self.setState({ shelfOpen: false }); },
+      stop: function (e) { e.stopPropagation(); },
+      shelfOpen: !!st.shelfOpen, shelf: shelf,
+      startSave: function () { self.setState({ saving: !st.saving, saveDraft: doc.name + ', ' + frac(n.width).s + ' × ' + frac(n.height).s, shelfOpen: false }); },
+      saving: !!st.saving, saveDraft: st.saveDraft,
+      onSaveDraft: function (e) { self.setState({ saveDraft: e.target.value }); },
+      onSaveKey: function (e) { if (e.key === 'Enter') { e.preventDefault(); self.doSaveNow(); } else if (e.key === 'Escape') self.setState({ saving: false }); },
+      doSave: function () { self.doSaveNow(); },
+      cancelSave: function () { self.setState({ saving: false }); },
+      hasToast: !!st.toast, toast: st.toast || '',
+      onAppKey: function (e) {
+        if (e.key !== 'Escape' || st.editing) return;
+        if (st.why) self.setState({ why: null });
+        else if (st.refusal) self.setState({ refusal: null });
+        else if (st.saving) self.setState({ saving: false });
+        else if (st.shelfOpen) self.setState({ shelfOpen: false });
+        else if (st.armed) self.setState({ armed: null });
+        else if (st.noteEdit) self.setState({ noteEdit: false });
+        else if (inJoint) self.closeJoint();
+        else return;
+        if (e.preventDefault) e.preventDefault();
+      },
+
+      groups: groups, editDraft: st.editDraft,
+      onDraft: function (e) { self.setState({ editDraft: e.target.value }); },
+      onEditKey: function (e) { if (e.key === 'Enter') { e.preventDefault(); self.commitEdit(); } else if (e.key === 'Escape') { e.preventDefault(); self.cancelEdit(); } },
+      onEditBlur: function () { self.commitEdit(); },
+      selectAll: function (e) { try { e.target.select(); } catch (x) {} },
+
+      stageRef: this.stageRef, stageW: stageW, stageH: stageH, viewBox: '0 0 ' + stageW + ' ' + stageH,
+      drawCls: st.dragging ? 'dragging' : isArmed ? 'armed' : '',
+      drawLabel: inJoint ? 'Close-up of the ' + jTitle.toLowerCase() + '. Drag to turn it.' : 'Drawing of the ' + doc.name.toLowerCase() + '. Drag to turn it; click a part to pick it.',
+      faces: faces, dashes: dashes, dashColor: HIDDEN, dimLines: dimLines, labels: labels, badges: badges, pins: pins,
+      onStageDown: function (e) {
+        if (e.button !== undefined && e.button !== 0) return;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {}
+        var t = e.target, part = t && t.getAttribute ? t.getAttribute('data-part') : null;
+        self.drag = { x0: e.clientX, y0: e.clientY, yaw: cy, pitch: cp, joint: inJoint, moved: false, part: part,
+          axis: t && t.getAttribute ? parseInt(t.getAttribute('data-axis'), 10) : -1, sign: t && t.getAttribute ? parseInt(t.getAttribute('data-sign'), 10) : 0 };
+      },
+      onStageMove: function (e) {
+        var d = self.drag;
+        if (d) {
+          var ddx = e.clientX - d.x0, ddy = e.clientY - d.y0;
+          if (!d.moved && Math.hypot(ddx, ddy) < 4) return;
+          if (!d.moved) { d.moved = true; self.setState({ dragging: true, why: null }); }
+          if (d.joint) self.setState({ jyaw: d.yaw + ddx * 0.45, jpitch: Math.max(-70, Math.min(88, d.pitch + ddy * 0.35)) });
+          else self.setState({ yaw: d.yaw + ddx * 0.45, pitch: Math.max(-12, Math.min(88, d.pitch + ddy * 0.35)) });
+          return;
+        }
+        var t = e.target, part = t && t.getAttribute ? t.getAttribute('data-part') : null;
+        if ((part || null) !== self.state.hoverPart) self.setState({ hoverPart: part || null });
+      },
+      onStageUp: function (e) {
+        var d = self.drag; self.drag = null;
+        if (!d) return;
+        if (d.moved) { self.setState({ dragging: false }); return; }
+        if (d.joint) { if (self.state.why) self.setState({ why: null }); return; }
+        if (self.state.armed) {
+          if (d.part && d.part.indexOf('hw:') !== 0 && d.axis >= 0 && d.sign) self.placeHw(self.state.armed, { part: d.part, axis: d.axis, sign: d.sign }, e.clientX, e.clientY);
+          return;
+        }
+        if (d.part && d.part.indexOf('hw:') === 0) self.setState({ picked: { hw: d.part.slice(3) }, why: null, editing: null });
+        else if (d.part) self.pickPart(d.part);
+        else self.setState({ picked: null, why: null, editing: null });
+      },
+      onStageLeave: function () { if (self.state.hoverPart) self.setState({ hoverPart: null }); },
+      onStageCancel: function () { self.drag = null; self.setState({ dragging: false }); },
+      viewCorner: function () { setV(cornerY, cornerP); }, viewFront: function () { setV(0, 0); },
+      viewSide: function () { setV(90, 0); }, viewTop: function () { setV(0, 88); },
+      isCorner: near(cy, cornerY) && near(cp, cornerP), isFront: near(cy, 0) && near(cp, 0),
+      isSide: near(cy, 90) && near(cp, 0), isTop: near(cy, 0) && near(cp, 88),
+      toggleApart: function () { self.refit = true; self.setState({ apart: !st.apart, why: null }); }, apart: !!st.apart,
+
+      inJoint: inJoint, notJoint: !inJoint, jTitle: jTitle,
+      jNext: jNextW && jNextW !== jw ? 'Next: ' + JOINT_NAMES[jNextW].toLowerCase() : 'Next joint',
+      nextJoint: function () { if (jNextW && jNextW !== jw) { self.refit = true; self.setState({ joint: { which: jNextW }, why: null, editing: null }); } },
+      closeJoint: function () { self.closeJoint(); },
+      openPickedJoint: function () { if (pickedPart && pickedPart.role === 'rail') self.openJoint(pickedPart.which); },
+      jApart: function () { setMode('apart'); }, jTogether: function () { setMode('together'); }, jCut: function () { setMode('cut'); },
+      jIsApart: st.jmode === 'apart', jIsTogether: st.jmode === 'together', jIsCut: st.jmode === 'cut',
+      setBlind: function () { self.setThrough(false); }, setThrough: function () { self.setThrough(true); },
+      resetHaunch: function () { if (jw) self.clearHaunch(jw); },
+      refuseCls: inJoint ? 'low' : '',
+
+      hasRefusal: !!st.refusal, refusalMsg: st.refusal ? st.refusal.msg : '', refusalHasFix: !!(st.refusal && st.refusal.fix), refusalFixLabel: st.refusal ? st.refusal.fixLabel : '',
+      refusalFix: function () {
+        var rf = st.refusal; if (!rf) return;
+        if (rf.fix === 'removeMid') self.removeMid();
+        else if (rf.fix === 'through') self.setThrough(true);
+      },
+      dismissRefusal: function () { self.setState({ refusal: null }); },
+
+      hasWhy: !!whyNode, whyX: whyX, whyY: whyY, whyTitle: whyNode ? whyNode.title : '', whyToks: whyToks, whyCanBack: !!(why && why.stack.length > 1),
+      whyBack: function () { if (why && why.stack.length > 1) self.setState({ why: { x: why.x, y: why.y, stack: why.stack.slice(0, -1) } }); },
+      closeWhy: function () { self.setState({ why: null }); },
+
+      hintText: hintText, hintCls: isArmed ? 'armed' : '', isArmed: isArmed, disarm: function () { self.setState({ armed: null }); },
+
+      card: card, unpick: function () { if (inJoint) self.closeJoint(); else self.pickPart(null); },
+      midCount: n.mid_rails,
+      midInc: function () { self.stepMid(1); }, midDec: function () { self.stepMid(-1); },
+      editMidCount: function () { self.startEdit('mid_rails', 'col'); },
+      isFlat: doc.sawn !== 'quarter', isQuarter: doc.sawn === 'quarter',
+      setFlat: function () { if (doc.sawn === 'quarter') setDoc(function (d) { d.sawn = 'flat'; }); },
+      setQuarter: function () { if (doc.sawn !== 'quarter') setDoc(function (d) { d.sawn = 'quarter'; }); },
+      isDry: doc.cutAt === 'dry', isMidDamp: doc.cutAt === 'mid', isHumid: doc.cutAt === 'humid',
+      setDry: function () { if (doc.cutAt !== 'dry') setDoc(function (d) { d.cutAt = 'dry'; }); },
+      setMidDamp: function () { if (doc.cutAt !== 'mid') setDoc(function (d) { d.cutAt = 'mid'; }); },
+      setHumid: function () { if (doc.cutAt !== 'humid') setDoc(function (d) { d.cutAt = 'humid'; }); },
+      isAcross: doc.grain === 'x', isUpDown: doc.grain !== 'x',
+      setAcross: function () { if (doc.grain !== 'x') setDoc(function (d) { d.grain = 'x'; }); },
+      setUpDown: function () { if (doc.grain === 'x') setDoc(function (d) { d.grain = 'y'; }); },
+      strips: doc.strips || 1,
+      stripsInc: function () { if ((doc.strips || 1) < 12) setDoc(function (d) { d.strips = (d.strips || 1) + 1; }); },
+      stripsDec: function () { if ((doc.strips || 1) > 1) setDoc(function (d) { d.strips = d.strips - 1; }); },
+      woods: SPECIES_ORDER.map(function (k) { return { name: SPECIES[k].name, pressed: doc.species === k, pick: function () { if (doc.species !== k) setDoc(function (d) { d.species = k; }); } }; }),
+      mirrorHw: function () { if (pickedHw) self.mirrorHw(pickedHw.id); },
+      removeHw: function () { if (!pickedHw) return; var nd = clone(doc); nd.hardware = nd.hardware.filter(function (h) { return h.id !== pickedHw.id; }); self.commitDoc(nd, { pick: null }); },
+      noteDraft: st.noteDraft,
+      editNote: function () { var src = pickedPart ? (pickedPart.copyOf || pickedPart.id) : null; self.setState({ noteEdit: true, noteDraft: src ? (doc.notes[src] || '') : '' }); },
+      onNoteDraft: function (e) { self.setState({ noteDraft: e.target.value }); },
+      onNoteKey: function (e) { if (e.key === 'Enter') { e.preventDefault(); self.saveNoteNow(); } else if (e.key === 'Escape') self.setState({ noteEdit: false }); },
+      saveNote: function () { self.saveNoteNow(); },
+      clearNote: function () { if (!pickedPart) return; var nd = clone(doc); delete nd.notes[pickedPart.copyOf || pickedPart.id]; self.commitDoc(nd, {}); },
+
+      cutLede: cutLede, rows: rows, bfLine: bfLine, hwRows: hwRows, noHw: !hwRows.length, hasHw: hwRows.length > 0,
+      hasLayout: layout.length > 0, layout: layout, layoutNote: layoutNote,
+      hasChanged: chItems.length > 0, chItems: chItems, chMore: chMore, hasChMore: !!chMore,
+
+      hwTypes: hwTypes,
+      onHwMove: function (e) {
+        var d = self.hwDrag; if (!d) return;
+        if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return;
+        d.moved = true;
+        var tgt = self.faceAt(e.clientX, e.clientY);
+        self.setState({ ghost: { t: d.t, x: e.clientX, y: e.clientY }, dropFace: tgt ? tgt.part + ':' + tgt.axis + ':' + tgt.sign : null, armed: null });
+      },
+      onHwUp: function (e) {
+        var d = self.hwDrag; self.hwDrag = null;
+        if (!d) return;
+        if (!d.moved) { self.setState({ armed: self.state.armed === d.t ? null : d.t, ghost: null }); return; }
+        var tgt = self.faceAt(e.clientX, e.clientY);
+        self.setState({ ghost: null, dropFace: null });
+        if (tgt) self.placeHw(d.t, tgt, e.clientX, e.clientY);
+      },
+      onHwCancel: function () { self.hwDrag = null; self.setState({ ghost: null, dropFace: null }); },
+      hasGhost: !!st.ghost, ghostX: st.ghost ? st.ghost.x : 0, ghostY: st.ghost ? st.ghost.y : 0,
+      ghostText: st.ghost ? 'Place: ' + HWBY[st.ghost.t].name.toLowerCase() : ''
+    };
+  }
+  doSaveNow() {
+    var st = this.state, name = (st.saveDraft || '').trim();
+    if (!name) return;
+    var item = { id: 'saved' + (++this.savedN), name: name, doc: clone(st.doc) };
+    item.doc.name = name;
+    this.setState({ saved: st.saved.concat([item]), saving: false });
+    this.toastMsg('Saved “' + name + '” to the Doors shelf.');
+  }
+  saveNoteNow() {
+    var st = this.state, pp = st.picked && st.picked.part, txt = (st.noteDraft || '').trim();
+    if (!pp) return;
+    var ev = evaluate(st.doc, st.doc.nums), p = ev.parts.filter(function (x) { return x.id === pp; })[0];
+    if (!p) return;
+    var nd = clone(st.doc), src = p.copyOf || p.id;
+    if (txt) nd.notes[src] = txt; else delete nd.notes[src];
+    this.commitDoc(nd, {});
+  }
+}
+</script>
+</body>
+</html>
