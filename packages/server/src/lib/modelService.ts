@@ -168,8 +168,9 @@ export function applyOpsCommit(
         .run(modelId, newRev, JSON.stringify(updated), now)
     }
     // The job's hardware list follows the drawing, in the same transaction so the two never
-    // disagree (a model with no job has no list to write to; the sync then only clears).
-    syncDrawingHardware(db, modelId)
+    // disagree (a model with no job has no list to write to; the sync then only clears). The
+    // model before the batch is what the rows were written from: what differs was typed.
+    syncDrawingHardware(db, modelId, model)
     return true
   })()
 

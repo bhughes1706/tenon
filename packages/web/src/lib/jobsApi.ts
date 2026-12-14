@@ -54,6 +54,9 @@ export interface Hardware {
   unit_cost: number | null
   supplier: string | null
   notes: string | null
+  // 1: written by the drawing (the hardware placed on a model's parts). The server refuses to
+  // delete it or change its name, count or unit: those follow the drawing.
+  from_drawing?: number
 }
 
 export interface ModelMeta {

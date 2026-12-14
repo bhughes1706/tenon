@@ -167,3 +167,77 @@ describe('hardware lines follow the drawing', () => {
     expect(lines(id).map((l) => [l.item, l.qty])).toEqual([['Flush pull', 1]])
   })
 })
+
+// ── What Brian types on the job's list ───────────────────────────────────────
+// A drawing line's count and name follow the drawing (the job route refuses hand edits to them);
+// a unit cost, supplier or notes typed on the list are his, and every later sync keeps them.
+
+const typeOn = (modelId: string, nth: number, set: { unit_cost?: number; supplier?: string; notes?: string }) => {
+  const row = getDb()
+    .prepare('SELECT id FROM hardware WHERE model_id = ? AND from_drawing = 1 ORDER BY rowid LIMIT 1 OFFSET ?')
+    .get(modelId, nth) as { id: string }
+  getDb()
+    .prepare('UPDATE hardware SET unit_cost = COALESCE(?, unit_cost), supplier = COALESCE(?, supplier), notes = COALESCE(?, notes) WHERE id = ?')
+    .run(set.unit_cost ?? null, set.supplier ?? null, set.notes ?? null, row.id)
+}
+
+const priced = (modelId: string) =>
+  getDb()
+    .prepare('SELECT item, qty, unit_cost, supplier, notes FROM hardware WHERE model_id = ? AND from_drawing = 1 ORDER BY rowid')
+    .all(modelId)
+
+const BAR = { name: 'Bar pull', kind: 'bar_pull', size: [5.5, 0.5, 1.25], unit_cost: 9 }
+
+describe('hand edits to a drawing line', () => {
+  it('a cost, supplier and notes typed on the list survive the next commits', () => {
+    const id = modelInJob()
+    commit(id, [pull('hwp_edge', EDGE, 25), pull('hwp_one', FLUSH, 5)])
+    typeOn(id, 0, { unit_cost: 7.25, supplier: 'Lee Valley', notes: 'satin brass' })
+
+    commit(id, [{ op: 'update_board', id: SLAB.id, patch: { name: 'Slab' } }])
+    commit(id, [pull('hwp_edge2', EDGE, 15)])
+    expect(priced(id)).toEqual([
+      { item: 'Edge pull', qty: 2, unit_cost: 7.25, supplier: 'Lee Valley', notes: 'satin brass' },
+      { item: 'Flush pull', qty: 1, unit_cost: 12.5, supplier: 'Rockler', notes: null },
+    ])
+
+    // taking the item off the drawing takes its line, typed values and all
+    commit(id, [{ op: 'remove_hardware', id: 'hwp_edge' }, { op: 'remove_hardware', id: 'hwp_edge2' }])
+    commit(id, [pull('hwp_edge3', EDGE, 25)])
+    expect(priced(id)).toEqual([
+      { item: 'Flush pull', qty: 1, unit_cost: 12.5, supplier: 'Rockler', notes: null },
+      { item: 'Edge pull', qty: 1, unit_cost: null, supplier: null, notes: null },
+    ])
+  })
+
+  it("a typed cost wins over the drawing's; one not typed follows the drawing", () => {
+    const id = modelInJob()
+    commit(id, [pull('hwp_one', FLUSH, 5), pull('hwp_bar', BAR, 15)])
+    typeOn(id, 0, { unit_cost: 15 })
+    commit(id, [
+      { op: 'update_hardware', id: 'hwp_one', patch: { type: { ...FLUSH, unit_cost: 20 } } },
+      { op: 'update_hardware', id: 'hwp_bar', patch: { type: { ...BAR, unit_cost: 11 } } },
+    ])
+    expect(priced(id)).toEqual([
+      { item: 'Flush pull', qty: 1, unit_cost: 15, supplier: 'Rockler', notes: null },
+      { item: 'Bar pull', qty: 1, unit_cost: 11, supplier: null, notes: null },
+    ])
+  })
+
+  it('keeps a typed cost on its own kind when two items share a name', () => {
+    const id = modelInJob()
+    commit(id, [pull('hwp_a', { ...FLUSH, name: 'Pull', unit_cost: null }, 5), pull('hwp_b', { ...BAR, name: 'Pull', unit_cost: null }, 15)])
+    typeOn(id, 1, { unit_cost: 3 }) // the bar pull's line
+    commit(id, [{ op: 'remove_hardware', id: 'hwp_a' }])
+    expect(priced(id)).toEqual([{ item: 'Pull', qty: 1, unit_cost: 3, supplier: null, notes: null }])
+  })
+
+  it('a model moved to another job takes the typed values with its lines', () => {
+    const id = modelInJob()
+    commit(id, [pull('hwp_edge', EDGE, 25)])
+    typeOn(id, 0, { unit_cost: 4, notes: 'two finishes' })
+    expect(updateModelMeta(id, { job_id: JOB_B }).ok).toBe(true)
+    expect(lines(id).map((l) => [l.item, l.unit_cost, l.job_id])).toEqual([['Edge pull', 4, JOB_B]])
+    expect(priced(id)).toEqual([{ item: 'Edge pull', qty: 1, unit_cost: 4, supplier: null, notes: 'two finishes' }])
+  })
+})

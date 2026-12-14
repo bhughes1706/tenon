@@ -202,18 +202,25 @@ function HardwareTab({ jobId, items, onRefresh }: { jobId: string; items: Hardwa
           padding: '0 var(--sp-2)',
           fontSize: 'var(--text-sm)',
         }}>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.item}</span>
+          <span
+            title={h.from_drawing === 1 ? 'From the drawing: change the hardware on the part' : undefined}
+            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >{h.item}</span>
           <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace', fontSize: 'var(--text-xs)' }}>{h.qty}</span>
           <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>{h.unit}</span>
           <span style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
             {h.unit_cost != null ? `$${(h.qty * h.unit_cost).toFixed(2)}` : '—'}
           </span>
-          <button
-            onClick={async () => { await deleteHardware(h.id); onRefresh() }}
-            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-faint)', padding: 0, display: 'flex', alignItems: 'center' }}
-          >
-            <Trash2 size={12} />
-          </button>
+          {h.from_drawing === 1 ? (
+            <span /> // follows the drawing: the server refuses a delete (remove it from the part)
+          ) : (
+            <button
+              onClick={async () => { await deleteHardware(h.id); onRefresh() }}
+              style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-faint)', padding: 0, display: 'flex', alignItems: 'center' }}
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
         </div>
       ))}
 
