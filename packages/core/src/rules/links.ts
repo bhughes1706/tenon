@@ -172,15 +172,7 @@ function linkBoardField(m: Model, board: Board, path: string, name: string): Rul
       if (!rule || rule.rule !== 'repeat') {
         return missing(rule ? `its ${target.axis} rule is ${rule.rule}, which has no count` : `it has no ${target.axis} rule`)
       }
-      if (!Number.isInteger(v) || v < 1) {
-        return {
-          code: 'RULE_BAD_COUNT',
-          boards: [board.id],
-          msg:
-            `${ref(n)} is ${v}, but ${board.name} repeats a whole number of times, at least 1. ` +
-            `Set ${n.label} to 1 or more; to have a single panel, remove the ${board.name.toLowerCase()}.`,
-        }
-      }
+      if (!Number.isInteger(v) || v < 1) return badCount(board, v, n)
       rule.count = v
       return null
     }
@@ -223,6 +215,21 @@ function linkJointParam(m: Model, joint: Joint, path: string, name: string): Rul
   }
   ;(joint.params as Record<string, unknown>)[key] = n.value
   return null
+}
+
+// A repeat count that isn't a whole number ≥ 1 (Review Focus 5), from a named number or
+// written straight into a hand-built document. The fix keeps the screen's words, "to have a
+// single panel, remove the middle rail", and names the board when it is called something else.
+export function badCount(board: Board, value: number, n?: NamedNumber): RuleError {
+  const set = n ? `Set ${n.label} to 1 or more` : `Set ${board.name}'s count to 1 or more`
+  const named = board.name.trim().toLowerCase() === 'middle rail' ? '' : ` (${board.name})`
+  return {
+    code: 'RULE_BAD_COUNT',
+    boards: [board.id],
+    msg:
+      `${n ? `${ref(n)} is ${value}, but ` : `${board.name}'s count is ${value}, but `}${board.name} repeats a ` +
+      `whole number of times, at least 1. ${set}; to have a single panel, remove the middle rail${named}.`,
+  }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

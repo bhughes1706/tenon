@@ -1,88 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import { BoardSchema, JointSchema, makeEmptyModel, evaluateRules, worldAABB } from '../../index.js'
-import type { Board, Joint, Model, RuleError, RuleErrorCode } from '../../index.js'
+import { evaluateRules, makeEmptyModel, recomputeWarnings, worldAABB } from '../../index.js'
+import type { Board, Model, RuleError, RuleErrorCode } from '../../index.js'
 import { grooveFacing } from '../../geometry/jointLayout.js'
+import { B, P, board, door, frame, get, joint, mt, setBoard, setJoint, setNumber } from './fixtures.js'
 
-// ── The frame fixture ─────────────────────────────────────────────────────────
-// Piece 42 × 80 × 1.75. The left stile stands at the piece's left edge, full height, its
-// width linked to stile_w; the right stile mirrors it on x; the top rail spans from the left
-// stile's right edge to the right stile's left edge, with a 3″ mortise and tenon at each end.
+// The frame fixture (fixtures.ts): piece 42 × 80 × 1.75, a left stile at the piece's left
+// edge with its width linked to stile_w, a right stile mirroring it, and a top rail spanning
+// between them with a 3″ mortise and tenon at each end. The door fixture adds a bottom rail,
+// a repeating middle rail, grooves and a panel filling the gaps (Task 6).
 
-const P = (at: 'min' | 'max' | 'mid') => ({ of: 'piece', at })
-const B = (id: string, at: 'min' | 'max' | 'mid') => ({ of: id, at })
-
-const board = (over: Record<string, unknown>): Board =>
-  BoardSchema.parse({
-    dims: { l: 10, w: 5, t: 1.75 },
-    species: 'spc_red_oak',
-    transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
-    ...over,
-  })
-
-const joint = (over: Record<string, unknown>): Joint =>
-  JointSchema.parse({ type: 'mortise_tenon', params: {}, ...over })
-
-const mt = (id: string, a: string, b: string, params: Record<string, unknown> = { depth: 3 }) =>
-  joint({ id, a, b, params })
-
-function frame(stileW = 5, numbers: { name: string; label: string; value: number }[] = []): Model {
-  const m = makeEmptyModel('mdl_frame', 'Frame')
-  m.piece = { size: [42, 80, 1.75], numbers: [{ name: 'stile_w', label: 'Stile width', value: stileW }, ...numbers], from: null }
-  m.boards.push(
-    board({
-      id: 'brd_stile_l',
-      name: 'Left stile',
-      dims: { l: 70, w: 3, t: 1.75 },
-      transform: { pos: [0, 0, 0], rot: [0, 0, 90] },
-      place: {
-        kind: 'axes',
-        x: { rule: 'at', mine: 'min', to: P('min') },
-        y: { rule: 'span', from: P('min'), to: P('max') },
-        z: { rule: 'at', mine: 'min', to: P('min') },
-      },
-      links: { 'dims.w': 'stile_w' },
-    }),
-    board({
-      id: 'brd_stile_r',
-      name: 'Right stile',
-      dims: { l: 70, w: 3, t: 1.75 },
-      transform: { pos: [0, 0, 0], rot: [0, 0, 90] },
-      place: { kind: 'mirror', of: 'brd_stile_l', axis: 'x' },
-    }),
-    board({
-      id: 'brd_rail_top',
-      name: 'Top rail',
-      dims: { l: 10, w: 5, t: 1.75 },
-      place: {
-        kind: 'axes',
-        x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
-        y: { rule: 'at', mine: 'max', to: P('max') },
-        z: { rule: 'at', mine: 'min', to: P('min') },
-      },
-    }),
-  )
-  m.joints.push(mt('jnt_top_l', 'brd_stile_l', 'brd_rail_top'), mt('jnt_top_r', 'brd_stile_r', 'brd_rail_top'))
-  return m
-}
-
-const get = (m: Model, id: string): Board => {
-  const b = m.boards.find((x) => x.id === id)
-  if (!b) throw new Error(`no board ${id}`)
-  return b
-}
 const xExtent = (m: Model, id: string) => {
   const box = worldAABB(get(m, id))
   return [box.min[0], box.max[0]]
 }
 const codes = (errors: RuleError[]) => errors.map((e) => e.code)
-const setJoint = (m: Model, id: string, j: Joint) => {
-  m.joints = m.joints.map((x) => (x.id === id ? j : x))
-  return m
-}
-const setBoard = (m: Model, id: string, patch: Partial<Board>) => {
-  m.boards = m.boards.map((x) => (x.id === id ? { ...x, ...patch } : x))
-  return m
-}
 
 // A block placed at the left of another board (for the cycle test).
 const block = (id: string, name: string, against: string) =>
@@ -233,6 +164,145 @@ const SCENARIOS: { name: string; code: RuleErrorCode; build: () => Model }[] = [
     name: 'a stub with no groove',
     code: 'RULE_STUB_NO_GROOVE',
     build: () => setJoint(frame(), 'jnt_top_l', mt('jnt_top_l', 'brd_stile_l', 'brd_rail_top', { stub: true })),
+  },
+  // ── Task 6: repeats, openings, fills (the door fixture) ──
+  {
+    name: 'a count of 0 written straight into a hand-built document',
+    code: 'RULE_BAD_COUNT',
+    build: () => {
+      const m = door()
+      const mid = get(m, 'brd_rail_mid')
+      if (mid.place?.kind === 'axes' && mid.place.y.rule === 'repeat') mid.place.y.count = 0
+      mid.links = { 'dims.w': 'mid_rail_w' }
+      return m
+    },
+  },
+  {
+    name: 'a repeat with no span across it',
+    code: 'RULE_REPEAT_NEEDS_SPAN',
+    build: () =>
+      setBoard(door(), 'brd_rail_mid', {
+        place: {
+          kind: 'axes',
+          x: { rule: 'at', mine: 'min', to: B('brd_stile_l', 'max'), offset: 0 },
+          y: { rule: 'repeat', count: 2, from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min') },
+          z: { rule: 'at', mine: 'min', to: P('min'), offset: 0 },
+        },
+      }),
+  },
+  {
+    name: 'a repeat along two axes',
+    code: 'RULE_REPEAT_NEEDS_SPAN',
+    build: () =>
+      setBoard(door(), 'brd_rail_mid', {
+        place: {
+          kind: 'axes',
+          x: { rule: 'repeat', count: 2, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+          y: { rule: 'repeat', count: 2, from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min') },
+          z: { rule: 'at', mine: 'min', to: P('min'), offset: 0 },
+        },
+        links: { 'dims.w': 'mid_rail_w' },
+      }),
+  },
+  {
+    name: 'a repeat through its own thickness with spans on both other axes',
+    code: 'RULE_REPEAT_NEEDS_SPAN',
+    build: () =>
+      setBoard(door(), 'brd_rail_mid', {
+        place: {
+          kind: 'axes',
+          x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+          y: { rule: 'span', from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min') },
+          z: { rule: 'repeat', count: 2, from: P('min'), to: P('max') },
+        },
+        links: {},
+      }),
+  },
+  { name: 'a repeat with no room for its copies', code: 'RULE_SPAN_TOO_SHORT', build: () => door({ mid_rails: 20 }) },
+  { name: 'too many copies', code: 'RULE_TOO_MANY_BOARDS', build: () => door({ mid_rails: 60 }) },
+  {
+    name: 'an opening with no room',
+    code: 'RULE_OPENING_EMPTY',
+    build: () => {
+      const m = door()
+      m.openings.push({
+        id: 'opn_rect',
+        name: 'Upside down',
+        kind: 'rect',
+        plane: 'xy',
+        lo: [B('brd_stile_l', 'max'), B('brd_rail_top', 'min')],
+        hi: [B('brd_stile_r', 'min'), B('brd_rail_bot', 'max')],
+      })
+      return setBoard(m, 'brd_panel', { place: { kind: 'fills', opening: 'opn_rect', fit: 'groove' } })
+    },
+  },
+  {
+    name: 'the gaps of a board that does not repeat',
+    code: 'RULE_OPENING_EMPTY',
+    build: () => {
+      const m = door()
+      m.openings = [{ id: 'opn_gaps', name: 'Panels', kind: 'repeat_gaps', of: 'brd_rail_top' }]
+      return m
+    },
+  },
+  {
+    name: 'an opening against a board that does not exist',
+    code: 'RULE_UNKNOWN_ANCHOR',
+    build: () => {
+      const m = door()
+      m.openings.push({
+        id: 'opn_rect',
+        name: 'Lost',
+        kind: 'rect',
+        plane: 'xy',
+        lo: [B('brd_gone', 'max'), B('brd_rail_bot', 'max')],
+        hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+      })
+      return setBoard(m, 'brd_panel', { place: { kind: 'fills', opening: 'opn_rect', fit: 'groove' } })
+    },
+  },
+  {
+    name: 'a panel filling an opening that does not exist',
+    code: 'RULE_UNKNOWN_ANCHOR',
+    build: () => setBoard(door(), 'brd_panel', { place: { kind: 'fills', opening: 'opn_gone', fit: 'groove' } }),
+  },
+  {
+    name: 'a board that fills an opening with no panel fit',
+    code: 'RULE_FILL_NEEDS_PANEL_FIT',
+    build: () => setBoard(door(), 'brd_panel', { panel_fit: null }),
+  },
+  {
+    name: 'a plain board that fills an opening',
+    code: 'RULE_FILL_NEEDS_PANEL_FIT',
+    build: () => setBoard(door(), 'brd_panel', { kind: 'board' }),
+  },
+  { name: 'a panel that would stand proud', code: 'RULE_PANEL_PROUD', build: () => door({ panel_t: 1.25 }) },
+  {
+    name: 'a panel turned on its edge in its opening',
+    code: 'RULE_NOT_AXIS_ALIGNED',
+    build: () => setBoard(door(), 'brd_panel', { transform: { pos: [0, 0, 0], rot: [90, 0, 0] } }),
+  },
+  {
+    name: 'a panel turned off square',
+    code: 'RULE_NOT_AXIS_ALIGNED',
+    build: () => setBoard(door(), 'brd_panel', { transform: { pos: [0, 0, 0], rot: [0, 0, 30] } }),
+  },
+  {
+    name: 'a panel with no groove to sit in',
+    code: 'RULE_FILL_NO_GROOVE',
+    build: () => {
+      const m = door()
+      m.boards = m.boards.map((b) => ({ ...b, edge_grooves: [] }))
+      return m
+    },
+  },
+  {
+    name: 'a panel repeating across its opening',
+    code: 'RULE_REPEAT_NEEDS_SPAN',
+    build: () =>
+      setBoard(door(), 'brd_panel', {
+        place: { kind: 'fills', opening: 'opn_gaps', fit: 'groove', across: { rule: 'repeat', count: 2, from: P('min'), to: P('max') } },
+      }),
   },
 ]
 
@@ -474,7 +544,7 @@ describe('evaluateRules', () => {
     expect(get(r.model, 'brd_rail_top').dims).toEqual(get(m, 'brd_rail_top').dims)
   })
 
-  it('generated copies are stripped and joints are never added or reordered', () => {
+  it('generated copies are stripped; with no repeat, no joint is added or reordered', () => {
     const m = frame()
     m.boards.push({ ...get(m, 'brd_rail_top'), id: 'brd_rail_top__1', name: 'Top rail 2', place: null, generated: { from: 'brd_rail_top', index: 1 } })
     m.joints.push({ ...mt('jnt_top_l__1', 'brd_stile_l', 'brd_rail_top__1'), generated: { from: 'jnt_top_l', index: 1 } })
@@ -512,5 +582,343 @@ describe('evaluateRules', () => {
       }
     }
     expect(seen).toBeGreaterThanOrEqual(SCENARIOS.length)
+  })
+})
+
+// ── Task 6: repeats, openings and the panels that fill them ───────────────────
+
+describe('evaluateRules: repeats, openings and fills', () => {
+  const copiesOf = (m: Model, id: string) => m.boards.filter((b) => b.generated?.from === id)
+  const panels = (m: Model) => m.boards.filter((b) => b.id === 'brd_panel' || b.generated?.from === 'brd_panel')
+  const extentOn = (b: Board, i: 0 | 1 | 2) => {
+    const box = worldAABB(b)
+    return [box.min[i], box.max[i]]
+  }
+  const finite = (m: Model) => {
+    for (const b of m.boards) {
+      for (const v of [b.dims.l, b.dims.w, b.dims.t]) expect(v > 0 && Number.isFinite(v)).toBe(true)
+      for (const v of b.transform.pos) expect(Number.isFinite(v)).toBe(true)
+    }
+  }
+
+  it('repeat makes copies and joints', () => {
+    const r = evaluateRules(door())
+    expect(r.errors).toEqual([])
+    const src = get(r.model, 'brd_rail_mid')
+    const copies = copiesOf(r.model, 'brd_rail_mid')
+    expect(copies.map((b) => b.id)).toEqual(['brd_rail_mid__1'])
+    const copy = copies[0]
+    expect(copy.name).toBe('Middle rail 2')
+    expect(copy.generated).toEqual({ from: 'brd_rail_mid', index: 1 })
+    // the source is position 0, nearest `from`; the copy is the next one up
+    expect(src.transform.pos[1]).toBeCloseTo(10 + 55 / 3 + 2.5, 9)
+    expect(copy.transform.pos[1]).toBeCloseTo(54.1667, 4)
+    // every other field is the evaluated source's
+    expect({ ...copy, id: src.id, name: src.name, generated: null, transform: src.transform }).toEqual(src)
+    expect(copy.transform.rot).toEqual(src.transform.rot)
+
+    const generated = r.model.joints.filter((j) => j.generated)
+    expect(generated).toHaveLength(2)
+    expect(generated[0]).toMatchObject({ id: 'jnt_mid_l__1', a: 'brd_stile_l', b: 'brd_rail_mid__1', generated: { from: 'jnt_mid_l', index: 1 } })
+    expect(generated[1]).toMatchObject({ id: 'jnt_mid_r__1', a: 'brd_stile_r', b: 'brd_rail_mid__1', generated: { from: 'jnt_mid_r', index: 1 } })
+    expect(generated[0].params).toEqual(r.model.joints.find((j) => j.id === 'jnt_mid_l')!.params)
+
+    // each copy sits right after its source
+    expect(r.model.boards.map((b) => b.id)).toEqual([
+      'brd_stile_l', 'brd_stile_r', 'brd_rail_top', 'brd_rail_bot', 'brd_rail_mid', 'brd_rail_mid__1',
+      'brd_panel', 'brd_panel__1', 'brd_panel__2',
+    ])
+    expect(r.model.joints.map((j) => j.id)).toEqual([
+      'jnt_top_l', 'jnt_top_r', 'jnt_bot_l', 'jnt_bot_r', 'jnt_mid_l', 'jnt_mid_l__1', 'jnt_mid_r', 'jnt_mid_r__1',
+    ])
+  })
+
+  it('a copy is the same rail: its length has both tenons', () => {
+    const r = evaluateRules(door())
+    for (const id of ['brd_rail_mid', 'brd_rail_mid__1']) {
+      expect(get(r.model, id).dims).toEqual({ l: 38, w: 5, t: 1.75 })
+      const [x0, x1] = extentOn(get(r.model, id), 0)
+      expect(x0).toBeCloseTo(2, 9)
+      expect(x1).toBeCloseTo(40, 9)
+    }
+    // the copy's explain names its own joints
+    const x = r.explain['brd_rail_mid__1'].x
+    expect(x?.terms.filter((t) => t.kind === 'engagement').map((t) => t.kind === 'engagement' && t.joint)).toEqual(['jnt_mid_l__1', 'jnt_mid_r__1'])
+  })
+
+  it("explain gives the gaps' sum", () => {
+    const r = evaluateRules(door())
+    const gapSum = [
+      { kind: 'anchor', board: 'brd_rail_bot', at: 'max', value: 10 },
+      { kind: 'anchor', board: 'brd_rail_top', at: 'min', value: 75 },
+      { kind: 'gap', count: 2, value: 10 },
+      { kind: 'gap', count: 3, value: 55 / 3 },
+    ]
+    // (75 − 10 − 2 × 5) ÷ 3
+    expect(r.explain['brd_rail_mid'].y).toEqual({ rule: 'repeat', value: 55 / 3, terms: gapSum })
+    for (const id of ['brd_panel', 'brd_panel__1', 'brd_panel__2']) {
+      expect(r.explain[id].y).toEqual({ rule: 'fills', value: 55 / 3, terms: gapSum })
+      expect(r.explain[id].x).toEqual({
+        rule: 'fills',
+        value: 32,
+        terms: [
+          { kind: 'anchor', board: 'brd_stile_l', at: 'max', value: 5 },
+          { kind: 'anchor', board: 'brd_stile_r', at: 'min', value: 37 },
+        ],
+      })
+    }
+    // the terms add up to the size
+    expect((75 - 10 - 10) / 3).toBe(r.explain['brd_panel'].y?.value)
+    expect(get(r.model, 'brd_panel').dims.w).toBe(r.explain['brd_panel'].y?.value)
+  })
+
+  it('a panel fills every gap', () => {
+    const r = evaluateRules(door())
+    expect(r.errors).toEqual([])
+    const ps = panels(r.model)
+    expect(ps.map((b) => b.name)).toEqual(['Panel', 'Panel 2', 'Panel 3'])
+    expect(ps.filter((b) => b.generated)).toHaveLength(2)
+    expect(ps[2].generated).toEqual({ from: 'brd_panel', index: 2 })
+    const ys = [
+      [10, 10 + 55 / 3],
+      [100 / 3, 155 / 3],
+      [170 / 3, 75],
+    ]
+    ps.forEach((p, k) => {
+      expect(p.dims.l).toBe(32) // unrotated: its length runs across the door
+      expect(p.dims.w).toBeCloseTo(55 / 3, 4)
+      expect(p.dims.t).toBe(0.5)
+      const [x0, x1] = extentOn(p, 0)
+      expect(x0).toBeCloseTo(5, 9)
+      expect(x1).toBeCloseTo(37, 9)
+      const [y0, y1] = extentOn(p, 1)
+      expect(y0).toBeCloseTo(ys[k][0], 9)
+      expect(y1).toBeCloseTo(ys[k][1], 9)
+    })
+    // panels have no joints, so none are copied for them
+    expect(r.model.joints.filter((j) => j.generated?.from && !j.id.startsWith('jnt_mid'))).toEqual([])
+  })
+
+  it('the panel sits on the groove', () => {
+    const half = evaluateRules(door({ panel_t: 0.5 }))
+    expect(half.errors).toEqual([])
+    for (const p of panels(half.model)) expect(extentOn(p, 2)).toEqual([0.625, 1.125])
+
+    // thicker than the groove: its back face on the groove's back wall, the front rabbeted
+    const thick = evaluateRules(door({ panel_t: 0.75 }))
+    expect(thick.errors).toEqual([])
+    for (const p of panels(thick.model)) expect(extentOn(p, 2)).toEqual([0.625, 1.375])
+
+    const proud = evaluateRules(door({ panel_t: 1.25 }))
+    expect(codes(proud.errors)).toEqual(['RULE_PANEL_PROUD'])
+    const e = proud.errors[0]
+    expect(e.msg).toContain('A 1 1/4″ panel would stand 1/8″ proud of the door\'s front')
+    expect(e.msg).toContain('Make the panel 1 1/8″ or thinner, or move the groove back')
+    expect(e.msg).toContain('Panel')
+    expect(e.boards?.[0]).toBe('brd_panel')
+    finite(proud.model)
+    expect(copiesOf(proud.model, 'brd_panel')).toEqual([]) // a refused panel makes no copies
+  })
+
+  it('the groove is found off-centre too', () => {
+    const m = door()
+    m.boards = m.boards.map((b) => ({ ...b, edge_grooves: b.edge_grooves.map((g) => ({ ...g, offset: 0.25 })) }))
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    // the left stile's local z is world z, so +¼″ moves the groove toward the front
+    for (const p of panels(r.model)) expect(extentOn(p, 2)).toEqual([0.875, 1.375])
+  })
+
+  it("a frame that also spans the door's thickness repeats across its width", () => {
+    // Task 10's door: every frame board's z spans the piece, so the middle rail spans x and z;
+    // the span across the repeat is the one not along its thickness (x).
+    const m = door()
+    m.boards = m.boards.map((b) =>
+      b.place?.kind === 'axes' ? { ...b, place: { ...b.place, z: { rule: 'span', from: P('min'), to: P('max') } } } : b,
+    )
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    expect(copiesOf(r.model, 'brd_rail_mid')).toHaveLength(1)
+    const ps = panels(r.model)
+    expect(ps).toHaveLength(3)
+    for (const p of ps) {
+      expect(p.dims.l).toBe(32)
+      expect(p.dims.w).toBeCloseTo(55 / 3, 9)
+      expect(extentOn(p, 2)).toEqual([0.625, 1.125])
+    }
+    expect(r.explain['brd_rail_mid'].z?.rule).toBe('span')
+  })
+
+  it('a panel turned a quarter fills with its length up the opening', () => {
+    // One panel in a rect opening (the Shaker door's way): unrotated, its length runs across;
+    // turned [0, 0, 90], its length runs up and its width across.
+    const oneRect = (rot: [number, number, number]) => {
+      const m = door()
+      m.boards = m.boards.filter((b) => b.id !== 'brd_rail_mid')
+      m.joints = m.joints.filter((j) => !j.id.startsWith('jnt_mid'))
+      m.openings = [
+        {
+          id: 'opn_rect',
+          name: 'Panel opening',
+          kind: 'rect',
+          plane: 'xy',
+          lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')],
+          hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+        },
+      ]
+      return setBoard(m, 'brd_panel', {
+        transform: { pos: [0, 0, 0], rot },
+        place: { kind: 'fills', opening: 'opn_rect', fit: 'groove' },
+      })
+    }
+    const flat = evaluateRules(oneRect([0, 0, 0]))
+    expect(flat.errors).toEqual([])
+    expect(get(flat.model, 'brd_panel').dims).toEqual({ l: 32, w: 65, t: 0.5 })
+    expect(copiesOf(flat.model, 'brd_panel')).toEqual([])
+
+    const up = evaluateRules(oneRect([0, 0, 90]))
+    expect(up.errors).toEqual([])
+    const p = get(up.model, 'brd_panel')
+    expect(p.dims).toEqual({ l: 65, w: 32, t: 0.5 })
+    expect(p.transform.rot).toEqual([0, 0, 90])
+    expect(extentOn(p, 0).map((v) => Math.round(v * 1e9) / 1e9)).toEqual([5, 37])
+    expect(extentOn(p, 1).map((v) => Math.round(v * 1e9) / 1e9)).toEqual([10, 75])
+    expect(extentOn(p, 2)).toEqual([0.625, 1.125])
+    expect(up.explain['brd_panel'].y?.value).toBe(65)
+    expect(up.explain['brd_panel'].x?.value).toBe(32)
+    expect(recomputeWarnings(up.model).map((w) => w.code)).not.toContain('UNRESOLVED_COLLISION')
+  })
+
+  it('an across rule places the panel instead of the groove', () => {
+    const m = setBoard(door(), 'brd_panel', {
+      place: { kind: 'fills', opening: 'opn_gaps', fit: 'groove', across: { rule: 'at', mine: 'max', to: P('max'), offset: -0.25 } },
+    })
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    for (const p of panels(r.model)) expect(extentOn(p, 2)).toEqual([1, 1.5])
+    expect(r.explain['brd_panel'].z?.rule).toBe('at')
+  })
+
+  it('count 3 adds a fourth panel; back to 2 removes it', () => {
+    const three = evaluateRules(door({ mid_rails: 3 }))
+    expect(three.errors).toEqual([])
+    expect(panels(three.model)).toHaveLength(4)
+    expect(copiesOf(three.model, 'brd_rail_mid')).toHaveLength(2)
+    expect(three.model.joints.filter((j) => j.generated)).toHaveLength(4)
+    for (const p of panels(three.model)) expect(p.dims.w).toBeCloseTo(12.5, 9) // (65 − 15) ÷ 4
+
+    const two = evaluateRules(setNumber(three.model, 'mid_rails', 2))
+    expect(two.errors).toEqual([])
+    expect(panels(two.model)).toHaveLength(3)
+    expect(copiesOf(two.model, 'brd_rail_mid')).toHaveLength(1)
+    expect(two.model.joints.filter((j) => j.generated)).toHaveLength(2)
+    const fresh = evaluateRules(door())
+    expect(two.model.boards).toEqual(fresh.model.boards)
+    expect(two.model.joints).toEqual(fresh.model.joints)
+    expect(two.explain).toEqual(fresh.explain)
+  })
+
+  it('count through a named number', () => {
+    const m = door()
+    expect(get(m, 'brd_rail_mid').links['place.y.count']).toBe('mid_rails')
+    const r = evaluateRules(setNumber(m, 'mid_rails', 3))
+    expect(r.errors).toEqual([])
+    expect(panels(r.model)).toHaveLength(4)
+    // one middle rail: two panels
+    const one = evaluateRules(door({ mid_rails: 1 }))
+    expect(one.errors).toEqual([])
+    expect(copiesOf(one.model, 'brd_rail_mid')).toEqual([])
+    expect(panels(one.model)).toHaveLength(2)
+    for (const p of panels(one.model)) expect(p.dims.w).toBeCloseTo(30, 9)
+  })
+
+  it('bad counts are refused', () => {
+    for (const value of [0, -1, 1.5]) {
+      const r = evaluateRules(door({ mid_rails: value }))
+      expect(codes(r.errors), String(value)).toEqual(['RULE_BAD_COUNT'])
+      expect(r.errors[0].msg).toContain('to have a single panel, remove the middle rail')
+      expect(r.errors[0].msg).toContain('Middle rail')
+      expect(r.errors[0].boards).toEqual(['brd_rail_mid'])
+      finite(r.model)
+    }
+    // and written straight into the document (a hand-built one the schema never saw)
+    const direct = SCENARIOS.find((s) => s.name.startsWith('a count of 0 written straight'))!.build()
+    const r = evaluateRules(direct)
+    expect(codes(r.errors)).toEqual(['RULE_BAD_COUNT'])
+    expect(r.errors[0].msg).toContain('to have a single panel, remove the middle rail')
+    finite(r.model)
+  })
+
+  it('too many copies are refused', () => {
+    const r = evaluateRules(door({ mid_rails: 60 }))
+    expect(codes(r.errors)).toEqual(['RULE_TOO_MANY_BOARDS'])
+    const e = r.errors[0]
+    expect(e.boards).toEqual(['brd_rail_mid'])
+    expect(e.msg).toContain('Middle rail')
+    expect(e.msg).toContain('125') // 6 parts + 59 rail copies + 60 panel copies
+    expect(e.msg).toContain('47 or fewer') // 6 + 46 + 47 = 99
+    expect(r.model.boards).toHaveLength(6) // nothing was copied
+    finite(r.model)
+    // the largest count that fits does fit, and one more doesn't
+    expect(evaluateRules(door({ mid_rails: 47, mid_rail_w: 1 })).errors).toEqual([])
+    expect(codes(evaluateRules(door({ mid_rails: 48, mid_rail_w: 1 })).errors)).toEqual(['RULE_TOO_MANY_BOARDS'])
+  })
+
+  it('a 100-board model evaluates quickly', () => {
+    const m = door({ mid_rails: 47, mid_rail_w: 1 })
+    m.boards.push(board({ id: 'brd_free', name: 'Loose shelf', transform: { pos: [100, 0, 0], rot: [0, 0, 0] } }))
+    evaluateRules(m) // warm up
+    const t0 = performance.now()
+    const r = evaluateRules(m)
+    const ms = performance.now() - t0
+    expect(r.errors).toEqual([])
+    expect(r.model.boards).toHaveLength(100)
+    expect(r.model.joints.length).toBeLessThanOrEqual(200)
+    expect(ms).toBeLessThan(500)
+  })
+
+  it('no collisions in the evaluated door', () => {
+    for (const midRails of [1, 2, 3]) {
+      const r = evaluateRules(door({ mid_rails: midRails }))
+      expect(r.errors).toEqual([])
+      const warnings = recomputeWarnings(r.model).map((w) => w.code)
+      expect(warnings, String(midRails)).not.toContain('UNRESOLVED_COLLISION')
+      expect(warnings, String(midRails)).not.toContain('JOINT_PRECONDITION_FAILED')
+    }
+  })
+
+  it('evaluating twice changes nothing, with a repeat and fills', () => {
+    const once = evaluateRules(door())
+    expect(once.errors).toEqual([])
+    expect(evaluateRules(once.model)).toEqual(once)
+    const thick = evaluateRules(door({ panel_t: 0.75, mid_rails: 3 }))
+    expect(evaluateRules(thick.model)).toEqual(thick)
+  })
+
+  it('the input is never mutated', () => {
+    const m = door()
+    const before = JSON.stringify(m)
+    evaluateRules(m)
+    expect(JSON.stringify(m)).toBe(before)
+  })
+
+  it('a board anchored to a repeated board anchors to the source', () => {
+    const m = door()
+    m.boards.push(
+      board({
+        id: 'brd_cleat',
+        name: 'Cleat',
+        dims: { l: 2, w: 1, t: 0.5 },
+        place: {
+          kind: 'axes',
+          x: { rule: 'at', mine: 'min', to: P('min') },
+          y: { rule: 'at', mine: 'min', to: B('brd_rail_mid', 'max') },
+          z: { rule: 'at', mine: 'min', to: P('max') },
+        },
+      }),
+    )
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    expect(extentOn(get(r.model, 'brd_cleat'), 1)[0]).toBeCloseTo(10 + 55 / 3 + 5, 9)
   })
 })

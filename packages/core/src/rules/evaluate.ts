@@ -2,36 +2,67 @@
 // the named-number links, then rewrites each ruled board's size and position from its
 // placement, in dependency order, so everything downstream keeps reading plain boards.
 //
-//   1. Strip the generated boards and joints (repeats make them again, Task 6).
+//   1. Strip the generated boards and joints; repeats and fills make them again.
 //   2. applyLinks.
-//   3. Order the ruled boards by what they depend on; a cycle is refused, naming every board
+//   3. Refuse a repeat that would take the model past MAX_BOARDS (rules/repeat.ts).
+//   4. Order the ruled boards by what they depend on; a cycle is refused, naming every board
 //      in it.
-//   4. Evaluate each ruled board against the already-evaluated state:
+//   5. Evaluate each ruled board against the already-evaluated state:
 //        axes   — `at` places an edge, `span` sizes and places with the joints' hidden
-//                 lengths (rules/hidden.ts); `repeat` is Task 6;
+//                 lengths (rules/hidden.ts), `repeat` places the board as copy 0 and makes
+//                 copies 1..count−1, each with copies of its joints (rules/repeat.ts);
 //        mirror — a reflected copy of another board;
-//        fills  — Task 6.
-//   5. Refuse grooves as deep as the board they're cut into.
+//        fills  — a panel sized to its opening (rules/openings.ts), and a copy for each
+//                 further opening, sitting on the frame's groove or where `across` puts it.
+//   6. Refuse grooves as deep as the board they're cut into.
+//   7. Put each copy right after its source.
 //
-// A board an error stops is left as it was (never a NaN or a non-positive size), its
-// dependents are left too, and independent boards still evaluate; every error is returned.
-// Rotations are never changed (a mirror takes its source's). Joints are never added,
-// removed or reordered.
+// A board an error stops is left as it was (never a NaN or a non-positive size) and makes no
+// copies; its dependents are left too, and independent boards still evaluate; every error is
+// returned. Rotations are never changed (a mirror takes its source's). Joints are never added,
+// removed or reordered, except the copies a repeat makes of its source's joints. Anchors name
+// the user's boards: a board anchored to a repeated board is anchored to copy 0.
 
 import type { Model } from '../model.js'
 import type { Board, EdgeGroove, EdgeProfile } from '../board.js'
-import { isAxisAligned, alignedExtent, localAxisAlong } from '../geometry/aabb.js'
+import { isAxisAligned, localAxisAlong } from '../geometry/aabb.js'
 import { fmtInches } from '../cutlist/format.js'
 import type { Anchor, AxisRule, Placement } from './schema.js'
-import { applyLinks, linkedNumber } from './links.js'
+import { applyLinks, badCount, linkedNumber } from './links.js'
 import { engagementAt } from './hidden.js'
+import {
+  AXES,
+  DIM_KEYS,
+  ROOM_EPS,
+  SIZE_WORDS,
+  boardsOf,
+  describeBound,
+  isMiss,
+  listNames,
+  locateAnchor,
+  type Axis,
+  type AxisKey,
+  type Located,
+} from './anchors.js'
+import {
+  boardLimit,
+  isRepeatProblem,
+  repeatAxes,
+  repeatLayout,
+  repeatNeedsSpan,
+  repeatTerms,
+  repeatTooShort,
+  type RepeatLayout,
+} from './repeat.js'
+import { grooveSeat, openingDetails, type GrooveSeat, type OpeningDetail } from './openings.js'
 
 export type RuleErrorCode =
   | 'RULE_NO_PIECE' | 'RULE_UNKNOWN_NUMBER' | 'RULE_BAD_LINK' | 'RULE_UNKNOWN_ANCHOR'
   | 'RULE_NOT_AXIS_ALIGNED' | 'RULE_CYCLE' | 'RULE_SPAN_TOO_SHORT' | 'RULE_TENON_DEPTH_MISSING'
   | 'RULE_TENON_TOO_LONG' | 'RULE_GROOVE_TOO_DEEP'
   | 'RULE_SPAN_JOINT_UNSUPPORTED' | 'RULE_STUB_NO_GROOVE' | 'RULE_REPEAT_NEEDS_SPAN' | 'RULE_OPENING_EMPTY'
-  | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT' | 'RULE_TOO_MANY_BOARDS'
+  | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_FILL_NO_GROOVE' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT'
+  | 'RULE_TOO_MANY_BOARDS'
 
 // Each error names the parts (by name in `msg`, by id in `boards`/`joints`) and says what to
 // change (spec §11.4).
@@ -45,26 +76,29 @@ export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; j
 //            engagement follows (tenon length, groove depth), not another summand.
 //   mirror — value = the reflected centre (piece size − the source's centre); the term is the
 //            source's centre.
+//   repeat — value = the gap between `from`, the copies and `to` (each copy's place follows
+//            from it). terms = [from anchor, to anchor, copies, division]: the first `gap`
+//            term is the copies (`count` of them, `value` their sizes together), the second
+//            the division (`count` = copies + 1 gaps, `value` = each gap). So value =
+//            (to − from − copies.value) ÷ division.count: "(75 − 10 − 2 × 5) ÷ 3".
+//   fills  — on the two axes of the opening, value = its size there, which is the panel's
+//            dim: [lo anchor, hi anchor] for a rect opening and across a repeat's gaps, and
+//            the repeat's own terms (above) along them. The axis across the opening is
+//            explained only when `across` places it (as `at` or `span`).
+// A copy carries its source's explain, naming its own copies of the joints.
 export type ExplainTerm =
   | { kind: 'piece'; axis: 'x' | 'y' | 'z'; at: 'min' | 'max' | 'mid'; value: number }
   | { kind: 'anchor'; board: string; at: 'min' | 'max' | 'mid'; value: number }
   | { kind: 'number'; name: string; value: number }
   | { kind: 'engagement'; joint: string; end: 'lo' | 'hi'; value: number } // a tenon, stub or housing
-  | { kind: 'gap'; count: number; value: number } // repeats and fills (Task 6)
+  | { kind: 'gap'; count: number; value: number } // a repeat's copies, or its division into gaps
 export type AxisExplain = { rule: 'at' | 'span' | 'repeat' | 'mirror' | 'fills'; value: number; terms: ExplainTerm[] }
 export type Explain = Record<string, Partial<Record<'x' | 'y' | 'z', AxisExplain>>>
 
 export type RuleResult = { model: Model; errors: RuleError[]; explain: Explain }
 
-type Axis = 0 | 1 | 2
-type AxisKey = 'x' | 'y' | 'z'
-const AXES: readonly AxisKey[] = ['x', 'y', 'z']
-const DIM_KEYS = ['l', 'w', 't'] as const
-
-const ROOM_EPS = 1e-9 // in — a span this short or shorter has no room
-
 // The evaluation in progress. `model` is the evaluator's own copy; boards are replaced in it
-// as they are evaluated.
+// as they are evaluated, and copies are added to it as they are made.
 interface EvalState {
   model: Model
   byId: Map<string, number> // board id → index in model.boards
@@ -90,12 +124,18 @@ export function evaluateRules(model: Model): RuleResult {
   // A board whose own link failed still holds its old value there: it is evaluated (so its
   // own placement errors show), but nothing that depends on it is.
   const linkFailed = new Set(linked.errors.filter((e) => !e.joints).flatMap((e) => e.boards ?? []))
+  // Too many boards: that repeat makes no copies, and what depends on it waits.
+  const limit = boardLimit(st.model)
+  if (limit) {
+    st.errors.push(limit.error)
+    st.failed.add(limit.board.id)
+  }
   for (const id of orderRuledBoards(st)) {
     evaluateBoard(st, id)
     if (linkFailed.has(id)) st.failed.add(id)
   }
   checkGrooves(st)
-  return { model: st.model, errors: st.errors, explain: st.explain }
+  return { model: settleCopies(st.model), errors: st.errors, explain: st.explain }
 }
 
 // ── Order ────────────────────────────────────────────────────────────────────
@@ -178,7 +218,7 @@ function orderRuledBoards(st: EvalState): string[] {
 
 function evaluateBoard(st: EvalState, id: string): void {
   const board = boardById(st, id)
-  if (!board?.place) return
+  if (!board?.place || st.failed.has(id)) return
   if (dependencies(st.model, board).some((d) => st.failed.has(d))) {
     st.failed.add(id) // the error that stopped its dependency already explains it
     return
@@ -187,14 +227,14 @@ function evaluateBoard(st: EvalState, id: string): void {
   let errors: RuleError[] = []
   switch (place.kind) {
     case 'axes':
-      if (AXES.some((k) => place[k].rule === 'repeat')) return // repeats: Task 6
       errors = evaluateAxes(st, board, place)
       break
     case 'mirror':
       errors = evaluateMirror(st, board, place)
       break
     case 'fills':
-      return // fills: Task 6
+      errors = evaluateFills(st, board, place)
+      break
   }
   if (errors.length > 0) {
     // one error per cause: a board placed against a missing piece on three axes is told once
@@ -204,66 +244,81 @@ function evaluateBoard(st: EvalState, id: string): void {
   }
 }
 
-type Resolved = { value: number; at: Anchor['at']; term: ExplainTerm; board: Board | null }
+const isError = <T extends object>(r: T | RuleError): r is RuleError => 'code' in r
 
-// The world coordinate an anchor names on axis `i`: the piece's outside box, or an already
-// evaluated board's extent.
-function resolveAnchor(st: EvalState, board: Board, anchor: Anchor, i: Axis): Resolved | RuleError {
-  if (anchor.of === 'piece') {
-    const piece = st.model.piece
-    if (!piece) {
+// The world coordinate an anchor names on axis `i` (rules/anchors.ts): the piece's outside
+// box, or an already evaluated board's extent. Copies are not anchors.
+function resolveAnchor(st: EvalState, board: Board, anchor: Anchor, i: Axis): Located | RuleError {
+  const r = locateAnchor(st.model, (id) => userBoard(st, id), anchor, i)
+  if (!isMiss(r)) return r
+  switch (r.miss) {
+    case 'no_piece':
       return {
         code: 'RULE_NO_PIECE',
         boards: [board.id],
         msg: `${board.name} is placed against the piece's outside box, but the piece has no size yet. Set the piece's size first.`,
       }
-    }
-    const s = piece.size[i]
-    const value = anchor.at === 'min' ? 0 : anchor.at === 'max' ? s : s / 2
-    return { value, at: anchor.at, term: { kind: 'piece', axis: AXES[i], at: anchor.at, value }, board: null }
+    case 'unknown':
+      return unknownAnchor(board, r.id)
+    case 'off_square':
+      return anchorNotAligned(board, r.other)
   }
-  const other = boardById(st, anchor.of)
-  if (!other) return unknownAnchor(board, anchor.of)
-  if (!isAxisAligned(other)) return anchorNotAligned(board, other)
-  const { min, max } = alignedExtent(other, i)
-  const value = anchor.at === 'min' ? min : anchor.at === 'max' ? max : (min + max) / 2
-  return { value, at: anchor.at, term: { kind: 'anchor', board: other.id, at: anchor.at, value }, board: other }
 }
 
-type SpanAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; lo: Resolved; hi: Resolved }
+// An `at` rule: the board keeps its size on the axis, and its `mine` edge goes to the anchor
+// plus the offset. `offsetPath` is where a linked offset would be (for the explain).
+function placeAt(
+  st: EvalState,
+  board: Board,
+  rule: Extract<AxisRule, { rule: 'at' }>,
+  i: Axis,
+  size: number,
+  offsetPath: string,
+): { pos: number; explain: AxisExplain } | RuleError {
+  const a = resolveAnchor(st, board, rule.to, i)
+  if (isError(a)) return a
+  const edge = a.value + (rule.offset ?? 0)
+  const pos = rule.mine === 'min' ? edge + size / 2 : rule.mine === 'max' ? edge - size / 2 : edge
+  const terms: ExplainTerm[] = [a.term]
+  const n = linkedNumber(st.model, board.links, offsetPath)
+  if (n) terms.push({ kind: 'number', name: n.name, value: n.value })
+  return { pos, explain: { rule: 'at', value: edge, terms } }
+}
+
+type SpanAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; lo: Located; hi: Located }
+type RepeatAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; count: number; from: Located; to: Located }
 
 function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { kind: 'axes' }>): RuleError[] {
   if (!isAxisAligned(board)) return [notAligned(board)]
+  const axes = repeatAxes(board)
+  if (axes && isRepeatProblem(axes)) return [repeatNeedsSpan(board, axes)]
   const dims = { ...board.dims }
   const pos: [number, number, number] = [...board.transform.pos]
   const explain: Partial<Record<AxisKey, AxisExplain>> = {}
   const errors: RuleError[] = []
   const spans: SpanAxis[] = []
-  const isError = (r: Resolved | RuleError): r is RuleError => 'code' in r
+  let repeat: RepeatAxis | null = null
 
   for (const i of [0, 1, 2] as const) {
     const key = AXES[i]
     const rule = place[key]
     const dim = DIM_KEYS[localAxisAlong(board, i)]
     if (rule.rule === 'at') {
-      const a = resolveAnchor(st, board, rule.to, i)
-      if (isError(a)) {
-        errors.push(a)
+      const r = placeAt(st, board, rule, i, dims[dim], `place.${key}.offset`)
+      if (isError(r)) {
+        errors.push(r)
         continue
       }
-      const edge = a.value + (rule.offset ?? 0)
-      const size = dims[dim]
-      pos[i] = rule.mine === 'min' ? edge + size / 2 : rule.mine === 'max' ? edge - size / 2 : edge
-      const terms: ExplainTerm[] = [a.term]
-      const n = linkedNumber(st.model, board.links, `place.${key}.offset`)
-      if (n) terms.push({ kind: 'number', name: n.name, value: n.value })
-      explain[key] = { rule: 'at', value: edge, terms }
-    } else if (rule.rule === 'span') {
+      pos[i] = r.pos
+      explain[key] = r.explain
+    } else {
       const lo = resolveAnchor(st, board, rule.from, i)
       const hi = resolveAnchor(st, board, rule.to, i)
       if (isError(lo)) errors.push(lo)
       if (isError(hi)) errors.push(hi)
-      if (!isError(lo) && !isError(hi)) spans.push({ i, key, dim, lo, hi })
+      if (isError(lo) || isError(hi)) continue
+      if (rule.rule === 'span') spans.push({ i, key, dim, lo, hi })
+      else repeat = { i, key, dim, count: rule.count, from: lo, to: hi }
     }
   }
   if (errors.length > 0) return errors
@@ -272,7 +327,22 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
   for (const s of spans) {
     if (s.hi.value - s.lo.value <= ROOM_EPS) errors.push(spanTooShort(board, s))
   }
+  // A repeat stands as copy 0, nearest `from` (rules/repeat.ts). A count the schema would
+  // refuse can still come from a hand-built document.
+  let layout: RepeatLayout | null = null
+  if (repeat) {
+    if (!Number.isInteger(repeat.count) || repeat.count < 1) {
+      errors.push(badCount(board, repeat.count))
+    } else {
+      layout = repeatLayout(repeat.from.value, repeat.to.value, repeat.count, dims[repeat.dim])
+      if (layout.gap <= ROOM_EPS) errors.push(repeatTooShort(st.model, board, repeat.i, repeat.from, repeat.to, layout))
+    }
+  }
   if (errors.length > 0) return errors
+  if (repeat && layout) {
+    pos[repeat.i] = layout.lo[0] + layout.size / 2
+    explain[repeat.key] = { rule: 'repeat', value: layout.gap, terms: repeatTerms(repeat.from, repeat.to, layout) }
+  }
 
   // The joints are found from where the board will be: a provisional box between the
   // anchors (no hidden lengths yet), so a stub finds the groove that faces it.
@@ -304,9 +374,176 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
   }
   if (errors.length > 0) return errors
 
-  replaceBoard(st, { ...board, dims, transform: { pos, rot: board.transform.rot } })
+  const evaluated: Board = { ...board, dims, transform: { pos, rot: board.transform.rot } }
+  replaceBoard(st, evaluated)
   st.explain[board.id] = explain
+  if (repeat && layout) makeCopies(st, evaluated, repeat.i, layout)
   return []
+}
+
+// Copies 1..count−1 of a repeated board: the evaluated source moved along the repeat, id
+// `<sourceId>__<k>`, name "<source name> <k+1>"; each joint on the source is copied onto it
+// (id `<jointId>__<k>`), and so is the source's explain.
+function makeCopies(st: EvalState, src: Board, i: Axis, lay: RepeatLayout): void {
+  const joints = st.model.joints.filter((j) => j.generated == null && (j.a === src.id || j.b === src.id))
+  for (let k = 1; k < lay.count; k++) {
+    const id = `${src.id}__${k}`
+    const pos: [number, number, number] = [...src.transform.pos]
+    pos[i] = lay.lo[k] + lay.size / 2
+    addBoard(st, {
+      ...clone(src),
+      id,
+      name: `${src.name} ${k + 1}`,
+      generated: { from: src.id, index: k },
+      transform: { pos, rot: [...src.transform.rot] },
+    })
+    const jointIds = new Map<string, string>()
+    for (const j of joints) {
+      jointIds.set(j.id, `${j.id}__${k}`)
+      st.model.joints.push({
+        ...clone(j),
+        id: `${j.id}__${k}`,
+        a: j.a === src.id ? id : j.a,
+        b: j.b === src.id ? id : j.b,
+        generated: { from: j.id, index: k },
+      })
+    }
+    const explain = clone(st.explain[src.id] ?? {})
+    for (const axis of Object.values(explain)) {
+      for (const t of axis?.terms ?? []) if (t.kind === 'engagement') t.joint = jointIds.get(t.joint) ?? t.joint
+    }
+    st.explain[id] = explain
+  }
+}
+
+// ── Fills ────────────────────────────────────────────────────────────────────
+
+// A panel that fills an opening (rules/openings.ts): its size on the opening's two axes is the
+// opening's (panel_fit reads dims as the opening; the cut list adds the groove depths), mapped
+// to its own dims through its rotation, and its centre is the opening's. The board fills
+// opening 0; a copy `<panelId>__<k>` fills each further one. Across the opening it sits where
+// `across` puts it, or on the frame's groove: centred when it is no thicker than the groove,
+// otherwise its back face on the groove's back wall and its front edges rabbeted down to the
+// groove's width (the cut list's note), refused if it would then stand proud of the frame.
+function evaluateFills(st: EvalState, board: Board, place: Extract<Placement, { kind: 'fills' }>): RuleError[] {
+  const opening = st.model.openings.find((o) => o.id === place.opening)
+  if (board.kind !== 'panel' || !board.panel_fit) return [fillNeedsPanelFit(board, opening?.name ?? place.opening)]
+  if (!isAxisAligned(board)) return [notAligned(board)]
+  if (!opening) {
+    return [
+      {
+        code: 'RULE_UNKNOWN_ANCHOR',
+        boards: [board.id],
+        msg: `${board.name} fills ${place.opening}, which isn't an opening in this piece. Set it to fill an opening that exists, or set it free.`,
+      },
+    ]
+  }
+  const resolved = openingDetails(st.model, opening)
+  if (resolved.errors.length > 0) {
+    return resolved.errors.map((e) => ({
+      ...e,
+      boards: [board.id, ...(e.boards ?? []).filter((id) => id !== board.id)],
+      msg: `${board.name} can't fill its opening. ${e.msg}`,
+    }))
+  }
+  const details = resolved.openings
+  if (details.length === 0) return []
+  const [u, v] = details[0].axes
+  const n = (3 - u - v) as Axis
+  // Its faces look out of the opening: the cut list reads l and w as the opening, t as the
+  // panel's thickness (a quarter turn about the opening's normal is fine).
+  if (localAxisAlong(board, n) !== 2) return [panelOnEdge(board, n)]
+  const dimN = DIM_KEYS[2]
+
+  let across: { pos: number; size: number; explain?: AxisExplain }
+  if (place.across) {
+    const r = placeAcross(st, board, place.across, n, board.dims[dimN])
+    if ('errors' in r) return r.errors
+    across = r
+  } else {
+    const r = onGroove(board, details[0], board.dims[dimN])
+    if ('code' in r) return [r]
+    across = r
+  }
+
+  details.forEach((d, k) => {
+    const dims = { ...board.dims }
+    dims[DIM_KEYS[localAxisAlong(board, u)]] = d.size[0]
+    dims[DIM_KEYS[localAxisAlong(board, v)]] = d.size[1]
+    dims[dimN] = across.size
+    const pos: [number, number, number] = [0, 0, 0]
+    pos[u] = (d.min[0] + d.max[0]) / 2
+    pos[v] = (d.min[1] + d.max[1]) / 2
+    pos[n] = across.pos
+    const explain: Partial<Record<AxisKey, AxisExplain>> = { [AXES[u]]: d.explain[0], [AXES[v]]: d.explain[1] }
+    if (across.explain) explain[AXES[n]] = clone(across.explain)
+    const panel: Board = { ...board, dims, transform: { pos, rot: board.transform.rot } }
+    if (k === 0) {
+      replaceBoard(st, panel)
+      st.explain[board.id] = explain
+    } else {
+      const id = `${board.id}__${k}`
+      addBoard(st, {
+        ...clone(panel),
+        id,
+        name: `${board.name} ${k + 1}`,
+        generated: { from: board.id, index: k },
+      })
+      st.explain[id] = explain
+    }
+  })
+  return []
+}
+
+// The axis across the opening, placed by the panel's `across` rule: `at` keeps the panel's
+// thickness, `span` sets it; a repeat across an opening makes no sense.
+function placeAcross(
+  st: EvalState,
+  board: Board,
+  rule: AxisRule,
+  n: Axis,
+  size: number,
+): { pos: number; size: number; explain: AxisExplain } | { errors: RuleError[] } {
+  if (rule.rule === 'at') {
+    const r = placeAt(st, board, rule, n, size, 'place.across.offset')
+    return isError(r) ? { errors: [r] } : { pos: r.pos, size, explain: r.explain }
+  }
+  if (rule.rule === 'repeat') {
+    return {
+      errors: [
+        {
+          code: 'RULE_REPEAT_NEEDS_SPAN',
+          boards: [board.id],
+          msg:
+            `${board.name} fills an opening, so it can't repeat across it. Set where it sits across the ` +
+            `opening to at or span, or leave that out so ${board.name} sits on the frame's groove.`,
+        },
+      ],
+    }
+  }
+  const lo = resolveAnchor(st, board, rule.from, n)
+  const hi = resolveAnchor(st, board, rule.to, n)
+  const errors = [lo, hi].filter(isError)
+  if (isError(lo) || isError(hi)) return { errors }
+  const key = AXES[n]
+  if (hi.value - lo.value <= ROOM_EPS) {
+    return { errors: [spanTooShort(board, { i: n, key, dim: DIM_KEYS[localAxisAlong(board, n)], lo, hi })] }
+  }
+  return {
+    pos: (lo.value + hi.value) / 2,
+    size: hi.value - lo.value,
+    explain: { rule: 'span', value: hi.value - lo.value, terms: [lo.term, hi.term] },
+  }
+}
+
+// On the frame's groove (rules/openings.ts grooveSeat).
+function onGroove(board: Board, detail: OpeningDetail, thick: number): { pos: number; size: number } | RuleError {
+  const seat = grooveSeat(detail)
+  if (!seat) return noGroove(board, detail)
+  const [back, front] = seat.band
+  if (thick <= front - back + ROOM_EPS) return { pos: (back + front) / 2, size: thick }
+  if (back + thick > seat.front + ROOM_EPS) return panelProud(board, seat, thick)
+  return { pos: back + thick / 2, size: thick }
 }
 
 // A copy of the source reflected across the piece's mid plane on `axis`, keeping the source's
@@ -375,10 +612,11 @@ function mirrorProfile(p: EdgeProfile, local: Axis): EdgeProfile {
 // ── Grooves ──────────────────────────────────────────────────────────────────
 
 // A groove as deep as the board is wide (top/bottom edges) or long (left/right) would cut it
-// in two. A mirror's grooves are its source's, so only the source is checked.
+// in two. A mirror's grooves are its source's, and a copy's are too, so only the source is
+// checked.
 function checkGrooves(st: EvalState): void {
   for (const b of st.model.boards) {
-    if (!b.place) continue
+    if (!b.place || b.generated) continue
     if (b.place.kind === 'mirror' && boardById(st, b.place.of)?.place) continue
     for (const g of b.edge_grooves ?? []) {
       const across = !ALONG_X(g.edge)
@@ -399,24 +637,8 @@ function checkGrooves(st: EvalState): void {
 
 // ── Errors ───────────────────────────────────────────────────────────────────
 
-const EDGE_WORDS: Record<AxisKey, Record<Anchor['at'], string>> = {
-  x: { min: 'left edge', max: 'right edge', mid: 'middle' },
-  y: { min: 'bottom edge', max: 'top edge', mid: 'middle' },
-  z: { min: 'back face', max: 'front face', mid: 'middle' },
-}
-const SIZE_WORDS: Record<AxisKey, [string, string]> = {
-  x: ['narrower', 'wider'],
-  y: ['shorter', 'taller'],
-  z: ['thinner', 'deeper'],
-}
-
-const listNames = (names: string[]): string =>
-  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-
 function spanTooShort(board: Board, s: SpanAxis): RuleError {
-  const describe = (r: Resolved) =>
-    `${r.board ? `${r.board.name}'s` : "the piece's"} ${EDGE_WORDS[s.key][r.at]} (${fmtInches(r.value)})`
-  const anchors = [...new Map([s.lo.board, s.hi.board].filter((b): b is Board => b !== null).map((b) => [b.id, b])).values()]
+  const anchors = boardsOf([s.lo, s.hi])
   const [smaller, larger] = SIZE_WORDS[s.key]
   const fix =
     anchors.length > 0
@@ -425,7 +647,59 @@ function spanTooShort(board: Board, s: SpanAxis): RuleError {
   return {
     code: 'RULE_SPAN_TOO_SHORT',
     boards: [board.id, ...anchors.map((b) => b.id)],
-    msg: `${board.name} has no room between ${describe(s.lo)} and ${describe(s.hi)}. ${fix}`,
+    msg: `${board.name} has no room between ${describeBound(s.lo, s.key)} and ${describeBound(s.hi, s.key)}. ${fix}`,
+  }
+}
+
+const fillNeedsPanelFit = (board: Board, opening: string): RuleError => ({
+  code: 'RULE_FILL_NEEDS_PANEL_FIT',
+  boards: [board.id],
+  msg:
+    `${board.name} fills the opening “${opening}”, but only a panel with a panel fit can: it sits in the ` +
+    `frame's groove, and the cut list sizes it from the opening. Make ${board.name} a panel and set its ` +
+    `panel fit (the groove's depth), or set it free.`,
+})
+
+function panelOnEdge(board: Board, n: Axis): RuleError {
+  const thickAlong = ([0, 1, 2] as const).find((i) => localAxisAlong(board, i) === 2) ?? n
+  return {
+    code: 'RULE_NOT_AXIS_ALIGNED',
+    boards: [board.id],
+    msg:
+      `${board.name} is turned on its edge in its opening: its thickness runs along ${AXES[thickAlong]}, ` +
+      `not out of the opening along ${AXES[n]}. Set its rotation so its faces look out of the opening ` +
+      `(quarter turns about ${AXES[n]} only), or set it free.`,
+  }
+}
+
+function noGroove(board: Board, detail: OpeningDetail): RuleError {
+  const around = [...new Map(detail.around.map((s) => [s.board.id, s.board])).values()]
+  return {
+    code: 'RULE_FILL_NO_GROOVE',
+    boards: [board.id, ...around.map((b) => b.id)],
+    msg:
+      around.length > 0
+        ? `${board.name} sits in a groove, but none of the parts around its opening ` +
+          `(${listNames(around.map((b) => b.name))}) has a groove facing it. Add a groove on their inner ` +
+          `edges, or set where ${board.name} sits across the opening.`
+        : `${board.name} sits in a groove, but its opening is bounded only by the piece's outside box, so ` +
+          `there is no groove for it. Set where ${board.name} sits across the opening, or bound the opening by parts.`,
+  }
+}
+
+// The brief's words, with the parts named: "A 1 1/4″ panel would stand 1/8″ proud of the
+// door's front. Make the panel 1 1/8″ or thinner, or move the groove back."
+function panelProud(board: Board, seat: GrooveSeat, thick: number): RuleError {
+  const back = seat.band[0]
+  const proud = Math.ceil((back + thick - seat.front) * 32 - 1e-9) / 32
+  const fits = Math.floor((seat.front - back) * 32 + 1e-9) / 32
+  return {
+    code: 'RULE_PANEL_PROUD',
+    boards: [board.id, seat.board.id],
+    msg:
+      `A ${fmtInches(thick)} panel would stand ${fmtInches(proud)} proud of the door's front ` +
+      `(${board.name}, in the groove in ${seat.board.name}). Make the panel ${fmtInches(fits)} or thinner, ` +
+      `or move the groove back.`,
   }
 }
 
@@ -474,6 +748,40 @@ const boardById = (st: EvalState, id: string): Board | undefined => {
   return i === undefined ? undefined : st.model.boards[i]
 }
 
+// A board an anchor may name: not a copy.
+const userBoard = (st: EvalState, id: string): Board | undefined => {
+  const b = boardById(st, id)
+  return b?.generated ? undefined : b
+}
+
 const replaceBoard = (st: EvalState, board: Board): void => {
   st.model.boards[st.byId.get(board.id)!] = board
+}
+
+const addBoard = (st: EvalState, board: Board): void => {
+  st.byId.set(board.id, st.model.boards.length)
+  st.model.boards.push(board)
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+
+// Each copy right after its source, in index order, so the order never depends on the
+// evaluation order and evaluating again gives the same model.
+function settleCopies(m: Model): Model {
+  const after = <T extends { id: string; generated: { from: string; index: number } | null }>(items: T[]): T[] => {
+    const copies = new Map<string, T[]>()
+    for (const x of items) {
+      if (!x.generated) continue
+      const list = copies.get(x.generated.from) ?? []
+      list.push(x)
+      copies.set(x.generated.from, list)
+    }
+    const out: T[] = []
+    for (const x of items) {
+      if (x.generated) continue
+      out.push(x, ...(copies.get(x.id) ?? []).sort((p, q) => p.generated!.index - q.generated!.index))
+    }
+    return out
+  }
+  return { ...m, boards: after(m.boards), joints: after(m.joints) }
 }

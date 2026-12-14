@@ -10,3 +10,4 @@ export {
   type Explain,
   type RuleResult,
 } from './evaluate.js'
+export { resolveOpenings, type ResolvedOpening } from './openings.js'
