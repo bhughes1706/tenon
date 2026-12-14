@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateRules, makeEmptyModel, recomputeWarnings, worldAABB } from '../../index.js'
+import { buildStarterPieces, evaluateRules, makeEmptyModel, recomputeWarnings, validateOps, worldAABB } from '../../index.js'
 import type { Board, Model, RuleError, RuleErrorCode } from '../../index.js'
 import { grooveFacing } from '../../geometry/jointLayout.js'
 import { B, P, board, door, frame, get, joint, mt, setBoard, setJoint, setNumber } from './fixtures.js'
@@ -920,5 +920,151 @@ describe('evaluateRules: repeats, openings and fills', () => {
     const r = evaluateRules(m)
     expect(r.errors).toEqual([])
     expect(extentOn(get(r.model, 'brd_cleat'), 1)[0]).toBeCloseTo(10 + 55 / 3 + 5, 9)
+  })
+})
+
+// ── Final review: a joint hides length only along the span board's length ──────
+
+describe('hidden lengths lie along the span board’s length (spec §5.2)', () => {
+  const zOf = (b: Board) => {
+    const box = worldAABB(b)
+    return [box.min[2], box.max[2]]
+  }
+  const expectZ = (b: Board, lo: number, hi: number) => {
+    const [z0, z1] = zOf(b)
+    expect(z0).toBeCloseTo(lo, 9)
+    expect(z1).toBeCloseTo(hi, 9)
+  }
+  // The frame's top rail, its thickness spanning the left stile's back face to its front face
+  // ("flush with the stile"), with a `tenonLen` mortise and tenon at each end.
+  const flushWithStile = (tenonLen: number): Model => {
+    const m = frame()
+    m.joints = m.joints.map((j) => mt(j.id, j.a, j.b, { depth: tenonLen }))
+    return setBoard(m, 'brd_rail_top', {
+      place: {
+        kind: 'axes',
+        x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        y: { rule: 'at', mine: 'max', to: P('max'), offset: 0 },
+        z: { rule: 'span', from: B('brd_stile_l', 'min'), to: B('brd_stile_l', 'max') },
+      },
+    })
+  }
+
+  for (const tenonLen of [1.25, 3]) {
+    it(`a z span against the stile is the stile's thickness, with no tenon in it (tenon ${tenonLen}″)`, () => {
+      const r = evaluateRules(flushWithStile(tenonLen))
+      expect(r.errors).toEqual([]) // a 3″ tenon is not "too long" for the stile's 1 3/4″ thickness
+      const rail = get(r.model, 'brd_rail_top')
+      expect(rail.dims.t).toBe(1.75)
+      expectZ(rail, 0, 1.75)
+      expect(r.explain['brd_rail_top'].z?.terms.map((t) => t.kind)).toEqual(['anchor', 'anchor'])
+      // along its length the tenons still count: 32 between the stiles + one at each end
+      expect(rail.dims.l).toBeCloseTo(32 + 2 * tenonLen, 9)
+      expect(r.explain['brd_rail_top'].x?.terms.filter((t) => t.kind === 'engagement')).toHaveLength(2)
+    })
+  }
+
+  it('the x-span rail still adds both tenons', () => {
+    expect(get(evaluateRules(frame()).model, 'brd_rail_top').dims.l).toBeCloseTo(38, 9)
+  })
+
+  it("a housed shelf spanning a side's depth gets no dado depth across it", () => {
+    // A 30 × 40 × 12 case: sides 3/4″ thick at the piece's left and right, their length running
+    // back to front; a shelf housed ¼″ into each, its width spanning the left side's depth.
+    const m = makeEmptyModel('mdl_case', 'Case')
+    m.piece = { size: [30, 40, 12], numbers: [], from: null }
+    m.boards.push(
+      board({
+        id: 'brd_side_l',
+        name: 'Left side',
+        dims: { l: 12, w: 40, t: 0.75 },
+        transform: { pos: [0, 0, 0], rot: [0, 90, 0] },
+        place: {
+          kind: 'axes',
+          x: { rule: 'at', mine: 'min', to: P('min') },
+          y: { rule: 'span', from: P('min'), to: P('max') },
+          z: { rule: 'span', from: P('min'), to: P('max') },
+        },
+      }),
+      board({
+        id: 'brd_side_r',
+        name: 'Right side',
+        dims: { l: 12, w: 40, t: 0.75 },
+        transform: { pos: [0, 0, 0], rot: [0, 90, 0] },
+        place: { kind: 'mirror', of: 'brd_side_l', axis: 'x' },
+      }),
+      board({
+        id: 'brd_shelf',
+        name: 'Shelf',
+        dims: { l: 10, w: 10, t: 0.75 },
+        transform: { pos: [0, 0, 0], rot: [90, 0, 0] }, // length across, width back to front
+        place: {
+          kind: 'axes',
+          x: { rule: 'span', from: B('brd_side_l', 'max'), to: B('brd_side_r', 'min') },
+          y: { rule: 'at', mine: 'mid', to: P('mid') },
+          z: { rule: 'span', from: B('brd_side_l', 'min'), to: B('brd_side_l', 'max') },
+        },
+      }),
+    )
+    m.joints.push(
+      joint({ id: 'jnt_dado_l', type: 'housing', a: 'brd_side_l', b: 'brd_shelf', params: { depth: 0.25 } }),
+      joint({ id: 'jnt_dado_r', type: 'housing', a: 'brd_side_r', b: 'brd_shelf', params: { depth: 0.25 } }),
+    )
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    const shelf = get(r.model, 'brd_shelf')
+    // 28 1/2″ between the sides + a ¼″ dado at each end; as deep as the side, no more
+    expect(shelf.dims).toEqual({ l: 29, w: 12, t: 0.75 })
+    expectZ(shelf, 0, 12)
+    expect(r.explain['brd_shelf'].z?.terms.map((t) => t.kind)).toEqual(['anchor', 'anchor'])
+  })
+})
+
+// ── Final review: a refusal's fix word is the anchor part's own dimension ──────
+
+describe("refusals say which of the part's own sizes to change", () => {
+  // The frame with a bottom rail (the top rail mirrored on y) and a muntin standing between
+  // the rails; a piece 10″ tall leaves the 5″ rails no room between them.
+  const muntinDoor = (y: Record<string, unknown>): Model => {
+    const m = frame()
+    m.piece = { ...m.piece!, size: [42, 10, 1.75] }
+    m.boards.push(
+      board({ id: 'brd_rail_bot', name: 'Bottom rail', place: { kind: 'mirror', of: 'brd_rail_top', axis: 'y' } }),
+      board({
+        id: 'brd_muntin',
+        name: 'Muntin',
+        dims: { l: 10, w: 2, t: 1.75 },
+        transform: { pos: [0, 0, 0], rot: [0, 0, 90] }, // its length runs up
+        place: { kind: 'axes', x: { rule: 'at', mine: 'mid', to: P('mid') }, y, z: { rule: 'at', mine: 'min', to: P('min') } },
+      }),
+    )
+    return m
+  }
+
+  it("rails too wide for the muntin between them: make the rails narrower, not shorter", () => {
+    const r = evaluateRules(muntinDoor({ rule: 'span', from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min') }))
+    expect(codes(r.errors)).toEqual(['RULE_SPAN_TOO_SHORT'])
+    expect(r.errors[0].msg).toContain('Make Bottom rail and Top rail narrower, or make the piece taller.')
+  })
+
+  it('each part gets its own word when they differ', () => {
+    // up from the bottom rail's top edge (its width) to the left stile's bottom (its length)
+    const r = evaluateRules(muntinDoor({ rule: 'span', from: B('brd_rail_bot', 'max'), to: B('brd_stile_l', 'min') }))
+    expect(codes(r.errors)).toEqual(['RULE_SPAN_TOO_SHORT'])
+    expect(r.errors[0].msg).toContain('Make Bottom rail narrower and Left stile shorter, or make the piece taller.')
+  })
+
+  it('stiles too wide for the rail between them are still made narrower', () => {
+    const r = evaluateRules(frame(22))
+    expect(r.errors[0].msg).toContain('Make Left stile and Right stile narrower, or make the piece wider.')
+  })
+
+  it('the Shaker door shrunk until its rails leave the panel no room: make the rails narrower', () => {
+    const shaker = buildStarterPieces().find((p) => p.name === 'Shaker cabinet door')!.doc
+    const v = validateOps([{ op: 'set_piece_size', size: [15, 5, 0.75] }], shaker)
+    expect(v.ok).toBe(false)
+    const empty = v.rule_errors.find((e) => e.code === 'RULE_OPENING_EMPTY')!
+    expect(empty.msg).toContain('Make Bottom rail and Top rail narrower, or make the piece taller.')
+    expect(empty.msg).not.toContain('shorter')
   })
 })

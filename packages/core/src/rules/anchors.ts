@@ -4,7 +4,7 @@
 
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'
-import { isAxisAligned, alignedExtent } from '../geometry/aabb.js'
+import { isAxisAligned, alignedExtent, localAxisAlong } from '../geometry/aabb.js'
 import { fmtInches } from '../cutlist/format.js'
 import type { Anchor } from './schema.js'
 import type { ExplainTerm } from './evaluate.js'
@@ -57,6 +57,7 @@ export const EDGE_WORDS: Record<AxisKey, Record<Anchor['at'], string>> = {
   z: { min: 'back face', max: 'front face', mid: 'middle' },
 }
 
+// What makes the piece smaller and larger along a world axis.
 export const SIZE_WORDS: Record<AxisKey, [string, string]> = {
   x: ['narrower', 'wider'],
   y: ['shorter', 'taller'],
@@ -68,6 +69,18 @@ export const DIM_SMALLER: Record<(typeof DIM_KEYS)[number], string> = { l: 'shor
 
 export const listNames = (names: string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+// What makes each part smaller along world axis `i`, in its own words: a rail's height in a door
+// is its width ("Bottom rail and Top rail narrower"), a stile's is its length ("Bottom rail
+// narrower and Left stile shorter"). The parts must be square to the axes (anchors are).
+export function shrinkParts(parts: Board[], i: Axis): string {
+  const byWord = new Map<string, string[]>()
+  for (const b of parts) {
+    const word = DIM_SMALLER[DIM_KEYS[localAxisAlong(b, i)]]
+    byWord.set(word, [...(byWord.get(word) ?? []), b.name])
+  }
+  return listNames([...byWord].map(([word, names]) => `${listNames(names)} ${word}`))
+}
 
 // "Left stile's right edge (5″)", "the piece's top edge (80″)".
 export const describeBound = (r: Located, key: AxisKey): string =>

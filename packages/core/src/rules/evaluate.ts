@@ -40,6 +40,7 @@ import {
   isMiss,
   listNames,
   locateAnchor,
+  shrinkParts,
   type Axis,
   type AxisKey,
   type Located,
@@ -645,11 +646,10 @@ function checkGrooves(st: EvalState): void {
 
 function spanTooShort(board: Board, s: SpanAxis): RuleError {
   const anchors = boardsOf([s.lo, s.hi])
-  const [smaller, larger] = SIZE_WORDS[s.key]
+  // each part in its own words (its width, say); the piece in the world's (taller)
+  const larger = SIZE_WORDS[s.key][1]
   const fix =
-    anchors.length > 0
-      ? `Make ${listNames(anchors.map((b) => b.name))} ${smaller}, or make the piece ${larger}.`
-      : `Make the piece ${larger}.`
+    anchors.length > 0 ? `Make ${shrinkParts(anchors, s.i)}, or make the piece ${larger}.` : `Make the piece ${larger}.`
   return {
     code: 'RULE_SPAN_TOO_SHORT',
     boards: [board.id, ...anchors.map((b) => b.id)],

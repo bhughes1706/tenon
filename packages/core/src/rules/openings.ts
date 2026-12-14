@@ -25,8 +25,8 @@ import {
   boardsOf,
   describeBound,
   isMiss,
-  listNames,
   locateAnchor,
+  shrinkParts,
   type AnchorMiss,
   type Axis,
   type Located,
@@ -293,11 +293,10 @@ function missed(o: Opening, m: AnchorMiss): RuleError {
 function empty(o: Opening, axis: Axis, bounds: [Located, Located]): RuleError {
   const key = AXES[axis]
   const parts = boardsOf(bounds)
-  const [smaller, larger] = SIZE_WORDS[key]
+  // each part in its own words (its width, say); the piece in the world's (taller)
+  const larger = SIZE_WORDS[key][1]
   const fix =
-    parts.length > 0
-      ? `Make ${listNames(parts.map((b) => b.name))} ${smaller}, or make the piece ${larger}.`
-      : `Make the piece ${larger}.`
+    parts.length > 0 ? `Make ${shrinkParts(parts, axis)}, or make the piece ${larger}.` : `Make the piece ${larger}.`
   return {
     code: 'RULE_OPENING_EMPTY',
     boards: parts.map((b) => b.id),

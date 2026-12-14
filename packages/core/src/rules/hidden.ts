@@ -1,6 +1,7 @@
 // The hidden length a joint adds at one end of a span (spec §5.2). Boards are modelled at full
 // size and overlap their mates by the engagement, so a rail that spans between two stiles is
 // the clear distance plus what each end's joint hides inside the stile:
+//   - a span across the board's width or thickness: 0 (a joint goes in along its length);
 //   - no joint, a butt joint, a loose tenon, or the span board being the mortised one: 0;
 //   - a stub tenon: the depth of the anchor's groove facing the span board;
 //   - a through tenon: the anchor's whole extent along the span;
@@ -30,8 +31,12 @@ export function spanEndEngagement(model: Model, spanBoard: Board, anchorBoard: B
   return 'code' in e ? e : e.value
 }
 
-// The hidden length at the end of `span` that meets `anchor`, along world axis `axis`.
+// The hidden length at the end of `span` that meets `anchor`, along world axis `axis`. A tenon
+// or a housing goes into its mate end first, along the span board's length, so only a span
+// along its length hides anything: one across its width or thickness ("flush with the stile")
+// is the clear distance, and the joint is not this axis's business.
 export function engagementAt(model: Model, span: Board, anchor: Board, axis: Axis): Engagement | RuleError {
+  if (localAxisAlong(span, axis) !== 0) return { value: 0, joint: null, number: null }
   const joints = model.joints.filter(
     (j) => j.enabled !== false && ((j.a === span.id && j.b === anchor.id) || (j.a === anchor.id && j.b === span.id)),
   )
