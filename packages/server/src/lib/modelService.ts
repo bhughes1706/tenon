@@ -9,10 +9,9 @@
 import { getDb } from '../db.js'
 import { emitSse } from '../sse.js'
 import {
-  makeModelId, ModelSchema, validateOps, recomputeWarnings, generateCutlist, SETTINGS_DEFAULTS,
+  makeModelId, ModelSchema, validateOps, applyOps, recomputeWarnings, generateCutlist, SETTINGS_DEFAULTS,
 } from '@tenon/core'
 import type { Model, OpResult, Warning, CutlistOpts, CutlistResult, CutlistSpecies } from '@tenon/core'
-import { applyOps } from './applyOps.js'
 import { scheduleThumbnail } from './thumbnail.js'
 
 // Snapshot every 25 revisions — automatic safety net (§16.2 / §9)
@@ -133,7 +132,7 @@ export function applyOpsCommit(
     }
   }
 
-  const { model: updated, applied } = applyOps(validation.ops, model)
+  const { model: updated, applied } = applyOps(model, validation.ops)
   const now = new Date().toISOString()
   const newRev = updated.rev
 

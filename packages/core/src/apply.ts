@@ -1,5 +1,8 @@
-import type { Op, Model, Board, Joint, Group } from '@tenon/core'
-import { makeBoardId, makeJointId, makeGroupId } from '@tenon/core'
+import type { Op } from './ops.js'
+import type { Model, Group } from './model.js'
+import type { Board } from './board.js'
+import type { Joint } from './joint.js'
+import { makeBoardId, makeJointId, makeGroupId } from './ids.js'
 
 export type ApplyResult = {
   model: Model
@@ -7,9 +10,11 @@ export type ApplyResult = {
 }
 
 // Applies a validated (parsed, defaults-filled) op batch to a model document,
-// returning the mutated copy and the list of server-assigned ids.
+// returning the mutated copy and the list of ids it assigned.
 // Called only after validateOps returns ok:true — no referential checks here.
-export function applyOps(ops: Op[], model: Model): ApplyResult {
+// Shared by the server (authoritative commit), the web client (optimistic
+// apply and undo) and validation (apply a batch, then evaluate it).
+export function applyOps(model: Model, ops: Op[]): ApplyResult {
   const m: Model = JSON.parse(JSON.stringify(model))
   const applied: string[] = []
   const now = new Date().toISOString()

@@ -442,7 +442,7 @@ This does not block chunk 9. It can be applied as a one-commit patch at any poin
 
 9. **MCP rate limit is global not per-client** — Tailscale Funnel proxies to localhost so `req.ip` is always `127.0.0.1`. The 60 req/min cap is effectively a single global window. This is documented in the server source and is acceptable for single-user use.
 
-10. **`clientOps.applyOpsLocal` mirrors the server `applyOps`** — the viewport applies ops optimistically with a client-side twin of `packages/server/src/lib/applyOps.ts`. If you change op semantics on the server, change both or optimistic state silently drifts until the next refetch (SSE/reload). The store has a rev safety net: an `ok` response whose rev ≠ optimistic rev triggers a refetch.
+10. **`clientOps.applyOpsLocal` and the server share one `applyOps`** — both call core's `applyOps(model, ops)` (`packages/core/src/apply.ts`), so optimistic state and the server's cannot drift; change op semantics once, in core, and rebuild core before server or web tests. The store has a rev safety net: an `ok` response whose rev ≠ optimistic rev triggers a refetch.
 
 11. **Undo is inverse-op based and goes through the validated pipeline** — `invertOps` builds undo ops; undo/redo POST them like any edit. A remote edit via SSE clears the undo stack (§3.3). The UI supplies explicit ids on every add so undo/redo are deterministic. `duplicate_board` is intentionally **not** invertible (server-assigned id) — the viewport never emits it (duplicate is done as `add_board` in chunk 8). Likewise `groupSelected` supplies an explicit `grp_` id so `group` is invertible (`invertOps` returns `[]` for an id-less `group`).
 
