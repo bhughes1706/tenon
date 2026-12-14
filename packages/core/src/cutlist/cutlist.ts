@@ -5,7 +5,8 @@
 // expansion (§3.1) → rough allowances → group identical rows (qty) → board feet (solid) or
 // ft² (sheet) rounded up per row → waste factor + species cost in a per-species materials
 // summary. Machining notes come from notes.ts, plus panel-fit/glue-up notes added here
-// (they need species data from opts, which notes.ts deliberately doesn't take).
+// (they need species data from opts, which notes.ts deliberately doesn't take). Loose
+// tenons are stock of their own: one row per size, after the boards.
 
 import type { Model } from '../model.js'
 import type { Warning } from '../common.js'
@@ -15,9 +16,13 @@ import { machiningNotes } from './notes.js'
 import { roughThickness, quarterLabel, LENGTH_ALLOWANCE, WIDTH_ALLOWANCE } from './rough.js'
 import { fitPanel } from './panel.js'
 import { fmtFraction } from './format.js'
+import { jointLayout } from '../geometry/jointLayout.js'
 
 const GLUE_LINE_ALLOWANCE = 1 / 8 // in, per strip (§3.1)
 const MIN_PANEL_BEARING = 1 / 4 // in; a floating panel should hold at least this in each groove
+// A loose tenon is this much shorter than its two mortises together, so it can't bottom out
+// before the shoulders close.
+const LOOSE_TENON_SHORT = 1 / 16
 
 export type CutlistKind = 'solid' | 'sheet'
 
@@ -207,9 +212,49 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
     row.boardIds.push(board.id)
   }
 
+  // ── 1b) loose tenons: one row of stock per distinct size, in the rail's species ──
+  const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const looseGroups = new Map<string, CutlistRow>()
+  for (const joint of model.joints) {
+    if (joint.enabled === false || joint.type !== 'mortise_tenon' || joint.params.loose !== true) continue
+    const a = byId.get(joint.a)
+    const rail = byId.get(joint.b)
+    if (!a || !rail) continue
+    const lay = jointLayout(a, rail, joint.params)
+    if (!lay || !lay.loose) continue
+    const band = lay.tenonBands[0]
+    const finished: CutlistDims = { l: 2 * lay.depth - LOOSE_TENON_SHORT, w: band[1] - band[0], t: lay.tenonThk }
+    const key = [rail.species, round4(finished.l), round4(finished.w), round4(finished.t)].join('~')
+    let row = looseGroups.get(key)
+    if (!row) {
+      const rough: CutlistDims = {
+        l: finished.l + LENGTH_ALLOWANCE,
+        w: finished.w + WIDTH_ALLOWANCE,
+        t: roughThickness(finished.t),
+      }
+      row = {
+        qty: 0,
+        finished,
+        rough,
+        thicknessLabel: quarterLabel(rough.t),
+        species: rail.species,
+        speciesName: opts.species[rail.species]?.common_name ?? rail.species,
+        kind: 'solid',
+        boardFeet: 0,
+        areaFt2: 0,
+        notes: [`loose tenon: glued into two ${fr(lay.depth)}-deep mortises, 1/16″ short so it can't bottom out`],
+        boardIds: [],
+      }
+      looseGroups.set(key, row)
+    }
+    row.qty += 1
+    if (!row.boardIds.includes(rail.id)) row.boardIds.push(rail.id)
+  }
+  const looseRows = [...looseGroups.values()]
+
   // ── 2) board feet (solid) / ft² (sheet), rounded up per row (§7.4) ──
   const rows = [...groups.values()]
-  for (const row of rows) {
+  for (const row of [...rows, ...looseRows]) {
     if (row.kind === 'sheet') {
       row.areaFt2 = round2(((row.rough.l * row.rough.w) / 144) * row.qty)
     } else {
@@ -222,6 +267,7 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
       y.boardFeet - x.boardFeet ||
       y.areaFt2 - x.areaFt2,
   )
+  rows.push(...looseRows) // after the boards
 
   // ── 3) per-species materials summary: waste factor + cost (§7.5) ──
   const matMap = new Map<string, CutlistMaterial>()

@@ -97,3 +97,105 @@ describe('checkJointPrecondition — relative alignment (§Angle readiness)', ()
     expect(res.reason).toMatch(/brd_a/)
   })
 })
+
+// ── Stub tenons (designer part A, Task 2) ─────────────────────────────────────
+// A ¾″ stile along x with a 3/8-deep, 1/4-wide panel groove on its top edge (+y), facing
+// the rail; the rail stands on it (length along y) with its end `engage` into the stile.
+const groovedBoard = (
+  id: string,
+  pos: [number, number, number],
+  dims: { l: number; w: number; t: number },
+  rot: [number, number, number] = [0, 0, 0],
+  grooves: { edge: 'top' | 'bottom' | 'left' | 'right'; depth: number; width: number }[] = [],
+  name = id,
+) =>
+  BoardSchema.parse({
+    id,
+    name,
+    dims,
+    species: 'spc_red_oak',
+    transform: { pos, rot },
+    edge_grooves: grooves.map((g, i) => ({ id: `egv_${id}${i}`, offset: 0, ...g })),
+  })
+
+describe('checkJointPrecondition — stub tenons', () => {
+  const PANEL_GROOVE = { edge: 'top' as const, depth: 0.375, width: 0.25 }
+  const stubStile = (grooves = [PANEL_GROOVE]) =>
+    groovedBoard('brd_stile', [0, 0, 0], { l: 24, w: 2.5, t: 0.75 }, [0, 0, 0], grooves)
+  const stubRail = (engage: number) =>
+    groovedBoard('brd_rail', [0, 1.25 - engage + 3, 0], { l: 6, w: 3, t: 0.75 }, [0, 0, 90])
+
+  it('stub tenon of 3/8 into a 3/8 groove passes', () => {
+    expect(checkJointPrecondition('mortise_tenon', stubStile(), stubRail(0.375), { stub: true })).toEqual({ ok: true })
+  })
+
+  it('stub tenon must match the groove depth', () => {
+    const res = checkJointPrecondition('mortise_tenon', stubStile(), stubRail(0.5), { stub: true })
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/stub tenon/)
+    expect(res.reason).toMatch(/0\.375/)
+  })
+
+  it('stub tenon needs a groove', () => {
+    const res = checkJointPrecondition('mortise_tenon', stubStile([]), stubRail(0.375), { stub: true })
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/add an edge groove/i)
+  })
+
+  it('non-stub 3/8 still fails', () => {
+    const res = checkJointPrecondition('mortise_tenon', stubStile(), stubRail(0.375))
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/0\.5/)
+  })
+
+  it('a joint cannot be both stub and loose', () => {
+    const res = checkJointPrecondition('mortise_tenon', stubStile(), stubRail(0.375), { stub: true, loose: true, depth: 1 })
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/stub/)
+    expect(res.reason).toMatch(/loose/)
+  })
+})
+
+// ── Loose tenons (designer part A, Task 2) ────────────────────────────────────
+// The pocket door's left stile (5″ wide, 1¾″ thick, standing on world Y, its inside edge at
+// x = 5) and a 32″ top rail (5″, grooved ½″ on its bottom edge) whose end meets that edge.
+describe('checkJointPrecondition — loose tenons', () => {
+  const stile = groovedBoard(
+    'brd_stile',
+    [2.5, 15, 0.875],
+    { l: 30, w: 5, t: 1.75 },
+    [0, 0, 90],
+    [{ edge: 'bottom', depth: 0.5, width: 0.5 }],
+    'left stile',
+  )
+  const topRail = (overlap: number) =>
+    groovedBoard(
+      'brd_top',
+      [5 - overlap + 16, 27.5, 0.875],
+      { l: 32, w: 5, t: 1.75 },
+      [0, 0, 0],
+      [{ edge: 'bottom', depth: 0.5, width: 0.5 }],
+      'top rail',
+    )
+  const LOOSE = { haunch: 'square', thickness: 0.5, loose: true, depth: 3 }
+
+  it('loose tenon needs touching boards', () => {
+    const res = checkJointPrecondition('mortise_tenon', stile, topRail(0.5), LOOSE)
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/cut the top rail to meet the left stile/)
+    expect(checkJointPrecondition('mortise_tenon', stile, topRail(0), LOOSE)).toEqual({ ok: true })
+  })
+
+  it('loose tenon needs a depth', () => {
+    const noDepth = { haunch: 'square', thickness: 0.5, loose: true }
+    const res = checkJointPrecondition('mortise_tenon', stile, topRail(0), noDepth)
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/depth/)
+  })
+
+  it("loose tenon can't pass the stile", () => {
+    const res = checkJointPrecondition('mortise_tenon', stile, topRail(0), { ...LOOSE, depth: 5 })
+    expect(res.ok).toBe(false)
+    expect(res.reason).toMatch(/left stile/)
+  })
+})

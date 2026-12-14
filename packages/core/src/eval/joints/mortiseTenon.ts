@@ -6,29 +6,24 @@
 // drawbore (no carve — machining notes + ghost pins via eval/markers.ts; the pin fills
 // its hole, so subtracting it would only churn the mesh).
 //
-// Everything is derived in layout() so drawborePins() (the markers seam) and the carve
-// share one source of truth. Boxes and frustums are the TRUE cut geometry; overcut opens
-// flush faces centrally at carve time (gotcha #4).
+// Designer part A moved the width layout (shoulders, haunch band, double-tenon thirds) and
+// the stub/loose variants into geometry/jointLayout.ts, so the carve, the precondition, the
+// cut-list notes and the screen share one layout. layout() adds the carve-only parts
+// (wedges, drawbore pins, the thin-stock warnings), so drawborePins() (the markers seam) and
+// the carve still share one source of truth. Boxes and frustums are the TRUE cut geometry;
+// overcut opens flush faces centrally at carve time (gotcha #4).
 import type { JointFn, Cutter, BoardSolid } from '../types.js'
-import type { Warning } from '../../common.js'
 import { WarningCode } from '../../common.js'
-import type { EdgeGroove } from '../../board.js'
-import { CONTACT_TOL } from '../../geometry/preconditions.js'
+import { pairJointLayout, type PairMTLayout, type Band } from '../../geometry/jointLayout.js'
 import { frustumRectAxes } from '../types.js'
 import {
-  worldOverlap,
   toLocal,
   toLocalFrustum,
   fromR,
   spanBox,
   extent,
   center,
-  lengthAxisW,
-  thickAxisW,
-  otherAxis,
-  snap,
   type Axis,
-  type AABB,
   type Vec3,
 } from './util.js'
 
@@ -37,150 +32,23 @@ const NEAR_THROUGH_GAP = 1 / 8 // in — blind within this of breaking through (
 const FLARE = 1 / 8 // in — wedged: mortise widened per side at the exit face (§5.6)
 const KERF = 1 / 16 // in — wedge kerf saw width
 const KERF_STOP = 1 / 2 // in — kerf stops this short of the shoulder (§5.6)
-const BAND_TOL = 1 / 64 // in — haunch stub vs groove alignment tolerance
 
-type Band = [number, number]
-
-interface MTLayout {
-  R: AABB
-  eAxis: Axis // insertion (tenon length into a)
-  tAxis: Axis // tenon thickness
-  wAxis: Axis // tenon width
-  tenonThk: number
-  tBand: Band // thickness band of the tenon/mortise (pair frame)
-  through: boolean
-  depth: number // blind depth; = aThrough for through joints
-  aThrough: number
-  bBodyHigh: boolean // b's body (and the entry face) on the high side of eAxis
-  entryFace: number // a's face coordinate where the tenon enters
-  bE: Band // tenon length span (b's end → shoulder line)
-  tenonBands: Band[] // 1, or 2 for twin, along wAxis
-  gapBand: Band | null // twin: the removed middle third
-  haunch: 'none' | 'square' | 'sloped'
-  haunchBand: Band | null // along wAxis; replaces that side's width shoulder
-  haunchInnerHigh: boolean // true when the band's INNER (main-tenon) edge is its high end
-  haunchDepth: number
-  shoulders: { lo: number; hi: number; haunchSide: 'lo' | 'hi' | null }
+interface MTLayout extends PairMTLayout {
   wedged: boolean // effective: param && through
   wedgeKerfs: number
   pins: { w: number; e: number }[] // drawbore pin centres along (wAxis, eAxis)
   pinDia: number
-  warnings: Warning[]
 }
 
 function layout(a: BoardSolid, b: BoardSolid, params: Record<string, unknown>): MTLayout | null {
-  const R = worldOverlap(a, b)
-  if (!R) return null
-  const warnings: Warning[] = []
+  const base = pairJointLayout(a.board, b.board, { aBox: a.aabb, bBox: b.aabb, bAxes: b.obb.axes }, params)
+  if (!base) return null
+  const { tAxis, tenonThk, through, depth, aThrough, bBodyHigh, entryFace, tenonBands, loose } = base
+  const warnings = [...base.warnings]
 
-  const eAxis = lengthAxisW(b)
-  const tAxis = thickAxisW(b)
-  const wAxis = otherAxis(eAxis, tAxis)
-
-  // Tenon thickness: absolute override wins over the fraction-of-t_b; snap to 1/16.
-  const tB = b.board.dims.t
-  const frac = typeof params.thickness_fraction === 'number' ? params.thickness_fraction : 1 / 3
-  let tenonThk = typeof params.thickness === 'number' ? params.thickness : frac * tB
-  if (params.snap_to_tool !== false) tenonThk = snap(tenonThk, 1 / 16)
-  const aThick = extent(a.aabb)[tAxis]
-  tenonThk = Math.min(tenonThk, aThick)
-  const cT = center(R)[tAxis]
-  const tBand: Band = [cT - tenonThk / 2, cT + tenonThk / 2]
-
-  // Through vs. blind, and the mortise depth.
-  const aThrough = extent(a.aabb)[eAxis]
-  const engagement = extent(R)[eAxis]
-  const through =
-    typeof params.through === 'boolean' ? params.through : engagement >= aThrough - CONTACT_TOL
-  let depth = typeof params.depth === 'number' ? params.depth : engagement
-  if (!through) depth = Math.min(depth, aThrough - CONTACT_TOL)
-  else depth = aThrough
-
-  const bBodyHigh = center(b.aabb)[eAxis] >= center(a.aabb)[eAxis]
-  const entryFace = bBodyHigh ? a.aabb.max[eAxis] : a.aabb.min[eAxis]
-  const bE: Band = bBodyHigh
-    ? [b.aabb.min[eAxis], R.max[eAxis]]
-    : [R.min[eAxis], b.aabb.max[eAxis]]
-
-  // ── Width layout: shoulders → haunch band → twin thirds ─────────────────────
-  const sh = Array.isArray(params.width_shoulders) ? (params.width_shoulders as number[]) : [3 / 8, 3 / 8]
-  const shLo = Math.max(0, sh[0] ?? 0)
-  const shHi = Math.max(0, sh[1] ?? 0)
-  let loBound = R.min[wAxis] + shLo
-  let hiBound = R.max[wAxis] - shHi
-
-  const haunch = (typeof params.haunch === 'string' ? params.haunch : 'none') as MTLayout['haunch']
-  let haunchBand: Band | null = null
-  let haunchInnerHigh = false
-  let haunchDepth = 0
-  let haunchSide: 'lo' | 'hi' | null = null
-  if (haunch !== 'none') {
-    // The stub belongs where the stile ends (a flush frame corner has margin 0);
-    // a mid-stile haunch (both margins large) is legitimate anti-twist for wide rails.
-    const marginLo = R.min[wAxis] - a.aabb.min[wAxis]
-    const marginHi = a.aabb.max[wAxis] - R.max[wAxis]
-    haunchSide = marginLo <= marginHi ? 'lo' : 'hi'
-    // Band width: spec default "1/3 of tenon width" solved against tenonW = U − L → U/4.
-    const U = extent(R)[wAxis] - (haunchSide === 'lo' ? shHi : shLo)
-    const L = Math.min(typeof params.haunch_len === 'number' ? params.haunch_len : U / 4, U)
-    if (haunchSide === 'lo') {
-      loBound = R.min[wAxis] + L
-      haunchBand = [R.min[wAxis], loBound]
-      haunchInnerHigh = true
-    } else {
-      hiBound = R.max[wAxis] - L
-      haunchBand = [hiBound, R.max[wAxis]]
-      haunchInnerHigh = false
-    }
-
-    // §3.4 live derivation: haunch_depth defaults to the governing edge_groove's depth —
-    // the groove on the face of a the tenon enters through, slotted along a's thickness.
-    const groove = governingGroove(a, eAxis, bBodyHigh, tAxis, tBand)
-    haunchDepth =
-      typeof params.haunch_depth === 'number' ? params.haunch_depth : groove?.depth ?? a.board.dims.t / 3
-    if (!groove) {
-      warnings.push({
-        code: WarningCode.HAUNCH_NO_GROOVE,
-        msg: `Haunched tenon, but ${a.board.name} has no panel groove on the mortised edge for the haunch to fill — using ${fmt(haunchDepth)} deep. Add an edge groove or set haunch_depth explicitly.`,
-      })
-    } else if (haunch === 'sloped') {
-      warnings.push({
-        code: WarningCode.HAUNCH_GROOVE_MISMATCH,
-        msg: `Sloped haunch tapers to nothing at the end grain, so it cannot fill the groove run-out on ${a.board.name}. Use a square haunch to fill the groove.`,
-      })
-    } else if (
-      Math.abs(groove.offset - cT) > BAND_TOL ||
-      Math.abs(groove.width - tenonThk) > BAND_TOL
-    ) {
-      warnings.push({
-        code: WarningCode.HAUNCH_GROOVE_MISMATCH,
-        msg: `Haunch stub is ${fmt(tenonThk)} centred at ${fmt(cT)}, but ${a.board.name}'s groove is ${fmt(groove.width)} at offset ${fmt(groove.offset)} — the stub won't seat. Match the tenon thickness/offset to the groove.`,
-      })
-    }
-  }
-
-  // Twin: usable width in equal thirds — tenon, gap, tenon (shop rule of thumb).
-  const twin = params.twin === true
-  let tenonBands: Band[] = [[loBound, Math.max(loBound, hiBound)]]
-  let gapBand: Band | null = null
-  if (twin) {
-    const W = Math.max(0, hiBound - loBound)
-    const third = W / 3
-    tenonBands = [
-      [loBound, loBound + third],
-      [hiBound - third, hiBound],
-    ]
-    gapBand = [loBound + third, hiBound - third]
-    if (third < THIN) {
-      warnings.push({
-        code: WarningCode.THIN_MORTISE_WALL,
-        msg: `Twin mortises leave a ${fmt(third)} web between them — under ${fmt(THIN)} it may split. Widen ${b.board.name} or drop twin.`,
-      })
-    }
-  }
-
-  // Wedged: through joints only — a blind wedge has nothing to spread against.
-  const wedgedParam = params.wedged === true
+  // Wedged: through joints only — a blind wedge has nothing to spread against. A loose
+  // tenon ignores it.
+  const wedgedParam = params.wedged === true && !loose
   const wedged = wedgedParam && through
   if (wedgedParam && !through) {
     warnings.push({
@@ -190,10 +58,10 @@ function layout(a: BoardSolid, b: BoardSolid, params: Record<string, unknown>): 
   }
   const wedgeKerfs = typeof params.wedge_kerfs === 'number' ? params.wedge_kerfs : 2
 
-  // Drawbore: pin per tenon, set back 1.5 × dia from the entry face.
+  // Drawbore: pin per tenon, set back 1.5 × dia from the entry face. A loose tenon ignores it.
   const pins: MTLayout['pins'] = []
   const pinDia = typeof params.pin_dia === 'number' ? params.pin_dia : 3 / 8
-  if (params.drawbore === true) {
+  if (params.drawbore === true && !loose) {
     const setback = 1.5 * pinDia
     if (setback + pinDia / 2 > depth) {
       warnings.push({
@@ -213,7 +81,7 @@ function layout(a: BoardSolid, b: BoardSolid, params: Record<string, unknown>): 
       msg: `Tenon is ${fmt(tenonThk)} thick — under ${fmt(THIN)} it is fragile. Increase thickness or stock.`,
     })
   }
-  const wall = (aThick - tenonThk) / 2
+  const wall = (extent(a.aabb)[tAxis] - tenonThk) / 2
   if (wall < THIN) {
     warnings.push({
       code: WarningCode.THIN_MORTISE_WALL,
@@ -227,42 +95,7 @@ function layout(a: BoardSolid, b: BoardSolid, params: Record<string, unknown>): 
     })
   }
 
-  return {
-    R, eAxis, tAxis, wAxis, tenonThk, tBand, through, depth, aThrough, bBodyHigh,
-    entryFace, bE, tenonBands, gapBand, haunch, haunchBand, haunchInnerHigh, haunchDepth,
-    shoulders: { lo: shLo, hi: shHi, haunchSide }, wedged, wedgeKerfs, pins, pinDia, warnings,
-  }
-}
-
-// The governing edge groove (§3.4): on the edge of a the tenon enters through, slotted
-// along a's local z (which must be the tenon-thickness axis); best band overlap wins.
-// The pair frame IS a's local frame, so eAxis/side map straight to groove edge names.
-function governingGroove(
-  a: BoardSolid,
-  eAxis: Axis,
-  entryHigh: boolean,
-  tAxis: Axis,
-  tBand: Band,
-): EdgeGroove | null {
-  if (tAxis !== 2) return null // groove slots span a's thickness (local z)
-  const edge =
-    eAxis === 0 ? (entryHigh ? 'right' : 'left') : eAxis === 1 ? (entryHigh ? 'top' : 'bottom') : null
-  if (!edge) return null
-  // Best slot-band overlap with the mortise wins; a groove on the right edge but clear
-  // of the band still governs (nearest centre) — it fires the MISMATCH warning rather
-  // than pretending no groove exists.
-  let best: EdgeGroove | null = null
-  let bestScore = -Infinity
-  for (const g of a.board.edge_grooves) {
-    if (g.edge !== edge) continue
-    const overlap = Math.min(tBand[1], g.offset + g.width / 2) - Math.max(tBand[0], g.offset - g.width / 2)
-    const score = overlap > 0 ? overlap : -Math.abs(g.offset - (tBand[0] + tBand[1]) / 2)
-    if (score > bestScore) {
-      bestScore = score
-      best = g
-    }
-  }
-  return best
+  return { ...base, warnings, wedged, wedgeKerfs, pins, pinDia }
 }
 
 export const mortiseTenon: JointFn = (a, b, params) => {
@@ -271,7 +104,7 @@ export const mortiseTenon: JointFn = (a, b, params) => {
   const {
     R, eAxis, tAxis, wAxis, tBand, through, depth, bBodyHigh, entryFace, bE,
     tenonBands, gapBand, haunch, haunchBand, haunchInnerHigh, haunchDepth, shoulders, wedged,
-    wedgeKerfs, warnings,
+    wedgeKerfs, loose, warnings,
   } = lay
 
   const aCut: Cutter[] = []
@@ -297,6 +130,27 @@ export const mortiseTenon: JointFn = (a, b, params) => {
     : bBodyHigh
       ? [a.aabb.max[eAxis] - depth, a.aabb.max[eAxis]]
       : [a.aabb.min[eAxis], a.aabb.min[eAxis] + depth]
+
+  // Loose tenon: b stops at a, so nothing comes off b's cheeks or shoulders. Two mortises,
+  // each the band × the tenon thickness: `depth` into a from the contact face, and `depth`
+  // into b's end. The tenon itself is a cut-list row of its own (cutlist.ts).
+  if (loose) {
+    const bEnd = bBodyHigh ? b.aabb.min[eAxis] : b.aabb.max[eAxis]
+    const bSpan: Band = bBodyHigh ? [bEnd, bEnd + depth] : [bEnd - depth, bEnd]
+    for (const band of tenonBands) {
+      const m = fromR(R)
+      m[wAxis] = band
+      m[tAxis] = tBand
+      m[eAxis] = eSpan
+      pushBox(aCut, m, a, 'mortise')
+      const n = fromR(R)
+      n[wAxis] = band
+      n[tAxis] = tBand
+      n[eAxis] = bSpan
+      pushBox(bCut, n, b, 'mortise')
+    }
+    return { a: aCut, b: bCut, warnings }
+  }
   for (const band of tenonBands) {
     if (band[1] - band[0] <= 1e-9) continue
     if (wedged) {
@@ -361,6 +215,17 @@ export const mortiseTenon: JointFn = (a, b, params) => {
     }
   }
 
+  // a: the double tenons' middle stub (with a haunch) gets a socket like the haunch's —
+  // inside a matching groove it is a no-op.
+  const gapStub = haunch !== 'none' && haunchBand !== null && gapBand !== null
+  if (gapStub && gapBand && haunchDepth > 1e-9) {
+    const s = fromR(R)
+    s[wAxis] = gapBand
+    s[tAxis] = tBand
+    s[eAxis] = bBodyHigh ? [entryFace - haunchDepth, entryFace] : [entryFace, entryFace + haunchDepth]
+    pushBox(aCut, s, a, 'haunch')
+  }
+
   // ── b: cheeks (thickness) — unchanged; the haunch stub is tenon-thickness too ──
   const cheekLo = fromR(R)
   cheekLo[tAxis] = [R.min[tAxis], tBand[0]]
@@ -414,12 +279,13 @@ export const mortiseTenon: JointFn = (a, b, params) => {
     }
   }
 
-  // b: twin — remove the middle third between the two tenons.
+  // b: twin — remove the middle third between the two tenons; with a haunch it stays as a
+  // stub as long as the haunch (the groove depth) and tenon-thick (the cheeks are off).
   if (gapBand && gapBand[1] - gapBand[0] > 1e-9) {
     const s = fromR(R)
     s[wAxis] = gapBand
-    s[eAxis] = bE
-    pushBox(bCut, s, b, 'shoulder')
+    s[eAxis] = gapStub ? (bBodyHigh ? [bE[0], bE[1] - haunchDepth] : [bE[0] + haunchDepth, bE[1]]) : bE
+    pushBox(bCut, s, b, gapStub ? 'haunch' : 'shoulder')
   }
 
   // b: wedge kerfs — evenly spaced across each tenon, stopping short of the shoulder.

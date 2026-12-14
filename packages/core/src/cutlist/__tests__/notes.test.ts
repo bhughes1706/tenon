@@ -23,22 +23,32 @@ const joint = (type: string, a: string, b: string, params: Record<string, unknow
 
 const model = (boards: Board[], joints: Joint[] = []): Model => ({ boards, joints } as unknown as Model)
 
+// M&T notes read the joint's real layout (geometry/jointLayout.ts), so the boards must sit
+// where the joint is. The 30 × 2 × 1-1/2 stile lies along x at the origin; this rail
+// (20 × 3 × 3/4) runs along z through the stile's 1-1/2 thickness, its width along the
+// stile's length and its thickness across the stile's width. `engage` = how far it enters.
+const throughRail = (id: string, engage = 1.5): Partial<Board> & { id: string } => ({
+  id,
+  dims: { l: 20, w: 3, t: 0.75 },
+  transform: { pos: [0, 0, 10.75 - engage], rot: [90, 0, 90] }, // rail z from 3/4 − engage
+})
+
 describe('machiningNotes', () => {
   it('mortise & tenon: through tenon notes on both members', () => {
     const stile = board({ id: 'brd_a', dims: { l: 30, w: 2, t: 1.5 } })
-    const rail = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 } })
+    const rail = board(throughRail('brd_b'))
     const m = model([stile, rail], [joint('mortise_tenon', 'brd_a', 'brd_b')])
     const notes = machiningNotes(m)
     // thk = 1/3 × 0.75 = 0.25 (snap 1/16); width = 3 − 3/8 − 3/8 = 2.25; through → len = t_a = 1.5
     expect(notes.get('brd_a')).toEqual(['mortise 1/4 × 2-1/4, through'])
-    expect(notes.get('brd_b')).toEqual(['tenon 1/4 × 2-1/4 × 1-1/2'])
+    expect(notes.get('brd_b')).toEqual(['tenon 1/4 × 2-1/4 × 1-1/2', '18-1/2 between shoulders'])
   })
 
   it('blind M&T uses the depth param for the tenon length', () => {
     const stile = board({ id: 'brd_a', dims: { l: 30, w: 2, t: 1.5 } })
-    const rail = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 } })
+    const rail = board(throughRail('brd_b', 1)) // enters 1 of the stile's 1-1/2
     const m = model([stile, rail], [joint('mortise_tenon', 'brd_a', 'brd_b', { depth: 1 })])
-    expect(machiningNotes(m).get('brd_b')).toEqual(['tenon 1/4 × 2-1/4 × 1'])
+    expect(machiningNotes(m).get('brd_b')).toEqual(['tenon 1/4 × 2-1/4 × 1', '19 between shoulders'])
     expect(machiningNotes(m).get('brd_a')).toEqual(['mortise 1/4 × 2-1/4, 1 deep'])
   })
 
@@ -48,13 +58,20 @@ describe('machiningNotes', () => {
       dims: { l: 30, w: 2, t: 1.5 },
       edge_grooves: [{ id: 'egv_1', edge: 'top', depth: 0.375, width: 0.25, offset: 0, stopped: false, stop_near: null, stop_far: null }],
     })
-    const rail = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 } })
+    // The rail stands on the stile's grooved top edge (length along y) at its +x end and
+    // runs through the stile's 2″ width: y from −1 to 19.
+    const rail = board({
+      id: 'brd_b',
+      dims: { l: 20, w: 3, t: 0.75 },
+      transform: { pos: [13.5, 9, 0], rot: [0, 0, 90] },
+    })
     const m = model(
       [stile, rail],
       [joint('mortise_tenon', 'brd_a', 'brd_b', { haunch: 'square', haunch_len: 0.75, wedged: true, drawbore: true })],
     )
     const notes = machiningNotes(m)
     // usable width = (3 − 3/8) − 3/4 haunch = 1.875; haunch depth = the stile's groove (3/8).
+    // Through the stile's edge, the tenon is as long as the stile is wide (2).
     expect(notes.get('brd_a')).toEqual([
       'groove 1/4 × 3/8, top',
       'mortise 1/4 × 1-7/8, through',
@@ -62,20 +79,21 @@ describe('machiningNotes', () => {
       'drill 3/8 drawbore',
     ])
     expect(notes.get('brd_b')).toEqual([
-      'tenon 1/4 × 1-7/8 × 1-1/2',
+      'tenon 1/4 × 1-7/8 × 2',
       'square haunch 3/4 × 3/8',
       'saw 2 wedge kerfs, stop 1/2 from shoulder',
       'drill 3/8 drawbore, offset 1/16 toward shoulder',
+      '18 between shoulders',
     ])
   })
 
   it('chunk 12 M&T: twin splits the usable width into thirds and doubles the notes', () => {
     const stile = board({ id: 'brd_a', dims: { l: 30, w: 2, t: 1.5 } })
-    const rail = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 } })
+    const rail = board(throughRail('brd_b'))
     const m = model([stile, rail], [joint('mortise_tenon', 'brd_a', 'brd_b', { twin: true })])
     const notes = machiningNotes(m)
     expect(notes.get('brd_a')).toEqual(['mortise 1/4 × 3/4, through ×2'])
-    expect(notes.get('brd_b')).toEqual(['tenon 1/4 × 3/4 × 1-1/2 ×2'])
+    expect(notes.get('brd_b')).toEqual(['tenon 1/4 × 3/4 × 1-1/2 ×2', '18-1/2 between shoulders'])
   })
 
   it('rabbet and dado note the receiving board (a) with width × depth', () => {
@@ -137,13 +155,14 @@ describe('machiningNotes', () => {
 
   it('a rail tenoned on both ends collapses to a single "×2" note', () => {
     const stile1 = board({ id: 'brd_s1', dims: { l: 30, w: 2, t: 1.5 } })
-    const stile2 = board({ id: 'brd_s2', dims: { l: 30, w: 2, t: 1.5 } })
-    const rail = board({ id: 'brd_r', dims: { l: 20, w: 3, t: 0.75 } })
+    // the rail (z from −3/4 to 19-1/4) runs through both stiles' thickness
+    const stile2 = board({ id: 'brd_s2', dims: { l: 30, w: 2, t: 1.5 }, transform: { pos: [0, 0, 18.5], rot: [0, 0, 0] } })
+    const rail = board(throughRail('brd_r'))
     const m = model(
       [stile1, stile2, rail],
       [joint('mortise_tenon', 'brd_s1', 'brd_r'), joint('mortise_tenon', 'brd_s2', 'brd_r')],
     )
-    expect(machiningNotes(m).get('brd_r')).toEqual(['tenon 1/4 × 2-1/4 × 1-1/2 ×2'])
+    expect(machiningNotes(m).get('brd_r')).toEqual(['tenon 1/4 × 2-1/4 × 1-1/2 ×2', '17 between shoulders'])
   })
 
   it('edge profiles (§3.5): one note per profile type', () => {
@@ -168,6 +187,43 @@ describe('machiningNotes', () => {
       ],
     } as never)
     expect(machiningNotes(model([b])).get('brd_a')).toEqual(['roundover 1/4R ×2'])
+  })
+
+  it('rails say their length between shoulders', () => {
+    // Two 5″ stiles standing on y (inside edges at x = 5 and x = 37) and a 38″ rail from
+    // x = 2 to 40: 3″ tenons at both ends → 38 − 3 − 3 = 32 between shoulders.
+    const left = board({ id: 'brd_l', dims: { l: 30, w: 5, t: 1.75 }, transform: { pos: [2.5, 15, 0], rot: [0, 0, 90] } })
+    const right = board({ id: 'brd_r', dims: { l: 30, w: 5, t: 1.75 }, transform: { pos: [39.5, 15, 0], rot: [0, 0, 90] } })
+    const rail = board({ id: 'brd_rail', dims: { l: 38, w: 5, t: 1.75 }, transform: { pos: [21, 27.5, 0], rot: [0, 0, 0] } })
+    const m = model(
+      [left, right, rail],
+      [joint('mortise_tenon', 'brd_l', 'brd_rail'), joint('mortise_tenon', 'brd_r', 'brd_rail')],
+    )
+    expect(machiningNotes(m).get('brd_rail')).toContain('32 between shoulders')
+  })
+
+  it('double tenons with a haunch note the groove-deep stub between them', () => {
+    // The pocket door's 10″ bottom rail (grooved on its top edge) 3″ into the left stile.
+    const groove = (edge: 'top' | 'bottom') =>
+      ({ id: `egv_${edge}`, edge, depth: 0.5, width: 0.5, offset: 0, stopped: false, stop_near: null, stop_far: null })
+    const stile = board({
+      id: 'brd_l', dims: { l: 30, w: 5, t: 1.75 },
+      transform: { pos: [2.5, 15, 0], rot: [0, 0, 90] }, edge_grooves: [groove('bottom')],
+    })
+    const rail = board({
+      id: 'brd_bot', dims: { l: 32, w: 10, t: 1.75 },
+      transform: { pos: [18, 5, 0], rot: [0, 0, 0] }, edge_grooves: [groove('top')],
+    })
+    const m = model([stile, rail], [joint('mortise_tenon', 'brd_l', 'brd_bot', { haunch: 'square', twin: true, thickness: 0.5, depth: 3 })])
+    const notes = machiningNotes(m)
+    expect(notes.get('brd_l')).toEqual(['groove 1/2 × 1/2, bottom', 'mortise 1/2 × 2-3/8, 3 deep ×2'])
+    expect(notes.get('brd_bot')).toEqual([
+      'groove 1/2 × 1/2, top',
+      'tenon 1/2 × 2-3/8 × 3 ×2',
+      'square haunch 2-3/8 × 1/2',
+      'stub 2-3/8 × 1/2 between the tenons',
+      '29 between shoulders',
+    ])
   })
 
   it('ignores disabled joints and missing board refs', () => {

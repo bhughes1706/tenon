@@ -24,6 +24,8 @@ export const WarningCode = {
   PROFILE_JOINT_OVERLAP: 'PROFILE_JOINT_OVERLAP', // an edge profile's reach overlaps a joint's cutter bounds on the same board
   // designer part A — panel movement (cutlist/panel.ts)
   PANEL_SHALLOW_IN_GROOVE: 'PANEL_SHALLOW_IN_GROOVE', // a floating panel holds under 1/4" in each groove at its driest
+  // designer part A — joint layout (geometry/jointLayout.ts)
+  TENON_THIN_FOR_STOCK: 'TENON_THIN_FOR_STOCK', // tenon thinner than a quarter of the tenoned board's thickness
 } as const
 
 export type WarningCode = (typeof WarningCode)[keyof typeof WarningCode]

@@ -16,6 +16,8 @@ import { pairFrame, overlapRegion, extent, type PairFrame, type AABB, type Vec3 
 // spacing.ts is a PURE solver (numbers in / layout out, no WASM) so importing it here keeps
 // preconditions.ts — and the WASM-free base @tenon/core entry — clean (docs/chunk16 §1).
 import { boxSpacing } from '../eval/joints/spacing.js'
+// jointLayout.ts must not import this module (it would be a cycle); it repeats CONTACT_TOL.
+import { grooveFacing } from './jointLayout.js'
 
 export interface PrecondResult {
   ok: boolean
@@ -132,10 +134,69 @@ export function checkJointPrecondition(
     }
 
     case 'mortise_tenon': {
-      // b's tenon must engage a by ≥ 1/2" along b's length (the insertion axis, §5.6).
       // bAxes[0] is b's local length direction expressed in the pair frame.
       const insertion = dominantAxis(frame.bAxes[0])
       const engagement = ext[insertion]
+      const stub = params.stub === true
+      const loose = params.loose === true
+      if (stub && loose) {
+        return {
+          ok: false,
+          reason: `The joint between ${a.name} and ${b.name} can't be both a stub tenon and a loose tenon. Set stub or loose, not both.`,
+        }
+      }
+
+      // Loose tenon: the boards only touch, both are mortised `depth` deep, and the loose
+      // tenon joins them — so no ½″ minimum, but a depth is required and must stay inside.
+      if (loose) {
+        if (engagement > CONTACT_TOL) {
+          return {
+            ok: false,
+            reason: `${b.name} overlaps ${a.name} by ${fmt(engagement)} — for a loose tenon, cut the ${b.name} to meet the ${a.name}: the two only touch, and the loose tenon joins their mortises.`,
+          }
+        }
+        const depth = params.depth
+        if (typeof depth !== 'number') {
+          return {
+            ok: false,
+            reason: `A loose tenon between ${a.name} and ${b.name} needs a depth: how deep each of its two mortises goes. Set depth (half the loose tenon's length, e.g. 1.5).`,
+          }
+        }
+        const aFar = extent(frame.aBox)[insertion]
+        if (depth >= aFar - CONTACT_TOL) {
+          return {
+            ok: false,
+            reason: `A ${fmt(depth)} deep mortise reaches the far side of ${a.name}, which is only ${fmt(aFar)} across. Make depth less than ${fmt(aFar)}.`,
+          }
+        }
+        if (depth >= b.dims.l - CONTACT_TOL) {
+          return {
+            ok: false,
+            reason: `A ${fmt(depth)} deep mortise reaches the far end of ${b.name}, which is only ${fmt(b.dims.l)} long. Make depth less than ${fmt(b.dims.l)}.`,
+          }
+        }
+        return OK
+      }
+
+      // Stub tenon: as long as a's panel groove (on the edge b enters) is deep, within 1/64.
+      if (stub) {
+        const groove = grooveFacing(a, b, frame)
+        if (!groove) {
+          return {
+            ok: false,
+            reason: `A stub tenon fills ${a.name}'s panel groove, but ${a.name} has no groove on the edge ${b.name} enters. Add an edge groove to ${a.name} on that edge, or use a regular tenon.`,
+          }
+        }
+        if (Math.abs(engagement - groove.depth) > CONTACT_TOL + 1e-9) {
+          return {
+            ok: false,
+            reason: `${b.name} enters ${a.name} by ${fmt(engagement)}, but a stub tenon is exactly as long as ${a.name}'s groove is deep (${fmt(groove.depth)}). Move ${b.name} so it enters ${a.name} by ${fmt(groove.depth)}.`,
+          }
+        }
+        return OK
+      }
+
+      // b's tenon must engage a by ≥ 1/2" along b's length (the insertion axis, §5.6).
       if (engagement + 1e-9 < MT_MIN_ENGAGEMENT) {
         return {
           ok: false,

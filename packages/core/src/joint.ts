@@ -71,13 +71,21 @@ export const MortiseTenonParamsSchema = z
       .default([3 / 8, 3 / 8]), // top/bottom shoulders along b's width; 0 = full-width tenon
     haunch: z.enum(['none', 'square', 'sloped']).default('none'),
     haunch_depth: z.number().positive().optional(), // default = governing edge_groove.depth (§3.4)
-    haunch_len: z.number().positive().optional(), // default 1/3 tenon width
+    // Default U/4, a quarter of the usable width U — which IS a third of the tenon's width,
+    // since the tenon gets the rest: L = (U − L) / 3 ⇔ L = U/4. Not U/3.
+    haunch_len: z.number().positive().optional(),
     wedged: z.boolean().default(false), // through only
     wedge_kerfs: z.number().int().positive().default(2),
     drawbore: z.boolean().default(false),
     pin_dia: z.number().positive().default(3 / 8),
     drawbore_offset: z.number().positive().default(1 / 16),
-    twin: z.boolean().default(false), // two tenons across b's width (wide rails)
+    twin: z.boolean().default(false), // two tenons across b's width (wide rails); the screen says "Double tenons"
+    // Stub tenon: as long as a's panel groove is deep and as thick as it is wide, full width;
+    // depth, through, width_shoulders and haunch are ignored (geometry/jointLayout.ts).
+    stub: z.boolean().default(false),
+    // Loose tenon: b stops at a (the boards touch), both are mortised `depth` deep, and the
+    // tenon is its own cut-list row. Needs `depth`; not with `stub`.
+    loose: z.boolean().default(false),
   })
   .strict()
 export type MortiseTenonParams = z.infer<typeof MortiseTenonParamsSchema>

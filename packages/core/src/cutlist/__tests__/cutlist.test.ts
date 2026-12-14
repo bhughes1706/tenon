@@ -128,10 +128,75 @@ describe('generateCutlist', () => {
 
   it('surfaces machining notes on the row (M&T)', () => {
     const stile = board({ id: 'brd_a', dims: { l: 30, w: 2, t: 1.5 } })
-    const rail = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 } })
+    // M&T notes read the real joint layout: the rail runs along z through the stile's
+    // 1-1/2 thickness (z from −3/4 to 19-1/4), its width along the stile's length.
+    const rail = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 }, transform: { pos: [0, 0, 9.25], rot: [90, 0, 90] } })
     const r = generateCutlist(model([stile, rail], [joint('mortise_tenon', 'brd_a', 'brd_b')]), OPTS)
     const railRow = r.rows.find((row) => row.boardIds.includes('brd_b'))!
-    expect(railRow.notes).toEqual(['tenon 1/4 × 2-1/4 × 1-1/2'])
+    expect(railRow.notes).toEqual(['tenon 1/4 × 2-1/4 × 1-1/2', '18-1/2 between shoulders'])
+  })
+})
+
+describe('loose tenons (designer part A, Task 2)', () => {
+  const groove = (id: string, edge: 'top' | 'bottom') =>
+    ({ id, edge, depth: 0.5, width: 0.5, offset: 0, stopped: false, stop_near: null, stop_far: null }) as Board['edge_grooves'][number]
+  // The pocket door's stiles (5″ × 1¾″, standing on world Y, ½ × ½ groove on the inside
+  // edge) and a 32″ walnut top rail (5″, grooved on its bottom edge) cut to meet both.
+  const left = board({
+    id: 'brd_left', dims: { l: 30, w: 5, t: 1.75 },
+    transform: { pos: [2.5, 15, 0.875], rot: [0, 0, 90] }, edge_grooves: [groove('egv_l', 'bottom')],
+  })
+  const right = board({
+    id: 'brd_right', dims: { l: 30, w: 5, t: 1.75 },
+    transform: { pos: [39.5, 15, 0.875], rot: [0, 0, 90] }, edge_grooves: [groove('egv_r', 'top')],
+  })
+  const top = board({
+    id: 'brd_top', species: 'spc_walnut', dims: { l: 32, w: 5, t: 1.75 },
+    transform: { pos: [21, 27.5, 0.875], rot: [0, 0, 0] }, edge_grooves: [groove('egv_t', 'bottom')],
+  })
+  const LOOSE = { haunch: 'square', thickness: 0.5, loose: true, depth: 3 }
+  const both = () =>
+    model(
+      [left, right, top],
+      [
+        { ...joint('mortise_tenon', 'brd_left', 'brd_top', LOOSE), id: 'jnt_left' } as Joint,
+        { ...joint('mortise_tenon', 'brd_right', 'brd_top', LOOSE), id: 'jnt_right' } as Joint,
+      ],
+    )
+
+  it('loose tenons get their own row', () => {
+    const r = generateCutlist(both(), OPTS)
+    const looseRows = r.rows.filter((row) => row.notes.some((n) => n.startsWith('loose tenon')))
+    expect(looseRows).toHaveLength(1)
+    const row = looseRows[0]
+    expect(row.qty).toBe(2)
+    // 2 × 3 − 1/16 long, the band's 3-3/8 wide, the tenon's 1/2 thick
+    expect(row.finished.l).toBeCloseTo(5 + 15 / 16, 10)
+    expect(row.finished.w).toBeCloseTo(3.375, 10)
+    expect(row.finished.t).toBeCloseTo(0.5, 10)
+    expect(row.species).toBe('spc_walnut')
+    expect(row.speciesName).toBe('Walnut')
+    expect(row.kind).toBe('solid')
+    expect(row.notes[0]).toContain("can't bottom out")
+    expect(row.notes[0]).toContain('two 3-deep mortises')
+    expect(row.boardIds).toEqual(['brd_top'])
+    // same rough allowances and board feet as any solid row
+    expect(row.rough.l).toBeCloseTo(5 + 15 / 16 + 1, 10)
+    expect(row.rough.w).toBeCloseTo(3.375 + 0.25, 10)
+    expect(row.rough.t).toBe(roughThickness(0.5))
+    expect(row.boardFeet).toBe(Math.ceil(((row.rough.t * row.rough.w * row.rough.l) / 144) * 2))
+    // it is listed after the boards
+    expect(r.rows[r.rows.length - 1]).toBe(row)
+  })
+
+  it('the rail and stiles get their loose-tenon mortise notes', () => {
+    const r = generateCutlist(both(), OPTS)
+    const rail = r.rows.find((row) => row.boardIds.includes('brd_top'))!
+    expect(rail.notes).toContain('mortise each end 3 deep for a loose tenon 3-3/8 wide, 1/2 thick')
+    expect(rail.notes).toContain('32 between shoulders') // the rail is cut to the span
+    const stile = r.rows.find((row) => row.boardIds.includes('brd_left'))!
+    expect(stile.notes).toContain('mortise 1/2 × 3-3/8, 3 deep')
+    expect(stile.notes.some((n) => n.includes('through'))).toBe(false)
   })
 })
 

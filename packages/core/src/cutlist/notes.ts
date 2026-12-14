@@ -1,18 +1,20 @@
 // §7.6 — machining notes. For each board, the aggregated joinery operations it requires
 // ("tenon 3/8 × 3 × 1-1/4", "dado 3/4 × 1/4", "drill 3/8 dowel ×4", "groove 1/4 × 3/8, bottom").
 //
-// These are DERIVED FROM JOINT PARAMS + BOARD DIMS only — no geometry overlap, no Manifold.
-// That keeps this module on the WASM-free base entry so the server's cut-list route (§6
-// invariant: server bundle has 0 manifold refs) can produce notes too. The dimension
-// formulas mirror the JointFn defaults in src/eval/joints/* (the source of truth for the
-// actual carve); a few values that the carve derives from the world overlap (tenon length,
-// fastener count) are approximated from board dims here — shop-accurate, not carve-exact.
-// If a JointFn default changes, update the matching branch below.
+// No Manifold: this module stays on the WASM-free base entry so the server's cut-list route
+// (§6 invariant: server bundle has 0 manifold refs) can produce notes too. Mortise and tenon
+// notes read the joint's real layout from geometry/jointLayout.ts — the same pure box
+// geometry the carve uses — so they are carve-exact. The other joints' formulas are DERIVED
+// FROM JOINT PARAMS + BOARD DIMS only and mirror the JointFn defaults in src/eval/joints/*;
+// a few values the carve derives from the world overlap (fastener count) are approximated
+// from board dims here — shop-accurate, not carve-exact. If a JointFn default changes,
+// update the matching branch below.
 
 import type { Model } from '../model.js'
 import type { Board, EdgeProfile } from '../board.js'
 import type { Joint } from '../joint.js'
 import { fmtFraction } from './format.js'
+import { jointLayout, grooveFacing } from '../geometry/jointLayout.js'
 import { profileExtents } from '../geometry/edgeProfiles.js'
 // The box/dovetail spacing solvers are PURE (numbers in / layout out, no WASM, no Board) —
 // so notes.ts can reuse them and stay on the WASM-free base entry instead of duplicating
@@ -22,6 +24,14 @@ import { boxSpacing, dovetailSpacing } from '../eval/joints/spacing.js'
 
 // role on a Joint: a = receives (mortised/dadoed/rabbeted), b = inserts (tenoned/housed).
 type Push = (boardId: string, note: string) => void
+
+// A tenoned board's mortise-and-tenon ends, gathered across its joints: the tenon depth at
+// each end (for "N between shoulders"), and its loose-tenon mortises by size.
+interface TenonEnds {
+  depth: number
+  loose: Map<string, number>
+}
+type EndsOf = (boardId: string) => TenonEnds
 
 export function machiningNotes(model: Model, precision = 16): Map<string, string[]> {
   const byId = new Map(model.boards.map((b) => [b.id, b]))
@@ -46,12 +56,22 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
     }
   }
 
+  const ends = new Map<string, TenonEnds>()
+  const endsOf: EndsOf = (boardId) => {
+    let e = ends.get(boardId)
+    if (!e) ends.set(boardId, (e = { depth: 0, loose: new Map() }))
+    return e
+  }
   for (const joint of model.joints) {
     if (joint.enabled === false) continue
     const a = byId.get(joint.a)
     const b = byId.get(joint.b)
     if (!a || !b) continue
-    jointNote(joint, a, b, push, f)
+    jointNote(joint, a, b, push, f, endsOf)
+  }
+  for (const [id, e] of ends) {
+    for (const [size, n] of e.loose) push(id, `mortise ${n > 1 ? 'each end' : 'one end'} ${size}`)
+    push(id, `${f(byId.get(id)!.dims.l - e.depth)} between shoulders`)
   }
 
   // Collapse duplicate notes on a board into "note ×N" (e.g. a rail tenoned on both ends).
@@ -60,7 +80,7 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
   return out
 }
 
-function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) => string): void {
+function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) => string, endsOf: EndsOf): void {
   switch (joint.type) {
     case 'butt': {
       const p = joint.params
@@ -98,40 +118,33 @@ function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) 
     }
     case 'mortise_tenon': {
       const p = joint.params
-      const frac = p.thickness_fraction ?? 1 / 3
-      let thk = p.thickness ?? frac * b.dims.t
-      if (p.snap_to_tool !== false) thk = Math.round(thk / (1 / 16)) * (1 / 16) // snap 1/16 (§5.6)
-      thk = Math.min(thk, a.dims.t)
-      const sh = p.width_shoulders ?? [3 / 8, 3 / 8]
-      // Width layout mirrors the carve (docs/chunk12-design.md §2/§5), approximated from
-      // board dims: the haunch band replaces its side's shoulder (default L = U/4), and
-      // twin splits the remainder into tenon/gap/tenon thirds.
-      const haunch = p.haunch ?? 'none'
-      let usable = Math.max(0, b.dims.w - (sh[0] ?? 0) - (sh[1] ?? 0))
-      let haunchLen = 0
-      if (haunch !== 'none') {
-        const U = Math.max(0, b.dims.w - Math.min(sh[0] ?? 0, sh[1] ?? 0)) // smaller shoulder survives
-        haunchLen = p.haunch_len ?? U / 4
-        usable = Math.max(0, U - haunchLen)
+      const lay = jointLayout(a, b, p)
+      if (!lay) return
+      const thk = f(lay.tenonThk)
+      const width = (band: [number, number]) => f(band[1] - band[0])
+      const ends = endsOf(b.id)
+      if (lay.loose) {
+        // Both boards are mortised; the loose tenon is its own cut-list row (cutlist.ts).
+        const w = width(lay.tenonBands[0])
+        push(a.id, `mortise ${thk} × ${w}, ${f(lay.depth)} deep`)
+        const size = `${f(lay.depth)} deep for a loose tenon ${w} wide, ${thk} thick`
+        ends.loose.set(size, (ends.loose.get(size) ?? 0) + 1)
+        return
       }
-      const width = p.twin ? usable / 3 : usable
-      // through vs blind: explicit flag wins; else a given depth means blind, otherwise
-      // assume a through tenon (length = the mortised member's thickness).
-      const through = typeof p.through === 'boolean' ? p.through : p.depth == null
-      const length = through ? a.dims.t : (p.depth ?? a.dims.t)
-      const copies = p.twin ? 2 : 1
-      for (let i = 0; i < copies; i++) {
-        push(a.id, `mortise ${f(thk)} × ${f(width)}, ${through ? 'through' : `${f(length)} deep`}`)
-        push(b.id, `tenon ${f(thk)} × ${f(width)} × ${f(length)}`)
+      ends.depth += lay.depth
+      for (const band of lay.tenonBands) {
+        push(a.id, `mortise ${thk} × ${width(band)}, ${lay.through ? 'through' : `${f(lay.depth)} deep`}`)
+        push(b.id, `${lay.stub ? 'stub tenon' : 'tenon'} ${thk} × ${width(band)} × ${f(lay.depth)}`)
       }
-      if (haunch !== 'none') {
-        // §3.4 live derivation: default haunch depth = the governing groove on a
-        // (approximated dims-only as the deepest groove; carve-exact pick needs overlap).
-        const deepest = a.edge_grooves.reduce((d, g) => Math.max(d, g.depth), 0)
-        const depth = p.haunch_depth ?? (deepest > 0 ? deepest : a.dims.t / 3)
-        push(b.id, `${haunch} haunch ${f(haunchLen)} × ${f(depth)}`)
+      if (lay.haunchBand) {
+        // §3.4 live derivation: the haunch is as deep as a's groove on the edge b enters.
+        const depth = p.haunch_depth ?? grooveFacing(a, b)?.depth ?? a.dims.t / 3
+        push(b.id, `${p.haunch} haunch ${width(lay.haunchBand)} × ${f(depth)}`)
+        // Double tenons with a haunch keep their middle third as a stub just as deep.
+        if (lay.gapBand) push(b.id, `stub ${width(lay.gapBand)} × ${f(depth)} between the tenons`)
       }
-      if (p.wedged && through) {
+      const copies = lay.tenonBands.length
+      if (p.wedged && lay.through) {
         const kerfs = p.wedge_kerfs ?? 2
         push(a.id, `flare mortise exit 1/8 per side for wedges`)
         push(b.id, `saw ${kerfs * copies} wedge kerfs, stop 1/2 from shoulder`)
