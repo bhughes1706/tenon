@@ -243,26 +243,28 @@ export function pairJointLayout(
   }
 }
 
-// The layout in world coordinates along the rail's width (b = the rail). Null when the
-// boards don't meet, aren't square to each other, or the joint can't be laid out (a loose
-// tenon without a depth, or stub and loose together — both refused by the precondition).
+// The layout along the rail's width (b = the rail), in inches: world coordinates when the
+// stile is square to the world axes, as ruled boards are. Null when the boards don't meet,
+// aren't square to each other, or the joint can't be laid out (a loose tenon without a
+// depth, or stub and loose together — both refused by the precondition).
 export function jointLayout(a: Board, b: Board, params: MortiseTenonParams): MTLayoutSummary | null {
   const pf = pairFrame(a, b)
   if (!pf.aligned) return null
   const lay = pairJointLayout(a, b, pf, params as unknown as Record<string, unknown>)
   if (!lay) return null
 
-  // Pair frame → world: the world axis the pair frame's width axis runs along, and the
-  // world coordinate along it of a point on the joint's centre line.
+  // Pair frame → one coordinate along the rail's width: the distance along d, the world
+  // direction of the pair frame's width axis, turned to point up its dominant world axis.
+  // A rigid turn of the whole assembly keeps every width (d is a unit vector), and when the
+  // stile is square to the world axes, d = ±that axis and this IS the world coordinate.
   const w = lay.wAxis
   const Ra = eulerXYZToMat3(...a.transform.rot)
-  const j = dominantAxis([Ra[0][w], Ra[1][w], Ra[2][w]])
-  const c = center(lay.R)
-  let base = a.transform.pos[j]
-  for (let k = 0; k < 3; k++) if (k !== w) base += Ra[j][k] * c[k]
+  const d: Vec3 = [Ra[0][w], Ra[1][w], Ra[2][w]]
+  const s = Math.sign(d[dominantAxis(d)]) || 1
+  const base = s * (a.transform.pos[0] * d[0] + a.transform.pos[1] * d[1] + a.transform.pos[2] * d[2])
   const toWorld = (bd: Band): Band => {
-    const p = base + Ra[j][w] * bd[0]
-    const q = base + Ra[j][w] * bd[1]
+    const p = base + s * bd[0]
+    const q = base + s * bd[1]
     return p <= q ? [p, q] : [q, p]
   }
 

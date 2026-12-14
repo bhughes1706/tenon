@@ -189,6 +189,37 @@ describe('loose tenons (designer part A, Task 2)', () => {
     expect(r.rows[r.rows.length - 1]).toBe(row)
   })
 
+  it('a rotated assembly gets the same loose-tenon row', () => {
+    // The same door corner turned 30° about world Z as one piece.
+    const th = (30 * Math.PI) / 180
+    const turn = (bd: Board): Board => {
+      const [x, y, z] = bd.transform.pos
+      const [rx, ry, rz] = bd.transform.rot
+      return {
+        ...bd,
+        transform: {
+          pos: [x * Math.cos(th) - y * Math.sin(th), x * Math.sin(th) + y * Math.cos(th), z],
+          rot: [rx, ry, rz + 30],
+        },
+      }
+    }
+    const turned = model(
+      [turn(left), turn(right), turn(top)],
+      [
+        { ...joint('mortise_tenon', 'brd_left', 'brd_top', LOOSE), id: 'jnt_left' } as Joint,
+        { ...joint('mortise_tenon', 'brd_right', 'brd_top', LOOSE), id: 'jnt_right' } as Joint,
+      ],
+    )
+    const r = generateCutlist(turned, OPTS)
+    const row = r.rows.find((x) => x.notes.some((n) => n.startsWith('loose tenon')))!
+    expect(row.qty).toBe(2)
+    expect(row.finished.l).toBeCloseTo(5 + 15 / 16, 10)
+    expect(row.finished.w).toBeCloseTo(3.375, 10)
+    expect(row.finished.t).toBeCloseTo(0.5, 10)
+    const rail = r.rows.find((x) => x.boardIds.includes('brd_top'))!
+    expect(rail.notes).toContain('mortise each end 3 deep for a loose tenon 3-3/8 wide, 1/2 thick')
+  })
+
   it('the rail and stiles get their loose-tenon mortise notes', () => {
     const r = generateCutlist(both(), OPTS)
     const rail = r.rows.find((row) => row.boardIds.includes('brd_top'))!

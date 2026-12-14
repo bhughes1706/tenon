@@ -226,6 +226,26 @@ describe('machiningNotes', () => {
     ])
   })
 
+  it('a rotated assembly notes the same sizes as an unrotated one', () => {
+    // A 30 × 2 × 1-1/2 stile and a 20 × 3 × 3/4 rail standing on its top edge, entering it
+    // by 1 (blind), turned `deg` about world Z as one piece.
+    const notesAt = (deg: number) => {
+      const th = (deg * Math.PI) / 180
+      const stile = board({ id: 'brd_a', dims: { l: 30, w: 2, t: 1.5 }, transform: { pos: [0, 0, 0], rot: [0, 0, deg] } })
+      const rail = board({
+        id: 'brd_b',
+        dims: { l: 20, w: 3, t: 0.75 },
+        transform: { pos: [-10 * Math.sin(th), 10 * Math.cos(th), 0], rot: [0, 0, 90 + deg] },
+      })
+      const n = machiningNotes(model([stile, rail], [joint('mortise_tenon', 'brd_a', 'brd_b', { depth: 1 })]))
+      return { a: n.get('brd_a'), b: n.get('brd_b') }
+    }
+    const flat = notesAt(0)
+    expect(flat.a).toEqual(['mortise 1/4 × 2-1/4, 1 deep'])
+    expect(flat.b).toEqual(['tenon 1/4 × 2-1/4 × 1', '19 between shoulders'])
+    expect(notesAt(30)).toEqual(flat)
+  })
+
   it('ignores disabled joints and missing board refs', () => {
     const a = board({ id: 'brd_a', dims: { l: 30, w: 2, t: 1.5 } })
     const b = board({ id: 'brd_b', dims: { l: 20, w: 3, t: 0.75 } })

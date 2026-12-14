@@ -147,6 +147,31 @@ describe('jointLayout — the pocket door corners', () => {
   })
 })
 
+describe('jointLayout — a rotated assembly', () => {
+  it('band widths do not depend on how the whole assembly is turned', () => {
+    // The top-rail corner turned 30° about world Z as one piece: still square to each other.
+    const th = (30 * Math.PI) / 180
+    const turn = (bd: Board): Board => {
+      const [x, y, z] = bd.transform.pos
+      const [rx, ry, rz] = bd.transform.rot
+      return {
+        ...bd,
+        transform: {
+          pos: [x * Math.cos(th) - y * Math.sin(th), x * Math.sin(th) + y * Math.cos(th), z],
+          rot: [rx, ry, rz + 30],
+        },
+      }
+    }
+    const top = rail('brd_top', 5, 25, ['bottom'])
+    const lay = jointLayout(turn(stile), turn(top), mt({ ...TENON, haunch: 'square' }))!
+    const t = lay.tenonBands[0]
+    expect(t[1] - t[0]).toBeCloseTo(3.375, 9)
+    expect(lay.haunchBand![1] - lay.haunchBand![0]).toBeCloseTo(1.125, 9)
+    expect(lay.shoulders.lo).toBeCloseTo(0.5, 9)
+    expect(lay.shoulders.hi).toBeCloseTo(0, 9)
+  })
+})
+
 describe('jointLayout — stub tenons', () => {
   // A ¾″ stile along x with a 3/8-deep, 1/4-wide panel groove on its top edge (+y); the
   // rail stands on it (length along y) and its end sits 3/8 into the stile.
