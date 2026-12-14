@@ -7,6 +7,7 @@ import {
   applyOpsCommit, createModel, deleteModel, getCutlist, loadModel, updateModelMeta,
 } from '../lib/modelService.js'
 import { renderModelView, RENDER_VIEWS, type RenderView } from '../lib/renderView.js'
+import { LibraryError } from '../lib/library.js'
 
 // Thin REST adapters over lib/modelService.ts (chunk 11) — the same service backs
 // the MCP model tools, so REST and MCP cannot drift (§11 "same §4.2 response shape").
@@ -29,10 +30,26 @@ router.get('/:id', (req, res) => {
   res.json({ ...row, doc: JSON.parse(row.doc as string) })
 })
 
+// POST /api/models { name, job_id?, from_library_id? } — an empty model, or the job's own copy of
+// a library item (a door from the Doors shelf; it opens as a new piece in the job and nothing
+// else is touched). 400 for a library item that is a hardware type, 404 for an unknown item.
 router.post('/', (req, res) => {
-  const { name, job_id } = req.body as Record<string, string | undefined>
-  if (!name) return res.status(400).json({ error: 'name is required' })
-  res.status(201).json(createModel(name, job_id ?? null).row)
+  const { name, job_id, from_library_id } = req.body as Record<string, unknown>
+  if (!name || typeof name !== 'string') return res.status(400).json({ error: 'name is required' })
+  if (from_library_id != null && typeof from_library_id !== 'string') {
+    return res.status(400).json({ error: 'from_library_id must be a library item id (lib_...); list_library shows them' })
+  }
+  if (job_id != null) {
+    if (typeof job_id !== 'string' || !getDb().prepare('SELECT id FROM jobs WHERE id = ?').get(job_id)) {
+      return res.status(400).json({ error: 'unknown job_id — GET /api/jobs lists the jobs a model can go in' })
+    }
+  }
+  try {
+    res.status(201).json(createModel(name, job_id ?? null, from_library_id ?? null).row)
+  } catch (e) {
+    if (e instanceof LibraryError) return res.status(e.status).json({ error: e.message })
+    throw e
+  }
 })
 
 // PATCH meta only — board/joint edits go through /ops (§10). `job_id` distinguishes

@@ -45,7 +45,7 @@ tenon/
 - Transforms: `pos: [x,y,z]` inches; `rot: [rx,ry,rz]` Euler XYZ, degrees. Human- and Claude-readable; converted to quaternions internally for rendering. Rotation snaps: 90°/45°/15°.
 
 ### 2.3 IDs
-Prefixed nanoid (10 chars): `brd_`, `jnt_`, `mdl_`, `job_`, `cli_`, `pht_`, `bid_`, `spc_`, `tlg_` (time log), `nte_` (note).
+Prefixed nanoid (10 chars): `brd_`, `jnt_`, `mdl_`, `job_`, `cli_`, `pht_`, `bid_`, `spc_`, `tlg_` (time log), `nte_` (note), `opn_` (opening, §3.6), `hwp_` (hardware placed on a part, §3.6), `lib_` (library item, §9).
 
 ### 2.4 The core modeling convention — overlap = engagement
 Boards are modeled at **physical size** (a tenoned rail's length includes its tenons) and positioned **overlapping** their mates. A joint is a typed relationship that *resolves* an overlap into joinery:
@@ -69,12 +69,15 @@ One model per design. Attached to a job (`job_id`) or standalone (library/templa
 {
   "id": "mdl_x7Kq2mPv01",
   "rev": 42,                      // optimistic concurrency, see §3.3
-  "doc_version": 1,               // document format version — independent of DB schema, see §16.1
+  "doc_version": 2,               // document format version — independent of DB schema, see §16.1; 1 = no rules layer (§3.6)
   "name": "Hall table",
   "units": "in",                  // fixed "in" for v1; field reserved
   "boards": [ Board, ... ],
   "joints": [ Joint, ... ],
   "groups": [ { "id": "grp_..", "name": "left leg assembly", "members": ["brd_..", ...] } ],
+  "piece": { ... } | null,        // the piece's outside box, named numbers and origin — see §3.6
+  "openings": [ Opening, ... ],   // spaces the panels fill — see §3.6
+  "hardware": [ HardwarePlacement, ... ],   // pulls, hinges and hangers on parts — see §3.6
   "meta": { "notes": "", "created_at": "...", "updated_at": "..." }
 }
 ```
@@ -94,7 +97,13 @@ One model per design. Attached to a job (`job_id`) or standalone (library/templa
   "tags": ["leg"],
   "locked": false,
   "glue_up": null,                          // null | { max_strip_width: 5.5, strips: 3 } — see note
-  "edge_grooves": []                        // [ EdgeGroove, ... ] — board-level features, see §3.4
+  "edge_grooves": [],                       // [ EdgeGroove, ... ] — board-level features, see §3.4
+  "sawn": "flat",                           // "flat" | "quarter" — which shrinkage figure panel movement uses, see §3.4
+  "panel_fit": null,                        // null | { groove_depth, groove_width?, cut_at: "dry"|"mid"|"humid" } — floating-panel sizing, §3.4
+  "place": null,                            // null = free (an absolute position); else where the part goes — §3.6
+  "links": {},                              // field path → the named number it follows, e.g. { "dims.w": "stile_w" } — §3.6
+  "generated": null,                        // { from, index } on a copy the rules made; never edited, never saved — §3.6
+  "shape_note": null                        // a shape Tenon can't draw yet (an arch, a curve): the cut list says "Shaped later"
 }
 ```
 
@@ -121,7 +130,15 @@ Not all machining relationships are two-board joints. An edge groove on a stile 
 }
 ```
 
-The `mortise_tenon` joint's `haunch` param references `haunch_depth` = the governing `edge_groove.depth` on the stile — this is now a live derivation, not a magic number. Panel auto-sizing: opening width/height + 2 × groove depth − movement gap. Movement gap = `panel.dims.w_or_h × species.shrink_tan_pct × 0.6` (60% of tangential, flat-sawn estimate). Emitted as a cut-list note; the movement lint becomes sizing math rather than just a warning.
+The `mortise_tenon` joint's `haunch` param references `haunch_depth` = the governing `edge_groove.depth` on the stile — this is now a live derivation, not a magic number. Panel auto-sizing: the blank is the opening + 2 × groove depth, less the movement gap across the grain and less ⅛″ along it (1/16″ of clearance at each end, so the shoulders close). Movement is a **seasonal swing**, not a full drying-out from green:
+
+- **Coefficient** = shrinkage % ÷ 100 ÷ 30 (shrinkage per point of moisture content; fibre saturation is about 30%). The shrinkage is the species' tangential figure for flat-sawn stock and its radial figure for quartersawn stock (`board.sawn`); a species with no radial figure falls back to tangential.
+- **Movement** = the opening across the grain × coefficient × the seasonal swing (setting `seasonal_mc_swing`, default 4 percentage points). The opening is rounded to the nearest 1/32″ first and the movement **up** to 1/16″, so every term of a sum shown on the screen is a number a ruler reads and the sum equals the cut list exactly.
+- **Moisture when cut** (`panel_fit.cut_at`) sets how much of the movement the blank leaves out: all of it cut dry (the default), half cut in between, none cut humid.
+- **Bearing**: at its driest, a centred (pinned) panel holds groove depth − movement ÷ 2 in each groove. A panel that moves up and down and is not pinned settles onto the bottom groove and holds only groove depth − movement at the top. Under ¼″ in a groove is the `PANEL_SHALLOW_IN_GROOVE` warning, which suggests quartersawn stock, a deeper groove or narrower panels.
+- A panel thicker than the groove is wide has its edge rabbeted to a tongue as thick as the groove, groove depth + ⅛″ wide.
+
+Each of these is emitted as a cut-list note, so the movement lint is sizing math rather than just a warning.
 
 ### 3.5 Edge profiles (router mode, board-level features)
 
@@ -164,6 +181,32 @@ Two writers exist: the PWA and Claude (MCP). Every mutating call carries `expect
 
 **Undo stack rule:** a remote op received via SSE (i.e. applied by Claude, not the local PWA session) **invalidates the local undo stack** — the client clears it and shows a toast ("Model updated externally — undo history cleared"). Attempting to invert a local op against state that has since been mutated remotely produces incorrect geometry; clearing is crude but correct. CRDT-shaped undo-across-writers is explicitly out of scope.
 
+### 3.6 The rules layer (`doc_version` 2)
+
+A part can remember where it goes. A rules layer sits in the model document, and a pure evaluator in `core` (`evaluateRules`) rewrites rule-driven board sizes and positions, and regenerates repeated copies, after every op batch. The stored document holds the **evaluated** boards and joints, so the geometry worker, joints, lint, cut list, `render_view` and `get_model` keep reading `boards` and `joints` exactly as before. A version 1 document loads with `piece: null`, no openings, no hardware and every board free (`place: null`), and behaves as it always did.
+
+```jsonc
+"piece": {                          // null until set_piece_size
+  "size": [42, 80, 1.75],           // the outside box [w, h, d] in inches: world X, Y, Z from the origin
+  "numbers": [ { "name": "stile_w", "label": "Stile width", "value": 5, "group": "Frame" } ],   // named numbers
+  "from": { "library_id": "lib_..", "name": "Three-panel door" }   // or null: "Your copy of ... from the Doors shelf"
+},
+"openings": [
+  { "id": "opn_..", "name": "Panels", "kind": "repeat_gaps", "of": "brd_.." },   // the count + 1 gaps of that board's repeat
+  { "id": "opn_..", "name": "..", "kind": "rect", "plane": "xz", "lo": [Anchor, Anchor], "hi": [Anchor, Anchor] }
+],
+"hardware": [ { "id": "hwp_..", "type": HardwareType, "on": "brd_..", "face": "front",
+                "u": { "from": "min", "dist": 10 }, "v": { "from": "min", "dist": 36 } } ]
+```
+
+- **Anchor** `{ of: "piece" | "brd_..", at: "min" | "max" | "mid" }`: an extent of the piece's box or of a board, on one world axis.
+- **`place`** on a board: `{ kind: "axes", x, y, z }` (one rule per world axis: `at` = position only, `span` = position and size, `repeat` = `count` copies with equal gaps), `{ kind: "mirror", of, axis }`, or `{ kind: "fills", opening, fit: "groove", across? }` (a panel sized to its opening and the frame's groove).
+- **`links`** on a board or joint: field path → named number (`{ "dims.w": "stile_w", "params.depth": "tenon_len" }`). Changing the number changes every field that follows it. Number names are lowercase letters, digits and underscores.
+- **Hidden length.** A rail spanning two stiles gets the engagement its joint asks for at each end (tenon length, groove depth for a stub tenon, 0 for a butt or loose tenon), so changing a rail's joint changes its length.
+- **`generated`** marks a copy the evaluator made from a repeat: `{ from, index }`, id `<source id>__<k>`. Copies are rebuilt on every evaluation, refused as op targets (change the source), and left out when a piece is saved to the library. Ids supplied on creation may not contain `__`.
+- **Hardware** `u` and `v` are distances from the piece's outside box (not the board's own edges), on the face's two in-plane world axes. A **HardwareType** is `{ name, kind: butt_hinge|knob|bar_pull|pocket_hanger|flush_pull|edge_pull, size: [u, v, out], unit_cost, supplier }`. Hardware placed on a part also writes the job's hardware list (§9, `hardware.from_drawing`).
+- **Evaluation is one-way**, in dependency order, within the limits of §6 (at most 100 boards and 200 joints). A refusal is a `RuleError { code, msg, boards?, joints? }` that names the parts and says what to change: stiles wider than half the door, a count below 1, a cycle, a blind tenon as long as the stile is wide.
+
 ---
 
 ## 4. Ops API (the parametric edit channel)
@@ -184,12 +227,27 @@ All mutations — from the PWA UI and from Claude — flow through one validated
 | `remove_joint` | `id` | |
 | `group` / `ungroup` | member ids / group id | Groups move as a unit in UI; no geometric meaning |
 | `set_model_meta` | `patch` (name/notes) | |
+| `set_piece_size` | `size: [w, h, d]` | The piece's outside box (§3.6); creates the piece when there is none |
+| `set_number` | `name, value, label?, group?` | Creates or sets a named number; `label` required when new |
+| `remove_number` | `name` | Refused while a part or joint still follows it |
+| `set_placement` | `id, place \| null` | Where a board goes (`axes`, `mirror` or `fills`); `null` sets it free, keeping its sizes |
+| `set_links` | `target` (`brd_` or `jnt_`), `links: { path: name \| null }` | Fields that follow named numbers; `null` removes a link |
+| `add_opening` / `remove_opening` | `opening` (id optional) / `id` | Removing is refused while a panel still fills it |
+| `add_hardware` / `update_hardware` / `remove_hardware` | `placement` (id optional) / `id, patch` / `id` | A pull, hinge or hanger on a face of a board; refused on a floating panel and on a generated copy; a pull over a tenon is a warning (`HARDWARE_OVER_TENON`) |
+
+Notes on the rule ops (§3.6):
+
+- Removing a board that other parts anchor to, mirror, open or hold hardware for is refused, listing every dependent by name.
+- `transform_board` or a dims update on a board whose placement drives it is refused: set it free first with `set_placement` (`null`).
+- An op naming a generated copy is refused; change its source.
+- In `update_joint` params, `null` clears a param back to its default.
+- Every batch is applied and **evaluated** before it is accepted, so the batch that would leave the piece with impossible sizes is refused whole.
 
 ### 4.2 Validation pipeline (every op, both clients)
 
 1. **Schema** — zod schemas in `core`, shared verbatim with MCP tool input schemas.
 2. **Referential integrity** — ids exist; joint `a ≠ b`.
-3. **Joint validation** — type-specific geometric preconditions (§5 per-type "requires" row). Failure → op rejected with a machine-readable reason (Claude can self-correct).
+3. **Rules and joint validation** — the batch is applied to a copy and the rules layer (§3.6) evaluated: a refusal (`RuleError`) rejects the whole batch, naming the parts and what to change. Then the type-specific geometric preconditions (§5 per-type "requires" row). Failure → op rejected with a machine-readable reason (Claude can self-correct).
 4. **Evaluation** — geometry recomputed for affected boards (§6); returns updated meshes + warnings.
 
 Response shape (shared by REST and MCP):
@@ -200,7 +258,8 @@ Response shape (shared by REST and MCP):
   "rev": 43,
   "applied": ["op result ids..."],
   "warnings": [ { "code": "UNRESOLVED_COLLISION", "boards": ["brd_a","brd_b"], "msg": "..." } ],
-  "errors": []                    // non-empty only when ok:false; nothing applied (ops are transactional per call)
+  "errors": [],                   // non-empty only when ok:false; nothing applied (ops are transactional per call)
+  "rule_errors": []               // RuleError { code, msg, boards?, joints? }: what the rules refused, beside its string in errors; also refusals the model already had before this batch, still standing
 }
 ```
 
@@ -375,6 +434,16 @@ CREATE TABLE models (
   doc TEXT NOT NULL,                     -- JSON model document (§3)
   thumbnail TEXT, created_at TEXT, updated_at TEXT
 );
+CREATE TABLE library_items (              -- the library (migration 006): pieces and hardware types kept for reuse
+  id TEXT PRIMARY KEY,                    -- lib_...
+  shelf TEXT NOT NULL CHECK (shelf IN ('doors','cases','drawers','parts','hardware')),
+  name TEXT NOT NULL,
+  doc TEXT NOT NULL,                      -- a piece: model document (§3) without generated copies, rev 0, no job; hardware: one HardwareType
+  thumbnail TEXT, created_at TEXT, updated_at TEXT
+);
+-- Seeded on server start, when the table is empty: the starter doors (three-panel, Shaker cabinet, slab) and the starter hardware.
+-- A model made from an item (create_model from_library_id) is the job's own deep copy: it keeps the item's ids, gets a new mdl_ id,
+-- rev 0 and a fresh meta, and records `piece.from = { library_id, name }`. Saving over or deleting an item never reaches a model made from it.
 CREATE TABLE model_snapshots (            -- safety net: snapshot every 25 revs + on demand
   model_id TEXT, rev INTEGER, doc TEXT, created_at TEXT, PRIMARY KEY (model_id, rev)
 );
@@ -397,7 +466,8 @@ CREATE TABLE hardware (
   unit TEXT DEFAULT 'ea',                -- ea | pair | set | box | ft
   unit_cost REAL,                        -- NULL = to be quoted
   supplier TEXT,
-  notes TEXT
+  notes TEXT,
+  from_drawing INTEGER NOT NULL DEFAULT 0  -- 1 = written by the drawing (hardware on parts, §3.6), rewritten on every commit; 0 = entered by hand
 );
 -- bids, bid_line_items: phase-4 spec addendum. Labor line items use the same category enum as time_logs.
 CREATE TABLE bits (                        -- router bit inventory (§3.5), seeded + user-editable, mirrors species
@@ -435,9 +505,10 @@ Backups: nightly cron — `sqlite3 .backup` + `rsync` of `data/photos` to a seco
 |---|---|
 | `/api/jobs`, `/api/jobs/:id` | GET, POST, PATCH |
 | `/api/clients`, `/api/clients/:id` | GET, POST, PATCH |
-| `/api/models`, `/api/models/:id` | GET, POST, PATCH (meta only) |
+| `/api/models`, `/api/models/:id` | GET, POST `{ name, job_id?, from_library_id? }`, PATCH (meta only) |
 | `/api/models/:id/ops` | POST `{ expected_rev, ops: Op[] }` → §4.2 response |
 | `/api/models/:id/cutlist` | GET |
+| `/api/library?shelf=`, `/api/library/:id` | GET; POST `{ shelf, name, model_id? \| hardware_type?, replace_id? }` (exactly one of the two); PATCH `{ name }`; DELETE |
 | `/api/jobs/:id/photos` | GET, POST (multipart) |
 | `/api/photos/:id`, `/:id/thumb` | GET (static), DELETE |
 | `/api/jobs/:id/hardware`, `/api/hardware/:id` | GET, POST, PATCH, DELETE |
@@ -468,7 +539,10 @@ Same process, `https://mini-canterbury.<tailnet>.ts.net/mcp` (Streamable HTTP) �
 | `upload_photo` | `job_id, image (base64), caption?` | photo row |
 | `list_models` | `job_id?` | id, name, rev, board/joint counts |
 | `get_model` | `model_id` | model document (§3) |
-| `create_model` | `name, job_id?` | model |
+| `create_model` | `name, job_id?, from_library_id?` | model (empty, or the job's own copy of a library item) |
+| `list_library` | `shelf?` | items (id, shelf, name, dates; a hardware item carries its type) |
+| `get_library_item` | `id` | item with its doc |
+| `save_to_library` | `shelf, name, model_id? \| hardware_type?, replace_id?` | item (exactly one of `model_id`, `hardware_type`) |
 | `apply_model_ops` | `model_id, expected_rev, ops: Op[]` | §4.2 response |
 | `get_cutlist` | `model_id` | rows + bf/cost totals |
 | `render_view` | `model_id, view: "iso"\|"front"\|"top"\|"right", highlight?: ids` | **image content block** (PNG) |
@@ -493,15 +567,15 @@ Design rule for every tool: **errors must teach** — a failed op returns what w
 
 - Compound-angle joinery (relative rotations limited to 90° multiples; miters via §5.9 cut-level handling).
 - Curved/shaped parts, turnings, sculpted work. Boards are prisms. (Tier-1 profiles/revolves are a phase-3.5 addition, not v1.)
-- Constraint solver / mate-driven assembly (placement-driven only; snapping assists, never solves).
+- ~~Constraint solver / mate-driven assembly (placement-driven only; snapping assists, never solves).~~ Reversed: a limited, one-way rule evaluator (§3.6) now places parts; see `docs/superpowers/specs/2026-12-13-new-designer-design.md` §8. Still not a general solver.
 - Stock-layout cutting diagrams — deferred to v2 (OpenCutList-class feature, large and separable).
 - CNC export (STEP/DXF) — permanently out per requirements.
 - Multi-user, auth, sharing.
 - Profile modeling (ogees, roundovers) — machining notes on the cut list, not geometry.
 - **Invoicing and payment processing** — QuickBooks-shaped problem, poor build ROI. `deposit_pct` / `payment_status` on the `jobs` table (§9) covers operational tracking; full AR is an explicit non-goal.
-- **Dimensioned shop drawings** — `render_view` produces pictures; auto-dimension placement on orthographic views is a hard layout problem. The cut list + machining notes carry shop-floor information in v1. Dimensioned DXF/PDF drawings are a **v2 candidate** — all the underlying data exists in the model, the feature is separable.
+- ~~**Dimensioned shop drawings** — `render_view` produces pictures; auto-dimension placement on orthographic views is a hard layout problem. The cut list + machining notes carry shop-floor information in v1. Dimensioned DXF/PDF drawings are a **v2 candidate** — all the underlying data exists in the model, the feature is separable.~~ Reversed for the screen: interactive dimensions on the drawing are now central; see `docs/superpowers/specs/2026-12-13-new-designer-design.md` §8. Printed, fully dimensioned drawings (DXF/PDF) remain a **v2 candidate**.
 
-**v2 candidate list** (decisions made, scope fenced): dimensioned shop drawings, stock-layout / cutting diagrams, multi-piece glue-up form design, estimate-vs-actual calibration report (hours bid vs logged by category), shop-stock inventory layer on species.
+**v2 candidate list** (decisions made, scope fenced): printed dimensioned shop drawings, stock-layout / cutting diagrams, multi-piece glue-up form design, estimate-vs-actual calibration report (hours bid vs logged by category), shop-stock inventory layer on species.
 
 ---
 

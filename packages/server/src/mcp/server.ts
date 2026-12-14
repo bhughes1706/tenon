@@ -13,7 +13,10 @@ import {
 } from '../lib/modelService.js'
 import { renderModelView, RENDER_VIEWS } from '../lib/renderView.js'
 import {
-  makeJobId, makeClientId, makeNoteId, makeTimeLogId, makePhotoId,
+  LIBRARY_SHELVES, LibraryError, getLibraryItem, listLibrary, saveToLibrary, unknownItemMessage,
+} from '../lib/library.js'
+import {
+  makeJobId, makeClientId, makeNoteId, makeTimeLogId, makePhotoId, HardwareTypeSchema,
 } from '@tenon/core'
 
 // §16.6: append mutating tool calls to mcp-audit.log (pino NDJSON).
@@ -304,11 +307,85 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
 
   // ── create_model ──────────────────────────────────────────────────────────
   server.registerTool('create_model', {
-    description: 'Create an empty parametric model, optionally attached to a job. Returns the model row incl. id and rev 0.',
-    inputSchema: { name: z.string().min(1), job_id: z.string().optional() },
-  }, async ({ name, job_id }) => {
-    auditLog.info({ tool: 'create_model', name, job_id }, 'mcp mutating call')
-    return { content: [text(createModel(name, job_id ?? null).row)] }
+    description:
+      'Create a parametric model, optionally attached to a job. Returns the model row incl. id and rev 0. ' +
+      'Empty by default; with from_library_id it is the job\'s own copy of a library item (a door from the ' +
+      'Doors shelf — list_library shows the ids): the item\'s boards, joints, openings and hardware keep ' +
+      'their ids, piece.from says where it came from, and later edits to the library item never reach it. ' +
+      'A hardware item is refused (it goes on a part with add_hardware). When the job already holds models, ' +
+      'the new one is a new piece beside them; none of them is touched.',
+    inputSchema: {
+      name: z.string().min(1),
+      job_id: z.string().optional(),
+      from_library_id: z.string().optional(),
+    },
+  }, async ({ name, job_id, from_library_id }) => {
+    auditLog.info({ tool: 'create_model', name, job_id, from_library_id }, 'mcp mutating call')
+    if (job_id && !getDb().prepare('SELECT id FROM jobs WHERE id = ?').get(job_id)) {
+      return err('job not found — use list_jobs for valid ids')
+    }
+    try {
+      return { content: [text(createModel(name, job_id ?? null, from_library_id ?? null).row)] }
+    } catch (e) {
+      if (e instanceof LibraryError) return err(e.message)
+      throw e
+    }
+  })
+
+  // ── Library tools (designer part A, Task 11) ──────────────────────────────
+  // Thin adapters over lib/library.ts — the SAME service the REST routes use.
+
+  // ── list_library ──────────────────────────────────────────────────────────
+  server.registerTool('list_library', {
+    description:
+      'List the library\'s items: pieces (shelves doors, cases, drawers, parts) and hardware types (shelf ' +
+      'hardware), oldest first. Optionally one shelf. Each item has id (lib_...), shelf, name and dates; a ' +
+      'hardware item also carries its type as hardware_type. Use get_library_item for a piece\'s document and ' +
+      'create_model with from_library_id to make a model from one.',
+    inputSchema: { shelf: z.enum(LIBRARY_SHELVES).optional() },
+  }, async ({ shelf }) => {
+    return { content: [text(listLibrary(shelf))] }
+  })
+
+  // ── get_library_item ──────────────────────────────────────────────────────
+  server.registerTool('get_library_item', {
+    description:
+      'Get a library item by id, with its doc: a piece\'s model document (generated copies left out; the ' +
+      'rules make them again) or a hardware item\'s hardware type.',
+    inputSchema: { id: z.string() },
+  }, async ({ id }) => {
+    const item = getLibraryItem(id)
+    if (!item) return err(unknownItemMessage(id))
+    return { content: [text(item)] }
+  })
+
+  // ── save_to_library ───────────────────────────────────────────────────────
+  server.registerTool('save_to_library', {
+    description:
+      'Put something on a library shelf. Give exactly one of model_id (a piece from a job, for the doors, ' +
+      'cases, drawers or parts shelf) and hardware_type (for the hardware shelf). The piece is stored as its own ' +
+      'copy — the model stays as it is — without the rules\' generated copies, at rev 0, and is refused while ' +
+      'the rules are refusing it. replace_id overwrites that item (same id) instead of adding one; models ' +
+      'already made from it are not touched. Returns the item.',
+    inputSchema: {
+      shelf: z.enum(LIBRARY_SHELVES),
+      name: z.string().min(1),
+      model_id: z.string().optional(),
+      hardware_type: HardwareTypeSchema.optional(),
+      replace_id: z.string().optional(),
+    },
+  }, async ({ shelf, name, model_id, hardware_type, replace_id }) => {
+    auditLog.info({ tool: 'save_to_library', shelf, name, model_id, replace_id }, 'mcp mutating call')
+    try {
+      return {
+        content: [text(saveToLibrary({
+          shelf, name, modelId: model_id, hardwareType: hardware_type, replaceId: replace_id,
+        }))],
+      }
+    } catch (e) {
+      if (e instanceof LibraryError) return err(e.message)
+      throw e
+    }
   })
 
   // ── apply_model_ops ───────────────────────────────────────────────────────

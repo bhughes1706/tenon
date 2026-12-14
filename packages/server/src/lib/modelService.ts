@@ -14,6 +14,7 @@ import {
 import type { Model, OpResult, Warning, CutlistOpts, CutlistResult, CutlistSpecies } from '@tenon/core'
 import { scheduleThumbnail } from './thumbnail.js'
 import { syncDrawingHardware } from './hardwareSync.js'
+import { LibraryError, getLibraryItem, pieceFromLibraryItem, unknownItemMessage } from './library.js'
 
 // Snapshot every 25 revisions — automatic safety net (§16.2 / §9)
 const SNAPSHOT_INTERVAL = 25
@@ -39,15 +40,37 @@ export interface ModelRow {
   updated_at: string
 }
 
-export function createModel(name: string, jobId?: string | null): { row: ModelRow & { doc: Model } } {
+// A new model: empty, or — with `fromLibraryId` — the job's own copy of a library item (a door
+// from the Doors shelf). The copy keeps the item's ids, gets a new model id, rev 0 and a fresh
+// meta, remembers where it came from in piece.from, and is evaluated (library.ts,
+// pieceFromLibraryItem). It never reads the library again, so library edits can't reach it.
+// Throws a LibraryError (with the HTTP status for REST) for an unknown item, a hardware item,
+// or an item that can't be read; the callers turn it into their own refusal.
+export function createModel(
+  name: string,
+  jobId?: string | null,
+  fromLibraryId?: string | null,
+): { row: ModelRow & { doc: Model } } {
   const db = getDb()
   const id = makeModelId()
   const now = new Date().toISOString()
-  const model = makeEmptyModel(id, name)
-  db.prepare(
-    'INSERT INTO models (id, job_id, name, rev, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, jobId ?? null, name, 0, JSON.stringify(model), now, now)
+  let model: Model
+  if (fromLibraryId) {
+    const item = getLibraryItem(fromLibraryId)
+    if (!item) throw new LibraryError(unknownItemMessage(fromLibraryId), 404)
+    model = pieceFromLibraryItem(item, name, id, now)
+  } else {
+    model = makeEmptyModel(id, name)
+  }
+  db.transaction(() => {
+    db.prepare(
+      'INSERT INTO models (id, job_id, name, rev, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, jobId ?? null, name, 0, JSON.stringify(model), now, now)
+    // A piece that came with hardware puts it on the job's list, as a commit would.
+    if (jobId && model.hardware.length > 0) syncDrawingHardware(db, id)
+  })()
   emitSse('model_changed', { id, event: 'created' })
+  if (model.boards.length > 0) scheduleThumbnail(id)
   return {
     row: { id, job_id: jobId ?? null, name, rev: 0, doc: model, thumbnail: null, created_at: now, updated_at: now },
   }
