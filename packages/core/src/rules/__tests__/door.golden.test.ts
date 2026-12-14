@@ -270,16 +270,25 @@ describe('the pocket door, golden', () => {
     expect(warnings).not.toContain('JOINT_PRECONDITION_FAILED')
   })
 
-  it('a slab door is one glued-up board the size of the door', () => {
+  it('a slab door is one glued-up board the size of the door, and follows it', () => {
     const m = starter('Slab door')
     expect(m.boards).toHaveLength(1)
-    const box = worldAABB(m.boards[0])
     const round = (v: number) => Math.round(v * 1e9) / 1e9 + 0 // + 0 makes −0 a plain 0
-    expect(box.min.map(round)).toEqual([0, 0, 0])
-    expect(box.max.map(round)).toEqual([15, 30, 0.75])
+    const fills = (doc: Model, size: [number, number, number]) => {
+      const box = worldAABB(doc.boards[0])
+      expect(box.min.map(round)).toEqual([0, 0, 0])
+      expect(box.max.map(round)).toEqual(size)
+    }
+    fills(m, [15, 30, 0.75])
     const row = generateCutlist(m, OPTS).rows[0]
     expect(row.qty).toBe(3)
     expect(row.finished).toEqual({ l: 30, w: 5, t: 0.75 })
+
+    // Resized, it follows: stood on end, its length runs up the door and its width across.
+    const resized = change(m, [{ op: 'set_piece_size', size: [18, 32, 0.75] }])
+    expect(resized.boards).toHaveLength(1)
+    expect(get(resized, 'brd_slab').dims).toEqual({ l: 32, w: 18, t: 0.75 })
+    fills(resized, [18, 32, 0.75])
   })
 
   it('starters build without refusals', () => {
@@ -303,7 +312,7 @@ describe('the pocket door, golden', () => {
     expect(STARTER_HARDWARE.map((h) => [h.name, h.kind, h.size])).toEqual([
       ['Pocket door hanger', 'pocket_hanger', [3, 1.5, 1.5]],
       ['Flush cup pull, 2″ round', 'flush_pull', [2, 2, 0.125]],
-      ['Edge pull', 'edge_pull', [1, 3.5, 0.125]],
+      ['Edge pull', 'edge_pull', [3.5, 1, 0.125]], // on the edge: 3½″ up, 1″ through the door
       ['Butt hinge, 3″', 'butt_hinge', [3, 1, 0.125]],
       ['Knob, 1¼″', 'knob', [1.25, 1.25, 1.125]],
       ['Bar pull, 5″', 'bar_pull', [5.5, 0.5, 1.25]],
