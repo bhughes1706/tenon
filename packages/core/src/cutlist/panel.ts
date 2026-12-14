@@ -8,8 +8,9 @@
 // Movement. The panel swells and shrinks with the seasons, not from green to oven-dry:
 //   coefficient = shrink% ÷ 100 ÷ 30      (shrinkage per point of moisture; fibre saturation ≈ 30%)
 //   raw         = opening × coefficient × seasonal swing   (settings `seasonal_mc_swing`, default 4 points)
-// `shrink%` is the species' radial figure for quartersawn stock (`board.sawn: 'quarter'`) and
-// its tangential figure otherwise. The movement is rounded UP to 1/16″ (a ruler can show it),
+// `shrink%` is the species' radial figure for quartersawn stock (`board.sawn: 'quarter'`, falling
+// back to the tangential figure when the species has no radial one) and its tangential figure
+// otherwise. The movement is rounded UP to 1/16″ (a ruler can show it),
 // and the opening to the nearest 1/32″ first, so every term of the sum is a number a woodworker
 // can read off a rule and the sum a screen shows is exactly the number in the cut list.
 //
@@ -24,7 +25,7 @@
 // panel that moves up and down settles onto the bottom groove, which leaves only
 // `groove depth − movement` at the top (negative: it would leave the top groove).
 //
-// Species unknown or missing a shrinkage figure → movement 0 (still sized to fill the groove;
+// Species unknown or missing every shrinkage figure → movement 0 (still sized to fill the groove;
 // UNKNOWN_SPECIES already flags the missing data elsewhere in the cut list).
 //
 // A board without `panel_fit` (including non-floating panels, e.g. a glued-up tabletop with
@@ -88,7 +89,12 @@ export function fitPanel(
   const alongGrainAxis: 'l' | 'w' = crossGrainAxis === 'w' ? 'l' : 'w'
 
   const opening = { l: round32(board.dims.l), w: round32(board.dims.w) }
-  const shrinkPct = board.sawn === 'quarter' ? species?.shrink_rad_pct : species?.shrink_tan_pct
+  // Quartersawn stock moves by the radial figure; a species with no radial data falls back to
+  // the tangential one (larger, so the safe side) rather than being treated as not moving.
+  const shrinkPct =
+    board.sawn === 'quarter'
+      ? (species?.shrink_rad_pct ?? species?.shrink_tan_pct)
+      : species?.shrink_tan_pct
   const movement =
     typeof shrinkPct === 'number' ? ceil16(opening[crossGrainAxis] * (shrinkPct / 100 / 30) * mcSwing) : 0
   const movementGap = movement * CUT_AT_FRACTION[board.panel_fit.cut_at ?? 'dry']

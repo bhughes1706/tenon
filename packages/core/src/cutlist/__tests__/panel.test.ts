@@ -124,6 +124,20 @@ describe('fitPanel — seasonal movement (§3.4)', () => {
     expect(f.bearing).toBeCloseTo(0.375, 10)
   })
 
+  it('quartersawn without radial data falls back to tangential', () => {
+    // only shrink_tan_pct 10.5: the larger (conservative) figure applies, 32 x 10.5 / 100 / 30 x 4 = 0.448 -> 1/2
+    const tanOnly: CutlistSpecies = { kind: 'solid', cost_bf: 9, common_name: 'White Oak', shrink_tan_pct: 10.5 }
+    const f = fitPanel(panel({ sawn: 'quarter' }), tanOnly)
+    expect(f.movement).toBe(0.5)
+    expect(f.movementGap).toBe(0.5)
+    // radial data present still wins for quartersawn
+    expect(fitPanel(panel({ sawn: 'quarter' }), WHITE_OAK).movement).toBe(0.25)
+    // no shrinkage data at all is still movement 0, quartersawn or not
+    const none: CutlistSpecies = { kind: 'solid', cost_bf: 9, common_name: 'Mystery' }
+    expect(fitPanel(panel({ sawn: 'quarter' }), none).movement).toBe(0)
+    expect(fitPanel(panel({ sawn: 'quarter' }), undefined).movement).toBe(0)
+  })
+
   it('an exact 1/16 multiple is not pushed up a step by float noise', () => {
     // 45 × 2.5 ÷ 100 ÷ 30 × 5 = 0.1875 = 3/16 exactly, but in floats it comes out
     // 0.1875000000000000x; rounding up without a tolerance would give 4/16.
