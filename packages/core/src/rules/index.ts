@@ -20,8 +20,16 @@ export {
   SetLinksOpSchema,
   AddOpeningOpSchema,
   RemoveOpeningOpSchema,
+  AddHardwareOpSchema,
+  UpdateHardwareOpSchema,
+  RemoveHardwareOpSchema,
+  HardwarePlacementInputSchema,
+  HardwarePatchSchema,
   RuleOpSchema,
   OpeningInputSchema,
   applyRuleOp,
   type OpeningInput,
+  type HardwarePlacementInput,
+  type HardwarePatch,
 } from './ops.js'
+export { hardwareBox, hardwareWarnings, type HardwareBox } from './hardware.js'

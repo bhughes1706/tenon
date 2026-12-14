@@ -12,6 +12,7 @@ import { evaluateRules, type RuleError } from './rules/evaluate.js'
 import {
   boardCopyRefusal,
   copyMarkRefusal,
+  hardwareBoardRefusal,
   jointCopyRefusal,
   jointParamRefusals,
   jointWords,
@@ -159,6 +160,8 @@ function givenId(op: Op): string | undefined {
       return op.id
     case 'add_opening':
       return op.opening.id
+    case 'add_hardware':
+      return op.placement.id
     default:
       return undefined
   }
@@ -244,6 +247,9 @@ const noGroup = (id: string, sim: Sim): string =>
 
 const noOpening = (id: string, sim: Sim): string =>
   `opening '${id}' does not exist — ${known(visible(sim, sim.m.openings), 'opening')}.`
+
+const noHardware = (id: string, sim: Sim): string =>
+  `hardware '${id}' does not exist — ${known(visible(sim, sim.m.hardware ?? []), 'hardware placement')}.`
 
 const missing = (sim: Sim): Missing => (kind, id) => (kind === 'board' ? noBoard(id, sim) : noOpening(id, sim))
 
@@ -454,6 +460,28 @@ function checkOp(op: Op, sim: Sim): string[] {
       const r = removeOpeningRefusal(m, o)
       return r ? [r] : []
     }
+
+    case 'add_hardware': {
+      const id = op.placement.id
+      if (id !== undefined) {
+        const mark = copyMarkRefusal('hardware', id)
+        if (mark) return [mark]
+        if ((m.hardware ?? []).some((h) => h.id === id))
+          return [`hardware '${id}' already exists — omit placement.id to have the server assign a fresh one, or pick an unused id.`]
+      }
+      const r = hardwareBoardRefusal(m, op.placement.on, missing(sim))
+      return r ? [r] : []
+    }
+
+    case 'update_hardware': {
+      if (!(m.hardware ?? []).some((h) => h.id === op.id)) return [noHardware(op.id, sim)]
+      if (op.patch.on === undefined) return []
+      const r = hardwareBoardRefusal(m, op.patch.on, missing(sim))
+      return r ? [r] : []
+    }
+
+    case 'remove_hardware':
+      return (m.hardware ?? []).some((h) => h.id === op.id) ? [] : [noHardware(op.id, sim)]
   }
 
   // Exhaustiveness guard — fails to compile if an op type is added to OpSchema

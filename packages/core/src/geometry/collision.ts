@@ -12,6 +12,7 @@ import type { Board } from '../board.js'
 import type { Warning } from '../common.js'
 import { worldAABB, worldOBB, intersectVolume, isAxisAligned, obbOverlap } from './aabb.js'
 import { checkJointPrecondition } from './preconditions.js'
+import { hardwareWarnings } from '../rules/hardware.js'
 
 // Positive-overlap epsilon: flush contact (a shelf on a side, a butt joint — zero
 // penetration) must NOT flag; only a real intersection volume does (§2.4 #2, §6 step 4).
@@ -49,6 +50,8 @@ const governed = (model: Model, a: string, b: string): boolean =>
 //      "requires" row (§2.4 #3): moved apart, engagement too shallow, or rotated to a
 //      compound angle. Previously only warned transiently by validateOps in the batch
 //      that moved the board; deriving it here keeps the lint alive across later edits.
+//   3. HARDWARE_OVER_TENON — an item whose footprint sits over a tenon on its board
+//      (rules/hardware.ts), re-derived like the others so it follows the drawing.
 // O(n² + j); trivial at the spec's ≤100-board target.
 export function recomputeWarnings(model: Model | null): Warning[] {
   if (!model) return []
@@ -83,5 +86,7 @@ export function recomputeWarnings(model: Model | null): Warning[] {
       })
     }
   }
+
+  warnings.push(...hardwareWarnings(model))
   return warnings
 }

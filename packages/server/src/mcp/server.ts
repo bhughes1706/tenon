@@ -331,6 +331,13 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       '- set_links {target: brd_… | jnt_…, links: {path: name | null}}: fields that follow named numbers; null removes a link.\n' +
       '- add_opening {opening} (id optional, opn_…): a rect or a repeat\'s gaps for panels to fill.\n' +
       '- remove_opening {id}: refused while a panel still fills it.\n' +
+      '- add_hardware {placement} (id optional, hwp_…): a pull, hinge or hanger on a face of a board ' +
+      '(face: left|right|bottom|top|back|front, board-local). u and v are distances from the door\'s edges — ' +
+      '{from: "min"|"max", dist} on the face\'s two world axes (x then y on a front or back face: across, then up; ' +
+      'x then z on a top or bottom; y then z on a side) — measured from the piece\'s outside box. Refused on a ' +
+      'floating panel and on a copy the rules made; a pull over a tenon is a warning (HARDWARE_OVER_TENON).\n' +
+      '- update_hardware {id: hwp_…, patch}: any field but id; a field named is replaced whole.\n' +
+      '- remove_hardware {id: hwp_…}.\n' +
       'In update_joint params, null clears a param back to its default. Copies the rules make (generated) ' +
       'can\'t be edited: change their source.',
     inputSchema: {

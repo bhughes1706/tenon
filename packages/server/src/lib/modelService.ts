@@ -13,6 +13,7 @@ import {
 } from '@tenon/core'
 import type { Model, OpResult, Warning, CutlistOpts, CutlistResult, CutlistSpecies } from '@tenon/core'
 import { scheduleThumbnail } from './thumbnail.js'
+import { syncDrawingHardware } from './hardwareSync.js'
 
 // Snapshot every 25 revisions — automatic safety net (§16.2 / §9)
 const SNAPSHOT_INTERVAL = 25
@@ -143,6 +144,9 @@ export function applyOpsCommit(
       db.prepare('INSERT OR REPLACE INTO model_snapshots (model_id, rev, doc, created_at) VALUES (?, ?, ?, ?)')
         .run(modelId, newRev, JSON.stringify(updated), now)
     }
+    // The job's hardware list follows the drawing, in the same transaction so the two never
+    // disagree (a model with no job has no list to write to; the sync then only clears).
+    syncDrawingHardware(db, modelId)
     return true
   })()
 
@@ -265,17 +269,21 @@ export function updateModelMeta(
   const nextJobId = patch.job_id !== undefined ? patch.job_id : current.job_id
   const now = new Date().toISOString()
 
-  if (patch.name !== undefined) {
-    // `name` is duplicated in the `models.name` column (list queries) and `doc.name`
-    // (the designer reads the whole doc) — keep both in sync or they drift.
-    const doc = JSON.parse(current.doc) as Model
-    doc.name = patch.name
-    doc.meta.updated_at = now
-    db.prepare('UPDATE models SET name = ?, job_id = ?, doc = ?, updated_at = ? WHERE id = ?')
-      .run(patch.name, nextJobId, JSON.stringify(doc), now, id)
-  } else if (patch.job_id !== undefined) {
-    db.prepare('UPDATE models SET job_id = ?, updated_at = ? WHERE id = ?').run(nextJobId, now, id)
-  }
+  db.transaction(() => {
+    if (patch.name !== undefined) {
+      // `name` is duplicated in the `models.name` column (list queries) and `doc.name`
+      // (the designer reads the whole doc) — keep both in sync or they drift.
+      const doc = JSON.parse(current.doc) as Model
+      doc.name = patch.name
+      doc.meta.updated_at = now
+      db.prepare('UPDATE models SET name = ?, job_id = ?, doc = ?, updated_at = ? WHERE id = ?')
+        .run(patch.name, nextJobId, JSON.stringify(doc), now, id)
+    } else if (patch.job_id !== undefined) {
+      db.prepare('UPDATE models SET job_id = ?, updated_at = ? WHERE id = ?').run(nextJobId, now, id)
+    }
+    // Another job, or none: the drawing's hardware rows go with it (hardwareSync.ts).
+    if (nextJobId !== current.job_id) syncDrawingHardware(db, id)
+  })()
 
   const updated = db.prepare(
     'SELECT id, job_id, name, rev, thumbnail, created_at, updated_at FROM models WHERE id = ?'
@@ -284,12 +292,14 @@ export function updateModelMeta(
 }
 
 // Deletes a model and everything that references it. `hardware.model_id` has an
-// FK (§ hardware, "NULL = job-level" — nulling preserves the hardware line, just
-// detaches it); `model_snapshots.model_id` has no FK, so it must be cleared
-// explicitly or it'd become orphaned dead rows.
+// FK (§ hardware, "NULL = job-level" — nulling preserves a hand-entered hardware line, just
+// detaches it); the lines the drawing wrote (from_drawing = 1) are the model's own, so they
+// go with it. `model_snapshots.model_id` has no FK, so it must be cleared explicitly or
+// it'd become orphaned dead rows.
 export function deleteModel(id: string): boolean {
   const db = getDb()
   const deleted = db.transaction((): boolean => {
+    db.prepare('DELETE FROM hardware WHERE model_id = ? AND from_drawing = 1').run(id)
     db.prepare('UPDATE hardware SET model_id = NULL WHERE model_id = ?').run(id)
     db.prepare('DELETE FROM model_snapshots WHERE model_id = ?').run(id)
     const info = db.prepare('DELETE FROM models WHERE id = ?').run(id)

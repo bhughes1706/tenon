@@ -77,7 +77,7 @@ export function placeWords(m: Model, p: Placement): string {
 // Ids given on creation may not hold '__': `<sourceId>__<k>` is how the rules name copies.
 // (Copies are recognised by `generated`, never by the id, so an id made by the server with
 // '__' in it is an ordinary board.)
-export function copyMarkRefusal(kind: 'board' | 'joint' | 'opening', id: string): string | null {
+export function copyMarkRefusal(kind: 'board' | 'joint' | 'opening' | 'hardware', id: string): string | null {
   if (!id.includes('__')) return null
   return (
     `${kind} id '${id}' has '__' (two underscores together) in it, which marks the copies the rules make. ` +
@@ -142,6 +142,24 @@ export function placementRefusals(m: Model, p: Placement, self: string | undefin
 
 export const openingRefusals = (m: Model, o: OpeningInput, missing: Missing): string[] =>
   boardRefs(m, o.kind === 'rect' ? [...o.lo, ...o.hi].map((a) => a.of) : [o.of], missing)
+
+// ── Hardware ─────────────────────────────────────────────────────────────────
+
+// The board an item goes on: it must exist, not be a copy the rules made (change its source),
+// and not be a floating panel, which moves in its grooves. Null when the board will do.
+export function hardwareBoardRefusal(m: Model, on: string, missing: Missing): string | null {
+  const b = m.boards.find((x) => x.id === on)
+  if (!b) return missing('board', on)
+  const copy = boardCopyRefusal(m, b)
+  if (copy) return copy
+  if (b.kind === 'panel' && b.panel_fit) {
+    return (
+      `${b.name} is a floating panel. Hardware goes on a stile, a rail or a slab door, not on a panel: the panel ` +
+      `moves in its grooves. Put it on the stile or rail beside it instead.`
+    )
+  }
+  return null
+}
 
 // ── Moving and editing a placed board ────────────────────────────────────────
 
@@ -355,7 +373,7 @@ export function removeBoardRefusal(m: Model, b: Board): string | null {
     placed.length + mirrors.length + fills.length > 0 &&
       'give each of those parts another placement with set_placement (or null to set it free)',
     openings.length > 0 && 'bound the openings by other parts (add_opening, then remove_opening)',
-    hardware.length > 0 && 'move the hardware to another part',
+    hardware.length > 0 && 'move the hardware to another part (update_hardware) or take it off (remove_hardware)',
   ].filter((f): f is string => typeof f === 'string')
   return (
     `${b.name} is still in use, so it can't be removed: ${uses.join('; ')}. First ${fixes.join('; ')} — ` +

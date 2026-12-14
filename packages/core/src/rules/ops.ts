@@ -5,10 +5,18 @@
 // Every object schema is .strict(), like the rest of core.
 
 import { z } from 'zod'
-import { idSchema, makeOpeningId } from '../ids.js'
+import { idSchema, makeHardwarePlacementId, makeOpeningId } from '../ids.js'
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'
-import { NamedNumberSchema, OpeningSchema, PieceSchema, PlacementSchema, type Opening } from './schema.js'
+import {
+  HardwarePlacementSchema,
+  NamedNumberSchema,
+  OpeningSchema,
+  PieceSchema,
+  PlacementSchema,
+  type HardwarePlacement,
+  type Opening,
+} from './schema.js'
 import { evaluateRules } from './evaluate.js'
 
 const numberName = NamedNumberSchema.shape.name
@@ -61,6 +69,24 @@ export const AddOpeningOpSchema = z.object({ op: z.literal('add_opening'), openi
 
 export const RemoveOpeningOpSchema = z.object({ op: z.literal('remove_opening'), id: idSchema('opn_') }).strict()
 
+// A hardware placement as an op gives it: the id is optional (assigned when left out).
+export const HardwarePlacementInputSchema = HardwarePlacementSchema.extend({ id: idSchema('hwp_').optional() })
+export type HardwarePlacementInput = z.infer<typeof HardwarePlacementInputSchema>
+
+export const AddHardwareOpSchema = z
+  .object({ op: z.literal('add_hardware'), placement: HardwarePlacementInputSchema })
+  .strict()
+
+// Any field but the id; a field the patch names is replaced whole (a new u, a new type).
+export const HardwarePatchSchema = HardwarePlacementSchema.omit({ id: true }).partial()
+export type HardwarePatch = z.infer<typeof HardwarePatchSchema>
+
+export const UpdateHardwareOpSchema = z
+  .object({ op: z.literal('update_hardware'), id: idSchema('hwp_'), patch: HardwarePatchSchema })
+  .strict()
+
+export const RemoveHardwareOpSchema = z.object({ op: z.literal('remove_hardware'), id: idSchema('hwp_') }).strict()
+
 export const RuleOpSchema = z.discriminatedUnion('op', [
   SetPieceSizeOpSchema,
   SetNumberOpSchema,
@@ -69,6 +95,9 @@ export const RuleOpSchema = z.discriminatedUnion('op', [
   SetLinksOpSchema,
   AddOpeningOpSchema,
   RemoveOpeningOpSchema,
+  AddHardwareOpSchema,
+  UpdateHardwareOpSchema,
+  RemoveHardwareOpSchema,
 ])
 export type RuleOp = z.infer<typeof RuleOpSchema>
 
@@ -79,6 +108,9 @@ export type SetPlacementOp = z.infer<typeof SetPlacementOpSchema>
 export type SetLinksOp = z.infer<typeof SetLinksOpSchema>
 export type AddOpeningOp = z.infer<typeof AddOpeningOpSchema>
 export type RemoveOpeningOp = z.infer<typeof RemoveOpeningOpSchema>
+export type AddHardwareOp = z.infer<typeof AddHardwareOpSchema>
+export type UpdateHardwareOp = z.infer<typeof UpdateHardwareOpSchema>
+export type RemoveHardwareOp = z.infer<typeof RemoveHardwareOpSchema>
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
@@ -153,6 +185,26 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
 
     case 'remove_opening':
       m.openings = m.openings.filter((o) => o.id !== op.id)
+      return
+
+    case 'add_hardware': {
+      const id = op.placement.id ?? makeHardwarePlacementId()
+      m.hardware = [...(m.hardware ?? []), { ...clone(op.placement), id } as HardwarePlacement]
+      applied.push(id)
+      return
+    }
+
+    case 'update_hardware': {
+      const i = (m.hardware ?? []).findIndex((h) => h.id === op.id)
+      if (i === -1) return
+      // A field the patch names is replaced whole; one it leaves out (or sends undefined) stays.
+      const patch = Object.fromEntries(Object.entries(clone(op.patch)).filter(([, v]) => v !== undefined))
+      m.hardware[i] = { ...m.hardware[i], ...patch } as HardwarePlacement
+      return
+    }
+
+    case 'remove_hardware':
+      m.hardware = (m.hardware ?? []).filter((h) => h.id !== op.id)
       return
   }
 }

@@ -522,6 +522,75 @@ describe('undo round-trips each rule op', () => {
     })
   })
 
+  describe('add_hardware, update_hardware and remove_hardware', () => {
+    const pull = {
+      id: 'hwp_pull',
+      type: { name: 'Flush pull', kind: 'flush_pull' as const, size: [2, 2, 0.125] as [number, number, number], unit_cost: 12, supplier: 'Rockler' },
+      on: 'brd_stile_l',
+      face: 'front' as const,
+      u: { from: 'min' as const, dist: 1.5 },
+      v: { from: 'min' as const, dist: 36 },
+    }
+    const hinge = {
+      id: 'hwp_hinge',
+      type: { name: 'Butt hinge', kind: 'butt_hinge' as const, size: [1.5, 3, 0.25] as [number, number, number], unit_cost: null, supplier: null },
+      on: 'brd_stile_r',
+      face: 'back' as const,
+      u: { from: 'max' as const, dist: 1 },
+      v: { from: 'max' as const, dist: 10 },
+    }
+    const withPulls: Model = { ...m, hardware: [pull, hinge] }
+
+    it('add_hardware is taken back with remove_hardware', () => {
+      const { after, inverse } = undoes(m, [{ op: 'add_hardware', placement: pull }])
+      expect(after.hardware).toEqual([pull])
+      expect(inverse).toEqual([{ op: 'remove_hardware', id: 'hwp_pull' }])
+    })
+
+    it('does not undo an add_hardware whose id the server would choose', () => {
+      const { id: _id, ...noId } = pull
+      expect(invertOps([{ op: 'add_hardware', placement: noId }], m)).toEqual([])
+    })
+
+    it('remove_hardware is taken back with the whole placement', () => {
+      const { after, inverse } = undoes(withPulls, [{ op: 'remove_hardware', id: 'hwp_hinge' }])
+      expect(after.hardware).toEqual([pull])
+      expect(inverse).toEqual([{ op: 'add_hardware', placement: hinge }])
+    })
+
+    it('update_hardware puts back what it patched, and only that', () => {
+      const ops: Op[] = [{ op: 'update_hardware', id: 'hwp_pull', patch: { v: { from: 'max', dist: 30 }, face: 'back' } }]
+      const { after, inverse } = undoes(withPulls, ops)
+      expect(after.hardware[0]).toMatchObject({ face: 'back', v: { from: 'max', dist: 30 }, u: pull.u })
+      expect(inverse).toEqual([{ op: 'update_hardware', id: 'hwp_pull', patch: { v: pull.v, face: 'front' } }])
+    })
+
+    it('update_hardware moves an item to another part and swaps its kind, and takes it back', () => {
+      const { after } = undoes(withPulls, [
+        {
+          op: 'update_hardware',
+          id: 'hwp_pull',
+          patch: { on: 'brd_rail_top', type: { name: 'Knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null } },
+        },
+      ])
+      expect(after.hardware[0]).toMatchObject({ on: 'brd_rail_top', type: { name: 'Knob' } })
+    })
+
+    it('undoes a batch that adds, moves and removes hardware, each inverted against the state before it', () => {
+      undoes(withPulls, [
+        { op: 'add_hardware', placement: { ...pull, id: 'hwp_second', u: { from: 'min', dist: 4 } } },
+        { op: 'update_hardware', id: 'hwp_second', patch: { v: { from: 'min', dist: 40 } } },
+        { op: 'update_hardware', id: 'hwp_pull', patch: { u: { from: 'max', dist: 3 } } },
+        { op: 'remove_hardware', id: 'hwp_hinge' },
+      ])
+    })
+
+    it('does not undo what names no hardware', () => {
+      expect(invertOps([{ op: 'update_hardware', id: 'hwp_missing', patch: {} }], withPulls)).toEqual([])
+      expect(invertOps([{ op: 'remove_hardware', id: 'hwp_missing' }], withPulls)).toEqual([])
+    })
+  })
+
   it('undoes a batch of several rule ops, each inverted against the state before it', () => {
     undoes(m, [
       { op: 'set_piece_size', size: [48, 84, 1.75] },

@@ -228,6 +228,24 @@ function invertOne(op: Op, before: Model): Op[] {
       const opening = before.openings.find((o) => o.id === op.id)
       return opening ? [{ op: 'add_opening', opening: clone(opening) }] : []
     }
+    case 'add_hardware':
+      // Without an id the server chooses one, which the screen can't name (as for add_board).
+      return op.placement.id ? [{ op: 'remove_hardware', id: op.placement.id }] : []
+    case 'update_hardware': {
+      const item = before.hardware.find((h) => h.id === op.id)
+      if (!item) return []
+      // The fields the op patched, as they were: a field the patch names is replaced whole.
+      const patch: Record<string, unknown> = {}
+      for (const key of Object.keys(op.patch)) {
+        if ((op.patch as Record<string, unknown>)[key] === undefined) continue // the op leaves it alone
+        patch[key] = clone((item as Record<string, unknown>)[key])
+      }
+      return [{ op: 'update_hardware', id: op.id, patch: patch as Extract<Op, { op: 'update_hardware' }>['patch'] }]
+    }
+    case 'remove_hardware': {
+      const item = before.hardware.find((h) => h.id === op.id)
+      return item ? [{ op: 'add_hardware', placement: clone(item) }] : []
+    }
   }
 }
 

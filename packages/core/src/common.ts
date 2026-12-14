@@ -28,6 +28,8 @@ export const WarningCode = {
   PANEL_SHALLOW_IN_GROOVE: 'PANEL_SHALLOW_IN_GROOVE', // a floating panel holds under 1/4" in each groove at its driest
   // designer part A — joint layout (geometry/jointLayout.ts)
   TENON_THIN_FOR_STOCK: 'TENON_THIN_FOR_STOCK', // tenon thinner than a quarter of the tenoned board's thickness
+  // designer part A — hardware on parts (rules/hardware.ts)
+  HARDWARE_OVER_TENON: 'HARDWARE_OVER_TENON', // an item's footprint sits over a mortise and tenon on its board
 } as const
 
 export type WarningCode = (typeof WarningCode)[keyof typeof WarningCode]
