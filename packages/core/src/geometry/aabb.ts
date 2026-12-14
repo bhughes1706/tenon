@@ -134,6 +134,22 @@ export function isAxisAligned(board: Board, tol = 1e-6): boolean {
   })
 }
 
+// The board-local axis (0 = length, 1 = width, 2 = thickness) that lies along world axis
+// `axis`. Exact for an axis-aligned board; the nearest one otherwise.
+export function localAxisAlong(board: Board, axis: 0 | 1 | 2): 0 | 1 | 2 {
+  const row = eulerXYZToMat3(...board.transform.rot)[axis].map(Math.abs)
+  return (row[0] >= row[1] && row[0] >= row[2] ? 0 : row[1] >= row[2] ? 1 : 2) as 0 | 1 | 2
+}
+
+// An axis-aligned board's world extent on one axis, read from its dims: the same box as
+// worldAABB, without the cos 90° round-off (a 5″ stile's edge is 5, not 5.0000000000000027),
+// so rule arithmetic built on it adds up exactly.
+export function alignedExtent(board: Board, axis: 0 | 1 | 2): { min: number; max: number } {
+  const half = [board.dims.l, board.dims.w, board.dims.t][localAxisAlong(board, axis)] / 2
+  const c = board.transform.pos[axis]
+  return { min: c - half, max: c + half }
+}
+
 export function aabbVolume(b: AABB): number {
   return Math.max(0, b.max[0] - b.min[0]) * Math.max(0, b.max[1] - b.min[1]) * Math.max(0, b.max[2] - b.min[2])
 }

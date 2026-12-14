@@ -28,3 +28,9 @@ export function fmtFraction(value: number, precision = 16): string {
 
   return whole === 0 ? `${sign}${num}/${den}` : `${sign}${whole}-${num}/${den}`
 }
+
+// Prose inches for messages (rule errors), to 1/32″ like the screen: 1.25 → "1 1/4″",
+// 5 → "5″", 0.375 → "3/8″".
+export function fmtInches(value: number): string {
+  return `${fmtFraction(value, 32).replace(/(\d)-(\d)/, '$1 $2')}″`
+}
