@@ -5,15 +5,29 @@ import type { Species } from './speciesApi.js'
 import type { Settings } from './api.js'
 
 const SPECIES: Species[] = [
-  { id: 'spc_red_oak', common_name: 'Red Oak', botanical: 'Quercus rubra', kind: 'solid', cost_bf: 5.5, thicknesses: ['4/4'], shrink_tan_pct: 8.6 },
-  { id: 'spc_bb_ply_34', common_name: 'Baltic Birch Ply 3/4"', botanical: null, kind: 'sheet', cost_bf: 70, thicknesses: ['3/4'], shrink_tan_pct: null },
+  { id: 'spc_red_oak', common_name: 'Red Oak', botanical: 'Quercus rubra', kind: 'solid', cost_bf: 5.5, thicknesses: ['4/4'], shrink_tan_pct: 8.6, shrink_rad_pct: 4 },
+  { id: 'spc_bb_ply_34', common_name: 'Baltic Birch Ply 3/4"', botanical: null, kind: 'sheet', cost_bf: 70, thicknesses: ['3/4'], shrink_tan_pct: null, shrink_rad_pct: null },
 ]
 
 describe('buildCutlistOpts', () => {
   it('maps the species list into a cost/kind lookup', () => {
     const opts = buildCutlistOpts(SPECIES, null)
-    expect(opts.species.spc_red_oak).toEqual({ kind: 'solid', cost_bf: 5.5, common_name: 'Red Oak', shrink_tan_pct: 8.6 })
+    expect(opts.species.spc_red_oak).toEqual({
+      kind: 'solid',
+      cost_bf: 5.5,
+      common_name: 'Red Oak',
+      shrink_tan_pct: 8.6,
+      shrink_rad_pct: 4,
+    })
     expect(opts.species.spc_bb_ply_34.kind).toBe('sheet')
+    expect(opts.species.spc_bb_ply_34.shrink_rad_pct).toBeUndefined()
+  })
+
+  it('passes the seasonal moisture swing from settings, 4 when the settings lack it', () => {
+    expect(buildCutlistOpts([], null).mcSwing).toBe(4)
+    // an older server never wrote the row: GET /api/settings has no seasonal_mc_swing
+    expect(buildCutlistOpts([], { waste_factor_solid: 0.2 } as Settings).mcSwing).toBe(4)
+    expect(buildCutlistOpts([], { seasonal_mc_swing: 2 } as Settings).mcSwing).toBe(2)
   })
 
   it('uses settings waste factors and precision when present, defaults otherwise', () => {

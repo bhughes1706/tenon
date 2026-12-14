@@ -22,6 +22,8 @@ export const WarningCode = {
   DOVETAIL_LAP_CAPPED: 'DOVETAIL_LAP_CAPPED', // half-blind engagement capped by the lap
   // chunk 17 — router mode / edge profiles (docs/chunk17-design.md §3)
   PROFILE_JOINT_OVERLAP: 'PROFILE_JOINT_OVERLAP', // an edge profile's reach overlaps a joint's cutter bounds on the same board
+  // designer part A — panel movement (cutlist/panel.ts)
+  PANEL_SHALLOW_IN_GROOVE: 'PANEL_SHALLOW_IN_GROOVE', // a floating panel holds under 1/4" in each groove at its driest
 } as const
 
 export type WarningCode = (typeof WarningCode)[keyof typeof WarningCode]

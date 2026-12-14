@@ -15,6 +15,7 @@ export function buildCutlistOpts(species: Species[], settings: Settings | null):
       cost_bf: s.cost_bf,
       common_name: s.common_name,
       shrink_tan_pct: s.shrink_tan_pct ?? undefined,
+      shrink_rad_pct: s.shrink_rad_pct ?? undefined,
     }
   }
   return {
@@ -22,6 +23,7 @@ export function buildCutlistOpts(species: Species[], settings: Settings | null):
     wasteFactorSolid: settings?.waste_factor_solid ?? SETTINGS_DEFAULTS.waste_factor_solid,
     wasteFactorSheet: settings?.waste_factor_sheet ?? SETTINGS_DEFAULTS.waste_factor_sheet,
     fractionPrecision: settings?.fraction_precision ?? SETTINGS_DEFAULTS.fraction_precision,
+    mcSwing: settings?.seasonal_mc_swing ?? SETTINGS_DEFAULTS.seasonal_mc_swing,
   }
 }
 

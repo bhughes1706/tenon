@@ -4,8 +4,8 @@ import os from 'os'
 import path from 'path'
 import { openDb, getDb } from '../db.js'
 import {
-  applyOpsCommit, createModel, deleteModel, getCutlist, listModels, loadModel, updateModelMeta,
-  validateModel,
+  applyOpsCommit, createModel, deleteModel, getCutlist, listModels, loadCutlistOpts, loadModel,
+  updateModelMeta, validateModel,
 } from './modelService.js'
 
 // Integration tests over a real temp-dir SQLite (migrations included) — this is
@@ -198,5 +198,77 @@ describe('getCutlist / validateModel', () => {
   it('returns null for unknown models', () => {
     expect(getCutlist('mdl_ZZZZZZZZZZ')).toBeNull()
     expect(validateModel('mdl_ZZZZZZZZZZ')).toBeNull()
+  })
+})
+
+describe('panel movement settings and species data', () => {
+  // A 32 in-wide flat-sawn white oak panel (grain x → 32 in across the grain), groove 3/8.
+  const PANEL = {
+    id: 'brd_PPPPPPPPPP',
+    name: 'center panel',
+    kind: 'panel',
+    dims: { l: 20, w: 32, t: 0.5 },
+    species: 'spc_white_oak',
+    transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
+    panel_fit: { groove_depth: 0.375 },
+  }
+  const panelWidth = () => {
+    const { row } = createModel('Panel')
+    applyOpsCommit(row.id, 0, [{ op: 'add_board', board: PANEL }])
+    return getCutlist(row.id)!.rows[0].finished.w
+  }
+
+  it('cherry shrinkage is corrected', () => {
+    // 001 seeded 8.2%; the USDA Wood Handbook says 7.1% tangential (migration 004)
+    const cherry = getDb().prepare("SELECT shrink_tan_pct, shrink_rad_pct FROM species WHERE id = 'spc_black_cherry'").get() as
+      { shrink_tan_pct: number; shrink_rad_pct: number }
+    expect(cherry.shrink_tan_pct).toBe(7.1)
+    expect(cherry.shrink_rad_pct).toBe(3.7)
+  })
+
+  it('the cherry correction leaves a value the user has edited alone', () => {
+    const db = getDb()
+    const sql = fs.readFileSync(path.join(__dirname, '../../migrations/004_cherry_shrinkage.sql'), 'utf8')
+    db.prepare("UPDATE species SET shrink_tan_pct = 7.6 WHERE id = 'spc_black_cherry'").run()
+    try {
+      db.exec(sql)
+      const cherry = db.prepare("SELECT shrink_tan_pct FROM species WHERE id = 'spc_black_cherry'").get() as { shrink_tan_pct: number }
+      expect(cherry.shrink_tan_pct).toBe(7.6)
+    } finally {
+      db.prepare("UPDATE species SET shrink_tan_pct = 7.1 WHERE id = 'spc_black_cherry'").run()
+    }
+  })
+
+  it('loadCutlistOpts passes radial shrinkage through with the tangential figure', () => {
+    const oak = loadCutlistOpts().species.spc_white_oak
+    expect(oak.shrink_tan_pct).toBe(10.5)
+    expect(oak.shrink_rad_pct).toBe(5.6)
+  })
+
+  it('an old database without a seasonal_mc_swing row falls back to the default of 4', () => {
+    expect(getDb().prepare("SELECT 1 FROM settings WHERE key = 'seasonal_mc_swing'").get()).toBeUndefined()
+    expect(loadCutlistOpts().mcSwing).toBe(4)
+    // swing 4: 32 × 10.5 ÷ 100 ÷ 30 × 4 = 0.448 → 1/2; 32 + 3/4 − 1/2
+    expect(panelWidth()).toBeCloseTo(32.25, 10)
+  })
+
+  it('reads seasonal_mc_swing from settings when set', () => {
+    getDb().prepare("INSERT INTO settings (key, value) VALUES ('seasonal_mc_swing', '2')").run()
+    try {
+      expect(loadCutlistOpts().mcSwing).toBe(2)
+      // swing 2: raw 0.224 → 1/4; 32 + 3/4 − 1/4
+      expect(panelWidth()).toBeCloseTo(32.5, 10)
+    } finally {
+      getDb().prepare("DELETE FROM settings WHERE key = 'seasonal_mc_swing'").run()
+    }
+  })
+
+  it('a stored value that is not a number falls back to the default', () => {
+    getDb().prepare("INSERT INTO settings (key, value) VALUES ('seasonal_mc_swing', '\"lots\"')").run()
+    try {
+      expect(loadCutlistOpts().mcSwing).toBe(4)
+    } finally {
+      getDb().prepare("DELETE FROM settings WHERE key = 'seasonal_mc_swing'").run()
+    }
   })
 })

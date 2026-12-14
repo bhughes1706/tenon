@@ -12,6 +12,7 @@ export const SettingsSchema = z
     default_species: idSchema('spc_'),
     waste_factor_solid: z.number().min(0).max(1),
     waste_factor_sheet: z.number().min(0).max(1),
+    seasonal_mc_swing: z.number().positive(), // moisture-content points a panel swings through a year
     labor_rate: z.number().positive().nullable(), // $/hr; null = not set
     viewport_shadows: z.boolean(),
   })
@@ -28,6 +29,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   default_species: 'spc_red_oak',
   waste_factor_solid: 0.2,
   waste_factor_sheet: 0.1,
+  seasonal_mc_swing: 4,
   labor_rate: null,
   viewport_shadows: true,
 }

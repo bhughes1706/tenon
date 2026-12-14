@@ -8,6 +8,7 @@ export interface Species {
   cost_bf: number
   thicknesses: string[]
   shrink_tan_pct: number | null
+  shrink_rad_pct: number | null // the /api/species rows already carry the column
 }
 
 let cache: Species[] | null = null

@@ -189,12 +189,13 @@ export function loadCutlistOpts(): CutlistOpts {
   const db = getDb()
 
   const species: Record<string, CutlistSpecies> = {}
-  const rows = db.prepare('SELECT id, common_name, kind, cost_bf, shrink_tan_pct FROM species').all() as Array<{
+  const rows = db.prepare('SELECT id, common_name, kind, cost_bf, shrink_tan_pct, shrink_rad_pct FROM species').all() as Array<{
     id: string
     common_name: string
     kind: string
     cost_bf: number
     shrink_tan_pct: number | null
+    shrink_rad_pct: number | null
   }>
   for (const r of rows) {
     species[r.id] = {
@@ -202,6 +203,7 @@ export function loadCutlistOpts(): CutlistOpts {
       cost_bf: r.cost_bf,
       common_name: r.common_name,
       shrink_tan_pct: r.shrink_tan_pct ?? undefined,
+      shrink_rad_pct: r.shrink_rad_pct ?? undefined,
     }
   }
 
@@ -222,6 +224,8 @@ export function loadCutlistOpts(): CutlistOpts {
     wasteFactorSolid: num('waste_factor_solid', SETTINGS_DEFAULTS.waste_factor_solid),
     wasteFactorSheet: num('waste_factor_sheet', SETTINGS_DEFAULTS.waste_factor_sheet),
     fractionPrecision: num('fraction_precision', SETTINGS_DEFAULTS.fraction_precision),
+    // No migration seeds this row: a database from before the setting existed falls back to the default.
+    mcSwing: num('seasonal_mc_swing', SETTINGS_DEFAULTS.seasonal_mc_swing),
   }
 }
 

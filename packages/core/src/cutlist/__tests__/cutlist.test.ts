@@ -9,6 +9,7 @@ const board = (over: Partial<Board> & { id: string }): Board =>
     dims: { l: 24, w: 3, t: 0.75 },
     species: 'spc_red_oak',
     grain: 'x',
+    sawn: 'flat',
     transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
     qty: 1,
     tags: [],
@@ -174,23 +175,37 @@ describe('panel auto-sizing (§3.4)', () => {
     species: { ...OPTS.species, spc_test_panel: { kind: 'solid', cost_bf: 5, common_name: 'Test Panel Species', shrink_tan_pct: 10 } },
   }
 
-  it('sizes the blank from opening + 2×groove_depth − movement gap, cross-grain axis only', () => {
+  it('sizes the blank from opening + 2×groove_depth − movement gap across the grain, − 1/8 along it', () => {
     const panel = board({
       id: 'brd_panel',
       kind: 'panel',
       species: 'spc_test_panel',
       dims: { l: 24, w: 10, t: 0.75 }, // opening: 24 long (∥ grain), 10 wide (⊥ grain)
       grain: 'x',
-      panel_fit: { groove_depth: 0.375 },
+      panel_fit: { groove_depth: 0.375, cut_at: 'dry' },
     })
     const r = generateCutlist(model([panel]), PANEL_OPTS)
     const row = r.rows[0]
-    // l (along grain): 24 + 2×0.375 = 24.75, no movement gap
-    // w (cross grain): 10 + 2×0.375 − (10 × 0.10 × 0.6 = 0.6) = 10.15
-    expect(row.finished.l).toBeCloseTo(24.75, 10)
-    expect(row.finished.w).toBeCloseTo(10.15, 10)
+    // movement (⊥ grain): 10 × 10 ÷ 100 ÷ 30 × 4 = 0.1333 → rounded up to 3/16 = 0.1875
+    // l (along grain): 24 + 2×0.375 − 1/8 end clearance = 24.625
+    // w (cross grain): 10 + 2×0.375 − 0.1875 = 10.5625
+    expect(row.finished.l).toBeCloseTo(24.625, 10)
+    expect(row.finished.w).toBeCloseTo(10.5625, 10)
     expect(row.finished.t).toBe(0.75)
     expect(row.notes.some((n) => n.startsWith('float panel: opening 24 × 10'))).toBe(true)
+  })
+
+  it('mcSwing in the options scales the movement the blank leaves out', () => {
+    const panel = board({
+      id: 'brd_panel',
+      kind: 'panel',
+      species: 'spc_test_panel',
+      dims: { l: 24, w: 10, t: 0.75 },
+      panel_fit: { groove_depth: 0.375, cut_at: 'dry' },
+    })
+    // swing 8: 10 × 10 ÷ 100 ÷ 30 × 8 = 0.2667 → 5/16 = 0.3125; w = 10.75 − 0.3125 = 10.4375
+    const r = generateCutlist(model([panel]), { ...PANEL_OPTS, mcSwing: 8 })
+    expect(r.rows[0].finished.w).toBeCloseTo(10.4375, 10)
   })
 
   it('a panel without panel_fit is treated as a single solid board (dims pass through)', () => {
@@ -205,10 +220,100 @@ describe('panel auto-sizing (§3.4)', () => {
       id: 'brd_unknown_shrink',
       kind: 'panel',
       dims: { l: 24, w: 10, t: 0.75 },
-      panel_fit: { groove_depth: 0.375 },
+      panel_fit: { groove_depth: 0.375, cut_at: 'dry' },
     })
     // OPTS' spc_red_oak has no shrink_tan_pct set
     const r = generateCutlist(model([panel]), OPTS)
     expect(r.rows[0].finished.w).toBeCloseTo(10.75, 10) // 10 + 2×0.375, no subtraction
+    expect(r.rows[0].finished.l).toBeCloseTo(24.625, 10) // 24 + 0.75 − 1/8 end clearance
+  })
+})
+
+describe('panel movement notes and warnings (designer part A)', () => {
+  const OAK_OPTS: CutlistOpts = {
+    ...OPTS,
+    species: {
+      ...OPTS.species,
+      spc_white_oak: { kind: 'solid', cost_bf: 9, common_name: 'White Oak', shrink_tan_pct: 10.5, shrink_rad_pct: 5.6 },
+    },
+  }
+  // 32 in across the grain; grain x → cross-grain is the width, local Y (world Y unrotated)
+  const wide = (over: Partial<Board> = {}) =>
+    board({
+      id: 'brd_wide',
+      name: 'center panel',
+      kind: 'panel',
+      species: 'spc_white_oak',
+      dims: { l: 20, w: 32, t: 0.5 },
+      panel_fit: { groove_depth: 0.375, cut_at: 'dry' },
+      ...over,
+    })
+
+  it('warns when a panel sits under 1/4 in each groove', () => {
+    // flat: movement 0.5 → bearing 3/8 − 1/4 = 1/8
+    const r = generateCutlist(model([wide()]), OAK_OPTS)
+    const w = r.warnings.find((x) => x.code === 'PANEL_SHALLOW_IN_GROOVE')
+    expect(w).toBeDefined()
+    expect(w?.boards).toEqual(['brd_wide'])
+    expect(w?.msg).toContain('center panel')
+    expect(w?.msg).toContain('1/8')
+    expect(w?.msg).toContain('quartersawn')
+  })
+
+  it('does not warn at exactly 1/4 in (quartersawn: movement 1/4 → bearing 3/8 − 1/8)', () => {
+    const r = generateCutlist(model([wide({ sawn: 'quarter' })]), OAK_OPTS)
+    expect(r.warnings.some((x) => x.code === 'PANEL_SHALLOW_IN_GROOVE')).toBe(false)
+  })
+
+  it('does not warn for a panel with no panel_fit, or a board that is not a panel', () => {
+    const plain = board({ id: 'brd_p', kind: 'panel', dims: { l: 20, w: 32, t: 0.5 } })
+    expect(generateCutlist(model([plain]), OAK_OPTS).warnings.some((x) => x.code === 'PANEL_SHALLOW_IN_GROOVE')).toBe(false)
+  })
+
+  it('a panel that moves up and down says to pin it', () => {
+    // flat: bearingUnpinned = 3/8 − 1/2 = −1/8 → would leave the top groove
+    const up = generateCutlist(model([wide()]), OAK_OPTS).rows[0].notes
+    const pin = up.find((n) => n.startsWith('pin each panel at mid-height through each stile'))
+    expect(pin).toBeDefined()
+    expect(pin).toContain('stays centred')
+    expect(pin).toContain('1/8')
+    // quartersawn: bearingUnpinned = 3/8 − 1/4 = 1/8, still left in the top groove
+    const qs = generateCutlist(model([wide({ sawn: 'quarter' })]), OAK_OPTS).rows[0].notes
+    expect(qs.find((n) => n.startsWith('pin each panel'))).toContain('leave 1/8 in the top groove')
+  })
+
+  it('a panel turned a quarter about Z (cross-grain horizontal) does not say to pin it', () => {
+    const turned = wide({ transform: { pos: [0, 0, 0], rot: [0, 0, 90] } })
+    const notes = generateCutlist(model([turned]), OAK_OPTS).rows[0].notes
+    expect(notes.some((n) => n.startsWith('pin each panel'))).toBe(false)
+  })
+
+  it('a thick panel says to rabbet its edge', () => {
+    const thick = wide({
+      dims: { l: 20, w: 12, t: 0.75 },
+      panel_fit: { groove_depth: 0.5, groove_width: 0.5, cut_at: 'dry' },
+    })
+    const notes = generateCutlist(model([thick]), OAK_OPTS).rows[0].notes
+    expect(notes).toContain('rabbet the front edges to a 1/2 tongue, 5/8 wide')
+    // not rabbeted when the panel is no thicker than the groove
+    const thin = wide({ panel_fit: { groove_depth: 0.5, groove_width: 0.5, cut_at: 'dry' } })
+    expect(generateCutlist(model([thin]), OAK_OPTS).rows[0].notes.some((n) => n.startsWith('rabbet'))).toBe(false)
+  })
+
+  it('cut_at moves the blank: dry 32.25, mid 32.5, humid 32.75 wide', () => {
+    const at = (cut_at: 'dry' | 'mid' | 'humid') =>
+      generateCutlist(model([wide({ panel_fit: { groove_depth: 0.375, cut_at } })]), OAK_OPTS).rows[0].finished.w
+    expect([at('dry'), at('mid'), at('humid')]).toEqual([32.25, 32.5, 32.75])
+  })
+
+  it('shows the arithmetic to 1/32 even at 1/16 display precision', () => {
+    // opening 55/3 → 18 11/32; movement 5/16
+    const p = wide({
+      dims: { l: 32, w: 55 / 3, t: 0.5 },
+      panel_fit: { groove_depth: 0.5, cut_at: 'dry' },
+    })
+    const r = generateCutlist(model([p]), { ...OAK_OPTS, fractionPrecision: 16 })
+    expect(r.rows[0].notes[0]).toContain('opening 32 × 18-11/32')
+    expect(r.rows[0].finished.w).toBeCloseTo(19 + 1 / 32, 10)
   })
 })

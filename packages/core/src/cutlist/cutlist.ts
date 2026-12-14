@@ -10,12 +10,14 @@
 import type { Model } from '../model.js'
 import type { Warning } from '../common.js'
 import { DEFAULT_MAX_STRIP_WIDTH } from '../board.js'
+import { SETTINGS_DEFAULTS } from '../settings.js'
 import { machiningNotes } from './notes.js'
 import { roughThickness, quarterLabel, LENGTH_ALLOWANCE, WIDTH_ALLOWANCE } from './rough.js'
 import { fitPanel } from './panel.js'
 import { fmtFraction } from './format.js'
 
 const GLUE_LINE_ALLOWANCE = 1 / 8 // in, per strip (§3.1)
+const MIN_PANEL_BEARING = 1 / 4 // in; a floating panel should hold at least this in each groove
 
 export type CutlistKind = 'solid' | 'sheet'
 
@@ -66,6 +68,7 @@ export interface CutlistSpecies {
   cost_bf: number // $/bf for solid, $/sheet for sheet goods (§8)
   common_name: string
   shrink_tan_pct?: number // green→OD tangential, % (§8) — panel movement gap (§3.4); optional, no cost impact
+  shrink_rad_pct?: number // green→OD radial, % — used for quartersawn panels (board.sawn === 'quarter')
 }
 
 export interface CutlistOpts {
@@ -77,6 +80,9 @@ export interface CutlistOpts {
   // Until species carry a structured sheet size, assume one sheet = this many ft²
   // (32 = a 4×8). Documented approximation; cost is an estimate for sheet rows.
   sheetAreaFt2?: number
+  // Moisture-content points a floating panel swings through a year (settings
+  // `seasonal_mc_swing`); default SETTINGS_DEFAULTS.seasonal_mc_swing (4).
+  mcSwing?: number
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -85,10 +91,15 @@ const round4 = (n: number) => Math.round(n * 10000) / 10000
 export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult {
   const precision = opts.fractionPrecision ?? 16
   const sheetAreaFt2 = opts.sheetAreaFt2 ?? 32
+  const mcSwing = opts.mcSwing ?? SETTINGS_DEFAULTS.seasonal_mc_swing
   const notesByBoard = machiningNotes(model, precision)
   const warnings: Warning[] = []
   const unknownSpecies = new Set<string>()
   const fr = (n: number) => fmtFraction(n, precision)
+  // Panel numbers are rounded to 1/32″ (opening) and 1/16″ (movement) before they are
+  // summed, so the notes must show 1/32″ even when the display precision is coarser, or a
+  // shown sum would not match the cut list.
+  const fr32 = (n: number) => fmtFraction(n, Math.max(precision, 32))
 
   // ── 1) group identical boards (finished dims, species, kind, machining-note set) ──
   const groups = new Map<string, CutlistRow>()
@@ -100,14 +111,42 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
 
     // §3.4 — a floating panel's own dims read as the opening; fit() is a no-op (passes
     // dims through) for every other board, including a non-floating panel.
-    const fitted = isPanel ? fitPanel(board, spc) : null
+    const fitted = isPanel ? fitPanel(board, spc, mcSwing) : null
     const notes = [...(notesByBoard.get(board.id) ?? [])]
     if (fitted && board.panel_fit) {
+      const cutAt = board.panel_fit.cut_at ?? 'dry'
       notes.push(
-        `float panel: opening ${fr(board.dims.l)} × ${fr(board.dims.w)}, ` +
-          `+2×${fr(fitted.grooveDepth)} groove, −${fr(fitted.movementGap)} movement ` +
-          `(⊥ ${fitted.crossGrainAxis === 'w' ? 'width' : 'length'})`,
+        `float panel: opening ${fr32(board.dims.l)} × ${fr32(board.dims.w)}, ` +
+          `+2×${fr32(fitted.grooveDepth)} groove, −${fr32(fitted.movementGap)} movement ` +
+          `(⊥ ${fitted.crossGrainAxis === 'w' ? 'width' : 'length'}; ${fr32(fitted.movement)} a year, cut ${cutAt}), ` +
+          `−1/8 end clearance (∥ ${fitted.crossGrainAxis === 'w' ? 'length' : 'width'})`,
       )
+      if (fitted.crossGrainVertical) {
+        notes.push(
+          `pin each panel at mid-height through each stile so it stays centred; unpinned it can settle and ` +
+            (fitted.bearingUnpinned >= 0
+              ? `leave ${fr32(fitted.bearingUnpinned)} in the top groove`
+              : `leave the top groove, short by ${fr32(-fitted.bearingUnpinned)}`),
+        )
+      }
+      if (fitted.rabbet) {
+        notes.push(
+          `rabbet the front edges to a ${fr32(fitted.rabbet.tongue)} tongue, ${fr32(fitted.rabbet.width)} wide`,
+        )
+      }
+      if (fitted.bearing < MIN_PANEL_BEARING - 1e-9) {
+        warnings.push({
+          code: 'PANEL_SHALLOW_IN_GROOVE',
+          boards: [board.id],
+          msg:
+            (fitted.bearing >= 0
+              ? `${board.name} holds only ${fr32(fitted.bearing)} in each groove at its driest `
+              : `${board.name} would leave its grooves by ${fr32(-fitted.bearing)} at its driest `) +
+            `(${fr32(fitted.movement)} of seasonal movement across ${fr32(board.dims[fitted.crossGrainAxis!])}), ` +
+            `under the ${fr(MIN_PANEL_BEARING)} minimum — it can pull out of the groove. ` +
+            `Use quartersawn stock (sawn: "quarter"), a deeper groove, or narrower panels.`,
+        })
+      }
     }
 
     // §3.1 — glue_up splits the (fitted) width into N strips, each milled to width/strips

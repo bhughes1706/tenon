@@ -41,6 +41,7 @@ export function AddBoardDialog({
       dims: { l, w, t },
       species: speciesId,
       grain: 'x',
+      sawn: 'flat',
       transform: { pos: [0, w / 2, 0], rot: [0, 0, 0] },
       qty: 1,
       tags: [],

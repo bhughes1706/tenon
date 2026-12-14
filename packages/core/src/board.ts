@@ -101,12 +101,18 @@ export type GlueUp = z.infer<typeof GlueUpSchema>
 // no board/joint field anywhere that links a panel to the frame members around it, so the
 // opening is a modeling convention on the panel board itself, not something derived by
 // searching the model spatially. The cut list (§7, chunk 15) computes the actual blank to
-// cut: opening + 2 × groove_depth − movement gap. No default for `groove_depth` — mirrors
-// EdgeGrooveSchema.depth above: it must match whatever cutter actually grooved the frame,
-// which isn't knowable from the panel board alone.
+// cut: opening + 2 × groove_depth − movement gap (see cutlist/panel.ts). No default for
+// `groove_depth` — mirrors EdgeGrooveSchema.depth above: it must match whatever cutter
+// actually grooved the frame, which isn't knowable from the panel board alone.
 export const PanelFitSchema = z
   .object({
     groove_depth: z.number().positive(),
+    // How dry the stock is when the panel is cut: the blank leaves out all of the seasonal
+    // movement when cut dry, half of it in between, none of it when cut humid.
+    cut_at: z.enum(['dry', 'mid', 'humid']).default('dry'),
+    // The frame groove's width — lets the cut list say when the panel's edge needs a rabbet
+    // (the panel is thicker than the groove is wide). Optional: unknown → no rabbet note.
+    groove_width: z.number().positive().optional(),
   })
   .strict()
 export type PanelFit = z.infer<typeof PanelFitSchema>
@@ -139,6 +145,9 @@ export const BoardSchema = z
     dims: BoardDimsSchema,
     species: idSchema('spc_'),
     grain: z.enum(['x', 'y']).default('x'),
+    // How the board was sawn from the log: flat (tangential) or quartersawn (radial).
+    // Drives the shrinkage figure for panel movement (cutlist/panel.ts).
+    sawn: z.enum(['flat', 'quarter']).default('flat'),
     transform: BoardTransformSchema,
     qty: z.number().int().positive().default(1),
     tags: z.array(z.string()).default([]),

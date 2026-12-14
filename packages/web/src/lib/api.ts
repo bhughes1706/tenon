@@ -10,6 +10,7 @@ export interface Settings {
   viewport_shadows: boolean
   waste_factor_solid: number
   waste_factor_sheet: number
+  seasonal_mc_swing?: number // moisture-content points a panel swings per year; absent on a database that predates it (core default 4)
   labor_rate: number | null
   default_deposit_pct: number | null
 }

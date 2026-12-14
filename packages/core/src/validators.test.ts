@@ -103,8 +103,23 @@ describe('BoardSchema', () => {
     const board = BoardSchema.parse(BOARD_A)
     expect(board.panel_fit).toBeNull()
 
+    // cut_at defaults to 'dry' (the blank leaves out the whole movement); groove_width is optional
     const floating = BoardSchema.parse({ ...BOARD_A, kind: 'panel', panel_fit: { groove_depth: 0.375 } })
-    expect(floating.panel_fit).toEqual({ groove_depth: 0.375 })
+    expect(floating.panel_fit).toEqual({ groove_depth: 0.375, cut_at: 'dry' })
+  })
+
+  it('accepts panel_fit cut_at and groove_width, and rejects an unknown cut_at', () => {
+    const fit = (panel_fit: unknown) => BoardSchema.safeParse({ ...BOARD_A, kind: 'panel', panel_fit })
+    const ok = fit({ groove_depth: 0.375, cut_at: 'mid', groove_width: 0.25 })
+    expect(ok.success && ok.data.panel_fit).toEqual({ groove_depth: 0.375, cut_at: 'mid', groove_width: 0.25 })
+    expect(fit({ groove_depth: 0.375, cut_at: 'soggy' }).success).toBe(false)
+    expect(fit({ groove_depth: 0.375, groove_width: 0 }).success).toBe(false)
+  })
+
+  it('defaults sawn to flat and accepts quarter, rejects anything else', () => {
+    expect(BoardSchema.parse(BOARD_A).sawn).toBe('flat')
+    expect(BoardSchema.parse({ ...BOARD_A, sawn: 'quarter' }).sawn).toBe('quarter')
+    expect(BoardSchema.safeParse({ ...BOARD_A, sawn: 'rift' }).success).toBe(false)
   })
 
   it('rejects panel_fit with a non-positive groove_depth', () => {
@@ -696,6 +711,11 @@ describe('SettingsSchema', () => {
 
   it('rejects density values outside comfortable|shop', () => {
     expect(SettingsSchema.safeParse({ ...SETTINGS_DEFAULTS, density: 'compact' }).success).toBe(false)
+  })
+
+  it('seasonal_mc_swing defaults to 4 and must be positive', () => {
+    expect(SETTINGS_DEFAULTS.seasonal_mc_swing).toBe(4)
+    expect(SettingsSchema.safeParse({ ...SETTINGS_DEFAULTS, seasonal_mc_swing: 0 }).success).toBe(false)
   })
 })
 

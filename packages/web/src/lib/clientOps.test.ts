@@ -10,6 +10,7 @@ function board(id: string, over: Partial<Board> = {}): Board {
     dims: { l: 24, w: 3, t: 0.75 },
     species: 'spc_red_oak',
     grain: 'x',
+    sawn: 'flat',
     transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
     qty: 1,
     tags: [],
