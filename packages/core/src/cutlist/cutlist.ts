@@ -247,7 +247,7 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
       }
       looseGroups.set(key, row)
     }
-    row.qty += 1
+    row.qty += rail.qty // one per joint, for each of the rail (§3.1: qty multiplies)
     if (!row.boardIds.includes(rail.id)) row.boardIds.push(rail.id)
   }
   const looseRows = [...looseGroups.values()]

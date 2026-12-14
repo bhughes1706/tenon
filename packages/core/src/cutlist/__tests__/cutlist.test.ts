@@ -189,6 +189,16 @@ describe('loose tenons (designer part A, Task 2)', () => {
     expect(r.rows[r.rows.length - 1]).toBe(row)
   })
 
+  it("counts the rail's qty: two of the rail need two of each loose tenon", () => {
+    const m = both()
+    m.boards = m.boards.map((b) => (b.id === 'brd_top' ? { ...b, qty: 2 } : b))
+    const r = generateCutlist(m, OPTS)
+    const row = r.rows.find((x) => x.notes.some((n) => n.startsWith('loose tenon')))!
+    expect(row.qty).toBe(4) // two joints × two rails
+    expect(row.boardFeet).toBe(Math.ceil(((row.rough.t * row.rough.w * row.rough.l) / 144) * 4))
+    expect(r.rows.find((x) => x.boardIds.includes('brd_top'))!.qty).toBe(2)
+  })
+
   it('a rotated assembly gets the same loose-tenon row', () => {
     // The same door corner turned 30° about world Z as one piece.
     const th = (30 * Math.PI) / 180

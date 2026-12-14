@@ -305,7 +305,7 @@ export function duplicateOps(
   return { ops, newIds, message: ops.length === 0 && skipped.length > 0 ? copiesMessage(model, skipped) : null }
 }
 
-// "Middle rail 2 is copy 1 of Middle rail; duplicate Middle rail instead."
+// "Middle rail 2 is copy 1 of Middle rail, made by the rules; duplicate Middle rail instead."
 function copiesMessage(model: Model, copies: Board[]): string {
   const name = (id: string) => model.boards.find((b) => b.id === id)?.name ?? id
   const sources = [...new Set(copies.map((c) => name(c.generated!.from)))]

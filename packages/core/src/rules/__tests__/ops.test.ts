@@ -47,6 +47,15 @@ describe('rule ops', () => {
     expect(get(r2.model, 'brd_rail_top').dims.l).toBe(36 - 10 + 6)
   })
 
+  it('a piece made on a v1 document makes it a v2 one', () => {
+    const v1: Model = { ...evaluated(frame()), doc_version: 1, piece: null, boards: [], joints: [] }
+    expect(apply(v1, [{ op: 'update_board', id: 'brd_none', patch: {} }]).model.doc_version).toBe(1) // other ops leave it
+    const r = apply(v1, [{ op: 'set_piece_size', size: [15, 30, 0.75] }])
+    expect(r.model.piece).not.toBeNull()
+    expect(r.model.doc_version).toBe(2)
+    expect(v1.doc_version).toBe(1) // the input is untouched
+  })
+
   it('remove_number takes it off the piece', () => {
     const m0 = evaluated(frame(5, [{ name: 'spare', label: 'Spare', value: 1 }]))
     const r = apply(m0, [{ op: 'remove_number', name: 'spare' }])

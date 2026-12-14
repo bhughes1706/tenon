@@ -123,13 +123,16 @@ export function evaluatedGeometry(m: Model, board: Board): Pick<Board, 'dims' | 
   return { dims: { ...now.dims }, transform: clone(now.transform) }
 }
 
-// Applies one validated rule op to `m` in place, listing any id it assigns in `applied`. Like
-// the rest of applyOps, it makes no referential checks: validateOps has made them.
+// Applies one validated rule op to `m` in place, listing the id of anything it creates in
+// `applied`. Like the rest of applyOps, it makes no referential checks: validateOps has made them.
 export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
   switch (op.op) {
     case 'set_piece_size':
       if (m.piece) m.piece.size = [...op.size]
-      else m.piece = { size: [...op.size], numbers: [], from: null }
+      else {
+        m.piece = { size: [...op.size], numbers: [], from: null }
+        m.doc_version = Math.max(m.doc_version ?? 1, 2) // a piece is the rules layer's: a v1 document becomes v2
+      }
       return
 
     case 'set_number': {

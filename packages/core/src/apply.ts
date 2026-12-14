@@ -9,14 +9,17 @@ import { evaluateRules, type RuleError } from './rules/evaluate.js'
 
 export type ApplyResult = {
   model: Model
+  // The ids the batch's create ops gave their new items (boards, joints, groups, openings,
+  // hardware), in op order: assigned ones, and the ones the caller supplied.
   applied: string[]
-  // What the evaluation refused. Empty after a batch validateOps accepted: it refuses any
-  // batch whose evaluation fails, so a caller that validated first can ignore this.
+  // The evaluation's refusals. After a batch validateOps accepted these are only the ones the
+  // model already had before it (validateOps refuses a batch that adds one, but never for one
+  // it inherited), so a caller that validated first need not refuse on them.
   rule_errors: RuleError[]
 }
 
 // Applies a validated (parsed, defaults-filled) op batch to a model document,
-// returning the evaluated copy and the list of ids it assigned.
+// returning the evaluated copy and the ids of what it created.
 // Called only after validateOps returns ok:true — no referential checks here.
 // Shared by the server (authoritative commit), the web client (optimistic
 // apply and undo) and validation (apply a batch, then evaluate it).
@@ -35,7 +38,8 @@ export function applyOps(model: Model, ops: Op[]): ApplyResult {
   return { model: evaluated, applied, rule_errors: errors }
 }
 
-// Applies one op to `m` in place, without evaluating, listing any id it assigns in `applied`.
+// Applies one op to `m` in place, without evaluating, listing the id of anything it creates in
+// `applied` (assigned or supplied).
 // applyOps runs it for each op of a batch; validateOps steps its simulated model with it.
 export function applyOpInPlace(m: Model, op: Op, applied: string[]): void {
   switch (op.op) {
