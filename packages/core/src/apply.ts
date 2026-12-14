@@ -4,7 +4,7 @@ import type { Board } from './board.js'
 import type { Joint } from './joint.js'
 import { JOINT_PARAM_SCHEMAS } from './joint.js'
 import { makeBoardId, makeJointId, makeGroupId } from './ids.js'
-import { applyRuleOp } from './rules/ops.js'
+import { applyRuleOp, evaluatedGeometry } from './rules/ops.js'
 import { evaluateRules, type RuleError } from './rules/evaluate.js'
 
 export type ApplyResult = {
@@ -75,7 +75,9 @@ export function applyOpInPlace(m: Model, op: Op, applied: string[]): void {
       const src = m.boards.find(b => b.id === op.id)
       if (!src) break
       const id = makeBoardId()
-      const srcPos = src.transform.pos
+      // A placed board's sizes and position as the batch stands (rules/ops.ts).
+      const { dims, transform } = evaluatedGeometry(m, src)
+      const srcPos = transform.pos
       const pos: [number, number, number] = [
         srcPos[0] + op.offset[0],
         srcPos[1] + op.offset[1],
@@ -90,7 +92,8 @@ export function applyOpInPlace(m: Model, op: Op, applied: string[]): void {
       const dup: Board = {
         ...JSON.parse(JSON.stringify(src)),
         id,
-        transform: { pos, rot: src.transform.rot },
+        dims,
+        transform: { pos, rot: transform.rot },
         // A copy of a placed board is free, with the source's sizes: by the same rules it
         // would land right on its source.
         ...(src.place ? { place: null, links: {} } : {}),

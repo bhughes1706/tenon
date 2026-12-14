@@ -177,4 +177,19 @@ describe('rule ops', () => {
     expect(copy.dims).toEqual(top.dims)
     expect(copy.transform.pos).toEqual([top.transform.pos[0], top.transform.pos[1] - 30, top.transform.pos[2]])
   })
+
+  it('duplicate_board later in a batch copies the sizes its source has then', () => {
+    const m0 = evaluated(door())
+    const top = get(m0, 'brd_rail_top')
+    const r = apply(m0, [
+      { op: 'set_number', name: 'stile_w', value: 4 },
+      { op: 'duplicate_board', id: 'brd_rail_top', offset: [0, -30, 0] },
+    ])
+    expect(r.rule_errors).toEqual([])
+    const src = get(r.model, 'brd_rail_top')
+    expect(src.dims.l).toBe(top.dims.l + 2)
+    const copy = get(r.model, r.applied[0])
+    expect(copy.dims).toEqual(src.dims)
+    expect(copy.transform.pos).toEqual([src.transform.pos[0], src.transform.pos[1] - 30, src.transform.pos[2]])
+  })
 })

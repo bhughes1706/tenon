@@ -322,7 +322,8 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       'is the §4.2 OpResult: {ok, rev, applied, warnings, errors, rule_errors} — ok:false explains exactly what was ' +
       'wrong; warnings are persistent lint (unresolved collisions, failed joint preconditions).\n' +
       'Rule ops (parts that remember where they go; every batch is evaluated before it is accepted, and a ' +
-      'refusal from the rules comes back in rule_errors as {code, msg, boards, joints} beside its error string):\n' +
+      'refusal from the rules comes back in rule_errors as {code, msg, boards, joints} beside its error string; ' +
+      'refusals the model already had before the batch never refuse it, and are still listed in rule_errors):\n' +
       '- set_piece_size {size: [w, h, d]}: the piece\'s outside box; creates the piece when there is none.\n' +
       '- set_number {name, value, label?, group?}: creates or sets a named number (label required when new).\n' +
       '- remove_number {name}: refused while a part or joint still follows it.\n' +

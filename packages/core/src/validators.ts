@@ -14,6 +14,7 @@ import {
   copyMarkRefusal,
   jointCopyRefusal,
   jointParamRefusals,
+  jointWords,
   knownNumbers,
   openingRefusals,
   placementRefusals,
@@ -34,8 +35,10 @@ export type ValidationResult = {
   // Parsed ops with defaults filled — what the server should apply.
   // Empty unless ok.
   ops: Op[]
-  // The rules evaluation's refusals behind `errors` (each error string is `${code}: ${msg}`),
-  // so the screen can offer a fix by code; empty when the batch was refused before evaluating.
+  // The rules evaluation's refusals, so the screen can offer a fix by code. Refused by the rules:
+  // the new ones first (their strings, `${code}: ${msg}`, are `errors`), then any the model
+  // already had, which never refuse a batch. Accepted: those the model had and still has.
+  // Empty when the batch was refused before evaluating.
   rule_errors: RuleError[]
 }
 
@@ -94,11 +97,17 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
     for (const id of ids) if (id !== given) sim.assigned.add(id)
   }
 
-  // The rules: evaluate the batch's model as applyOps will. Any refusal refuses the whole
-  // batch, with the RuleErrors beside their strings.
+  // The rules: evaluate the batch's model as applyOps will. A refusal the batch brings refuses
+  // the whole batch, with the RuleErrors beside their strings. One the model already had before
+  // it (a document written before the rules refused it, or by an older engine) doesn't: else no
+  // batch, not even its fix or an undo, could ever be accepted. Those stay in rule_errors, so
+  // the screen keeps showing them.
   const evaluated = evaluateRules(sim.m)
+  let ruleErrors: RuleError[] = []
   if (evaluated.errors.length > 0) {
-    return refused(evaluated.errors.map(e => `${e.code}: ${e.msg}`), evaluated.errors)
+    const { fresh, had } = splitByBefore(evaluated.errors, evaluateRules(model).errors)
+    if (fresh.length > 0) return refused(fresh.map(e => `${e.code}: ${e.msg}`), [...fresh, ...had])
+    ruleErrors = had
   }
 
   // Step 3 — joint geometric preconditions (§4.2 step 3, §5 "Requires"). Hard-fails
@@ -111,9 +120,32 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
   // in geometry/collision.ts recomputeWarnings(), which every model set re-runs
   // (client optimistic + server post-commit). Warning here too would double-emit.
   const step3errors = checkAddJointPreconditions(parsed, created, evaluated.model)
-  if (step3errors.length > 0) return refused(step3errors)
+  if (step3errors.length > 0) return refused(step3errors, ruleErrors)
 
-  return { ok: true, errors: [], warnings: [], ops: parsed, rule_errors: [] }
+  return { ok: true, errors: [], warnings: [], ops: parsed, rule_errors: ruleErrors }
+}
+
+// The same refusal before and after a batch: same code, about the same boards and joints (its
+// words may change — renaming a part rewords it). Counted, so a second refusal of the same kind
+// on the same part is still new.
+const ruleErrorKey = (e: RuleError): string =>
+  `${e.code}|${[...(e.boards ?? [])].sort().join(',')}|${[...(e.joints ?? [])].sort().join(',')}`
+
+function splitByBefore(after: RuleError[], before: RuleError[]): { fresh: RuleError[]; had: RuleError[] } {
+  const left = new Map<string, number>()
+  for (const e of before) left.set(ruleErrorKey(e), (left.get(ruleErrorKey(e)) ?? 0) + 1)
+  const fresh: RuleError[] = []
+  const had: RuleError[] = []
+  for (const e of after) {
+    const n = left.get(ruleErrorKey(e)) ?? 0
+    if (n > 0) {
+      left.set(ruleErrorKey(e), n - 1)
+      had.push(e)
+    } else {
+      fresh.push(e)
+    }
+  }
+  return { fresh, had }
 }
 
 // The id an op gives for what it creates, if it gives one.
@@ -308,10 +340,22 @@ function checkOp(op: Op, sim: Sim): string[] {
       if (copy) return [copy]
       // Per-type param validation: the patch schema alone can't know the joint
       // type, but we can — validate provided params against the type's schema.
-      // A null clears a param (apply.ts), so only the values set are checked.
+      // A null clears a param (apply.ts): it must name one the type has (a typo'd name fails
+      // loudly, §11.4), and only the values set are checked against the schema.
       if (op.patch.params !== undefined) {
-        const setting = Object.fromEntries(Object.entries(op.patch.params).filter(([, v]) => v !== null && v !== undefined))
         const paramSchema = JOINT_PARAM_SCHEMAS[j.type] as z.AnyZodObject
+        const unknown = Object.entries(op.patch.params)
+          .filter(([k, v]) => v === null && !(k in paramSchema.shape))
+          .map(([k]) => k)
+        if (unknown.length > 0) {
+          const valid = Object.keys(paramSchema.shape).join(', ')
+          return unknown.map(
+            k =>
+              `patch.params (joint type '${j.type}'): unknown param '${k}' on ${jointWords(m, j)} — a ` +
+              `${j.type.replace(/_/g, ' ')} joint's params are ${valid}. A null clears one of those back to its default.`,
+          )
+        }
+        const setting = Object.fromEntries(Object.entries(op.patch.params).filter(([, v]) => v !== null && v !== undefined))
         const result = paramSchema.partial().safeParse(setting)
         if (!result.success) {
           return result.error.issues.map(

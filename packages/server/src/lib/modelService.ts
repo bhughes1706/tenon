@@ -172,7 +172,12 @@ export function applyOpsCommit(
   emitSse('model_changed', { id: modelId, rev: newRev })
   // Fire-and-forget (§15 row 14) — a blank model has nothing worth a render.
   if (applied.length > 0 && updated.boards.length > 0) scheduleThumbnail(modelId)
-  return { status: 200, result: { ok: true, rev: newRev, applied, warnings, errors: [], rule_errors: [] } }
+  // rule_errors: refusals the model already had before this batch, still standing — they
+  // never refuse a batch, but the screen keeps showing them.
+  return {
+    status: 200,
+    result: { ok: true, rev: newRev, applied, warnings, errors: [], rule_errors: validation.rule_errors },
+  }
 }
 
 // Build CutlistOpts from the species table + settings (with core defaults as fallback).

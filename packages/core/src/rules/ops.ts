@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import { idSchema, makeOpeningId } from '../ids.js'
 import type { Model } from '../model.js'
+import type { Board } from '../board.js'
 import { NamedNumberSchema, OpeningSchema, PieceSchema, PlacementSchema, type Opening } from './schema.js'
 import { evaluateRules } from './evaluate.js'
 
@@ -81,6 +82,15 @@ export type RemoveOpeningOp = z.infer<typeof RemoveOpeningOpSchema>
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
+// The sizes and position a board has at this point of a batch: for a placed board, the batch so
+// far evaluated. A stored model is already evaluated, so this only differs from the board as it
+// stands after an earlier op in the same batch (a set_number, say). Used where a placed board
+// becomes a free one: set_placement null, and duplicate_board's free copy (apply.ts).
+export function evaluatedGeometry(m: Model, board: Board): Pick<Board, 'dims' | 'transform'> {
+  const now = board.place ? (evaluateRules(m).model.boards.find((b) => b.id === board.id) ?? board) : board
+  return { dims: { ...now.dims }, transform: clone(now.transform) }
+}
+
 // Applies one validated rule op to `m` in place, listing any id it assigns in `applied`. Like
 // the rest of applyOps, it makes no referential checks: validateOps has made them.
 export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
@@ -111,14 +121,10 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
         board.place = clone(op.place)
         return
       }
-      if (board.place) {
-        // Free from here on: the sizes and position it has now, evaluated as the batch stands.
-        const now = evaluateRules(m).model.boards.find((b) => b.id === op.id)
-        if (now) {
-          board.dims = { ...now.dims }
-          board.transform = clone(now.transform)
-        }
-      }
+      // Free from here on, with the sizes and position it has now.
+      const now = evaluatedGeometry(m, board)
+      board.dims = now.dims
+      board.transform = now.transform
       board.place = null
       board.links = Object.fromEntries(Object.entries(board.links ?? {}).filter(([path]) => !path.startsWith('place.')))
       return

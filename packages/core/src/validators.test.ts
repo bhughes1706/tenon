@@ -17,7 +17,7 @@ import { applyOps } from './apply.js'
 import { makeBoardId, makeGroupId, makeJointId, makeOpeningId } from './ids.js'
 import { evaluateRules } from './rules/evaluate.js'
 import { generateCutlist } from './cutlist/cutlist.js'
-import { B, P, door, frame, get } from './rules/__tests__/fixtures.js'
+import { B, P, door, frame, get, setNumber } from './rules/__tests__/fixtures.js'
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -1085,6 +1085,59 @@ describe('validateOps — rules', () => {
     expect(r.rule_errors[0].code).toBe('RULE_SPAN_TOO_SHORT')
     expect(r.errors).toEqual(r.rule_errors.map((e) => `${e.code}: ${e.msg}`))
     expect(DOOR).toEqual(before)
+  })
+
+  it('a null for a param the joint type does not have is refused', () => {
+    // A typo'd param must fail loudly (joint.ts), cleared or set.
+    const msg = refusal([{ op: 'update_joint', id: 'jnt_top_l', patch: { params: { haunch_lenn: null } } }])
+    expect(msg).toMatch(/unknown param 'haunch_lenn' on the joint between Top rail and Left stile/)
+    expect(msg).toMatch(/a mortise tenon joint's params are .*haunch_len/)
+    // A param it has can be cleared.
+    accepts([{ op: 'update_joint', id: 'jnt_top_l', patch: { params: { haunch_len: null } } }])
+  })
+
+  it('a model its rules already refuse takes batches that add no new refusal', () => {
+    // Stile width 22 written straight into the stored document, not through validation: both
+    // rails have no room between the stiles.
+    const stored = evaluateRules(setNumber(evaluated(door()), 'stile_w', 22))
+    const before = stored.errors
+    expect(before.map((e) => e.code)).toEqual(['RULE_SPAN_TOO_SHORT', 'RULE_SPAN_TOO_SHORT'])
+    const m = stored.model
+
+    // A rename is accepted; the refusals already there are still listed for the screen.
+    // (Renaming a stile changes their words, not which parts they are about.)
+    const renamed = validateOps([{ op: 'update_board', id: 'brd_stile_l', patch: { name: 'Hinge stile' } }], m)
+    expect(renamed.ok).toBe(true)
+    expect(renamed.errors).toEqual([])
+    expect(renamed.rule_errors.map((e) => e.code)).toEqual(['RULE_SPAN_TOO_SHORT', 'RULE_SPAN_TOO_SHORT'])
+    expect(renamed.rule_errors[0].msg).toMatch(/Hinge stile's right edge/)
+
+    // The fix is accepted, and nothing is left.
+    const fixed = validateOps([{ op: 'set_number', name: 'stile_w', value: 5 }], m)
+    expect(fixed.ok).toBe(true)
+    expect(fixed.rule_errors).toEqual([])
+
+    // A batch that adds a refusal of its own is still refused whole, and says only that one;
+    // rule_errors lists it first, then the ones already there.
+    const block = {
+      id: 'brd_block',
+      name: 'Block',
+      dims: { l: 2, w: 2, t: 1 },
+      species: 'spc_red_oak',
+      transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
+      place: {
+        kind: 'axes',
+        x: { rule: 'span', from: P('max'), to: P('min') },
+        y: { rule: 'at', mine: 'min', to: P('min') },
+        z: { rule: 'at', mine: 'min', to: P('min') },
+      },
+    }
+    const r = validateOps([{ op: 'add_board', board: block }], m)
+    expect(r.ok).toBe(false)
+    expect(r.ops).toEqual([])
+    expect(r.errors).toHaveLength(1)
+    expect(r.errors[0]).toMatch(/^RULE_SPAN_TOO_SHORT: Block has no room/)
+    expect(r.rule_errors.map((e) => e.boards)).toEqual([['brd_block'], ...before.map((e) => e.boards)])
   })
 
   it('a rail and its joint can be added in one batch', () => {

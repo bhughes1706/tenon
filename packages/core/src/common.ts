@@ -55,8 +55,10 @@ export const LaborCategory = {
 export type LaborCategory = (typeof LaborCategory)[keyof typeof LaborCategory]
 
 // §4.2 response shape — shared by REST and MCP. `rule_errors` are the rules evaluation's
-// refusals behind the matching `errors` strings (`${code}: ${msg}`), so the screen can offer a
-// fix by code without parsing text; empty when there are none.
+// refusals (validators.ts ValidationResult), so the screen can offer a fix by code without
+// parsing text: on a refusal the new ones first, behind the matching `errors` strings
+// (`${code}: ${msg}`); on success, any the model already had (they don't refuse a batch).
+// Empty when there are none.
 export type OpResult = {
   ok: boolean
   rev: number
