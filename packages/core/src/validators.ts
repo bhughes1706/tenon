@@ -4,10 +4,28 @@ import type { Board } from './board.js'
 import { OpSchema } from './ops.js'
 import type { Op } from './ops.js'
 import { JOINT_PARAM_SCHEMAS } from './joint.js'
-import type { JointType } from './joint.js'
 import type { Warning } from './common.js'
 import { checkJointPrecondition } from './geometry/preconditions.js'
 import { checkEdgeProfiles } from './geometry/edgeProfiles.js'
+import { applyOpInPlace } from './apply.js'
+import { evaluateRules, type RuleError } from './rules/evaluate.js'
+import {
+  boardCopyRefusal,
+  copyMarkRefusal,
+  jointCopyRefusal,
+  jointParamRefusals,
+  knownNumbers,
+  openingRefusals,
+  placementRefusals,
+  removeBoardRefusal,
+  removeNumberRefusal,
+  removeOpeningRefusal,
+  setLinksRefusals,
+  setNumberRefusal,
+  transformRefusal,
+  updateBoardRefusals,
+  type Missing,
+} from './rules/validate.js'
 
 export type ValidationResult = {
   ok: boolean
@@ -16,25 +34,35 @@ export type ValidationResult = {
   // Parsed ops with defaults filled — what the server should apply.
   // Empty unless ok.
   ops: Op[]
+  // The rules evaluation's refusals behind `errors` (each error string is `${code}: ${msg}`),
+  // so the screen can offer a fix by code; empty when the batch was refused before evaluating.
+  rule_errors: RuleError[]
 }
 
-type SimJoint = { type: JointType; a: string; b: string }
-
-type SimState = {
-  boards: Set<string>
-  locked: Map<string, boolean>
-  joints: Map<string, SimJoint>
-  groups: Set<string>
+// The batch so far: the model with every accepted op applied (unevaluated), and the ids the
+// batch made itself — the caller doesn't know them, so error messages never list them.
+type Sim = {
+  m: Model
+  assigned: Set<string>
 }
 
-// §4.2 validation pipeline, steps 1–2 (steps 3–4 need geometry — chunk 9).
-// Accepts unknown[]: ops arrive as raw JSON from REST and MCP; parsing IS step 1.
+const refused = (errors: string[], rule_errors: RuleError[] = []): ValidationResult => ({
+  ok: false,
+  errors,
+  warnings: [],
+  ops: [],
+  rule_errors,
+})
+
+// §4.2 validation pipeline. Accepts unknown[]: ops arrive as raw JSON from REST and MCP;
+// parsing IS step 1.
 //
-// Referential checks run against a simulated board/joint/group set updated as
-// each op is checked, so one batch may add a board and joint it in the same
-// call — ops are transactional per call (§4.2). Entities created without an
-// explicit id get server-assigned ids; later ops in the batch cannot reference
-// those (the caller doesn't know the id yet).
+// Referential checks run against a simulated model, updated as each op is checked with the
+// same applier applyOps uses, so one batch may add a board and joint it in the same call —
+// ops are transactional per call (§4.2). Entities created without an explicit id get
+// server-assigned ids; later ops in the batch cannot reference those (the caller doesn't know
+// the id yet). Then the whole batch is evaluated (rules/evaluate.ts): any rule refusal refuses
+// it, and the joint preconditions read the evaluated boards.
 export function validateOps(ops: unknown[], model: Model): ValidationResult {
   // Step 1 — schema. Every op is checked so the caller sees all shape errors at once.
   const errors: string[] = []
@@ -49,27 +77,28 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
       }
     }
   }
-  if (errors.length > 0) return { ok: false, errors, warnings: [], ops: [] }
+  if (errors.length > 0) return refused(errors)
 
   // Step 2 — referential integrity, op by op. Stops at the first failing op:
   // past a failure the simulated state is no longer meaningful.
-  const sim: SimState = {
-    boards: new Set(model.boards.map(b => b.id)),
-    locked: new Map(model.boards.map(b => [b.id, b.locked])),
-    joints: new Map(model.joints.map(j => [j.id, { type: j.type, a: j.a, b: j.b }])),
-    groups: new Set(model.groups.map(g => g.id)),
-  }
+  const sim: Sim = { m: JSON.parse(JSON.stringify(model)), assigned: new Set() }
+  const created: (string | undefined)[] = [] // per op: the id it made, if any
   for (let i = 0; i < parsed.length; i++) {
     const op = parsed[i]
-    const opErrors = checkAndApply(op, sim)
-    if (opErrors.length > 0) {
-      return {
-        ok: false,
-        errors: opErrors.map(e => `ops[${i}] (${op.op}): ${e}`),
-        warnings: [],
-        ops: [],
-      }
-    }
+    const opErrors = checkOp(op, sim)
+    if (opErrors.length > 0) return refused(opErrors.map(e => `ops[${i}] (${op.op}): ${e}`))
+    const ids: string[] = []
+    applyOpInPlace(sim.m, op, ids)
+    created.push(ids[0])
+    const given = givenId(op)
+    for (const id of ids) if (id !== given) sim.assigned.add(id)
+  }
+
+  // The rules: evaluate the batch's model as applyOps will. Any refusal refuses the whole
+  // batch, with the RuleErrors beside their strings.
+  const evaluated = evaluateRules(sim.m)
+  if (evaluated.errors.length > 0) {
+    return refused(evaluated.errors.map(e => `${e.code}: ${e.msg}`), evaluated.errors)
   }
 
   // Step 3 — joint geometric preconditions (§4.2 step 3, §5 "Requires"). Hard-fails
@@ -81,69 +110,55 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
   // soft-warned here — that lint is persistent state, not an op property, so it lives
   // in geometry/collision.ts recomputeWarnings(), which every model set re-runs
   // (client optimistic + server post-commit). Warning here too would double-emit.
-  const step3errors = checkAddJointPreconditions(parsed, model)
-  if (step3errors.length > 0) return { ok: false, errors: step3errors, warnings: [], ops: [] }
+  const step3errors = checkAddJointPreconditions(parsed, created, evaluated.model)
+  if (step3errors.length > 0) return refused(step3errors)
 
-  return { ok: true, errors: [], warnings: [], ops: parsed }
+  return { ok: true, errors: [], warnings: [], ops: parsed, rule_errors: [] }
 }
 
-// Step 3 helper. Rebuilds post-batch board geometry (dims + transform only — that's
-// all preconditions read), then hard-checks each add_joint against it.
-function checkAddJointPreconditions(parsed: Op[], model: Model): string[] {
+// The id an op gives for what it creates, if it gives one.
+function givenId(op: Op): string | undefined {
+  switch (op.op) {
+    case 'add_board':
+      return op.board.id
+    case 'add_joint':
+      return op.joint.id
+    case 'group':
+      return op.id
+    case 'add_opening':
+      return op.opening.id
+    default:
+      return undefined
+  }
+}
+
+// Step 3 helper. Reads the evaluated model — rule-driven sizes and positions already in
+// place, so a rail and the joint that sets its length can be added in one batch — and
+// hard-checks each added joint against it.
+function checkAddJointPreconditions(parsed: Op[], created: (string | undefined)[], model: Model): string[] {
   const boards = new Map<string, Board>(model.boards.map((b) => [b.id, b]))
-  const addJointChecks: { index: number; type: JointType; a: string; b: string; params: Record<string, unknown> }[] = []
+  const joints = new Map(model.joints.map((j) => [j.id, j]))
   // Boards touched by add_board/update_board → the op index that last touched them, so an
   // edge-profile error (§3.5) can point back at the op that introduced it.
   const touched = new Map<string, number>()
 
-  parsed.forEach((op, index) => {
-    switch (op.op) {
-      case 'add_board':
-        if (op.board.id) {
-          boards.set(op.board.id, op.board as Board)
-          touched.set(op.board.id, index)
-        }
-        break
-      case 'update_board': {
-        const cur = boards.get(op.id)
-        if (cur) {
-          boards.set(op.id, { ...cur, ...op.patch } as Board)
-          touched.set(op.id, index)
-        }
-        break
-      }
-      case 'transform_board': {
-        const cur = boards.get(op.id)
-        if (cur) {
-          boards.set(op.id, {
-            ...cur,
-            transform: { pos: op.pos ?? cur.transform.pos, rot: op.rot ?? cur.transform.rot },
-          })
-        }
-        break
-      }
-      case 'remove_board':
-        boards.delete(op.id)
-        break
-      case 'add_joint': {
-        const { type, a, b, params } = op.joint
-        addJointChecks.push({ index, type, a, b, params: (params ?? {}) as Record<string, unknown> })
-        break
-      }
-      default:
-        break
-    }
-  })
-
   // Hard preconditions on newly added joints, evaluated against final batch geometry.
   const errors: string[] = []
-  for (const c of addJointChecks) {
-    const a = boards.get(c.a)
-    const b = boards.get(c.b)
-    if (!a || !b) continue // unreachable after step 2, but stay defensive
-    const res = checkJointPrecondition(c.type, a, b, c.params)
-    if (!res.ok) errors.push(`ops[${c.index}] (add_joint): ${res.reason}`)
-  }
+  parsed.forEach((op, index) => {
+    if (op.op === 'add_board' || op.op === 'update_board') {
+      const id = op.op === 'add_board' ? created[index] : op.id
+      if (id) touched.set(id, index)
+      return
+    }
+    if (op.op !== 'add_joint') return
+    const joint = joints.get(created[index] ?? '')
+    if (!joint) return // removed later in the batch
+    const a = boards.get(joint.a)
+    const b = boards.get(joint.b)
+    if (!a || !b) return // unreachable after step 2, but stay defensive
+    const res = checkJointPrecondition(joint.type, a, b, joint.params as Record<string, unknown>)
+    if (!res.ok) errors.push(`ops[${index}] (add_joint): ${res.reason}`)
+  })
 
   // Hard edge-profile checks (§3.5) against final batch geometry, on every touched board.
   for (const [id, index] of touched) {
@@ -180,125 +195,221 @@ function known(ids: Iterable<string>, kind: string): string {
   return `${list.length} ${kind}s exist — fetch the model (get_model) to list their ids`
 }
 
-const noBoard = (id: string, sim: SimState): string =>
-  `board '${id}' does not exist — ${known(sim.boards, 'board')}. To reference a board you're ` +
+// The ids the caller can name: not the rules' copies, nor ids this batch made itself.
+const visible = (sim: Sim, items: { id: string; generated?: unknown }[]): string[] =>
+  items.filter((x) => !x.generated && !sim.assigned.has(x.id)).map((x) => x.id)
+
+const noBoard = (id: string, sim: Sim): string =>
+  `board '${id}' does not exist — ${known(visible(sim, sim.m.boards), 'board')}. To reference a board you're ` +
   `adding in this same batch, give its add_board an explicit board.id: an omitted id is ` +
   `server-assigned and not visible to later ops in the batch.`
 
-const noJoint = (id: string, sim: SimState): string =>
-  `joint '${id}' does not exist — ${known(sim.joints.keys(), 'joint')}.`
+const noJoint = (id: string, sim: Sim): string =>
+  `joint '${id}' does not exist — ${known(visible(sim, sim.m.joints), 'joint')}.`
 
-const noGroup = (id: string, sim: SimState): string =>
-  `group '${id}' does not exist — ${known(sim.groups, 'group')}.`
+const noGroup = (id: string, sim: Sim): string =>
+  `group '${id}' does not exist — ${known(visible(sim, sim.m.groups), 'group')}.`
 
-// Checks one op against the simulated state; on success, applies its effect
-// so subsequent ops in the batch see it.
-function checkAndApply(op: Op, sim: SimState): string[] {
+const noOpening = (id: string, sim: Sim): string =>
+  `opening '${id}' does not exist — ${known(visible(sim, sim.m.openings), 'opening')}.`
+
+const missing = (sim: Sim): Missing => (kind, id) => (kind === 'board' ? noBoard(id, sim) : noOpening(id, sim))
+
+const lockedMsg = (id: string, then: string): string =>
+  `board '${id}' is locked — unlock it first with update_board {"locked": false}, then ${then}.`
+
+// Checks one op against the simulated state (validateOps then applies it to the sim).
+function checkOp(op: Op, sim: Sim): string[] {
+  const m = sim.m
+  const board = (id: string) => m.boards.find((b) => b.id === id)
+  const joint = (id: string) => m.joints.find((j) => j.id === id)
+
   switch (op.op) {
     case 'add_board': {
       const id = op.board.id
       if (id !== undefined) {
-        if (sim.boards.has(id))
+        const mark = copyMarkRefusal('board', id)
+        if (mark) return [mark]
+        if (board(id))
           return [`board '${id}' already exists — omit board.id to have the server assign a fresh one, or pick an id not already in use.`]
-        sim.boards.add(id)
-        sim.locked.set(id, op.board.locked ?? false)
       }
-      return []
+      return op.board.place ? placementRefusals(m, op.board.place, id, missing(sim)) : []
     }
 
     case 'update_board': {
-      if (!sim.boards.has(op.id)) return [noBoard(op.id, sim)]
+      const b = board(op.id)
+      if (!b) return [noBoard(op.id, sim)]
+      const copy = boardCopyRefusal(m, b)
+      if (copy) return [copy]
       // A locked board rejects edits — except the unlock patch itself, so it can
       // be freed again.
-      if (sim.locked.get(op.id) && op.patch.locked !== false) {
+      if (b.locked && op.patch.locked !== false) {
         return [`board '${op.id}' is locked — unlock it first with an update_board patch {"locked": false} (that op may be earlier in this same batch), then apply your edit.`]
       }
-      if (op.patch.locked !== undefined) sim.locked.set(op.id, op.patch.locked)
-      return []
+      const refs = op.patch.place ? placementRefusals(m, op.patch.place, b.id, missing(sim)) : []
+      return [...refs, ...updateBoardRefusals(m, b, op.patch)]
     }
 
     case 'transform_board': {
-      if (!sim.boards.has(op.id)) return [noBoard(op.id, sim)]
-      if (sim.locked.get(op.id))
-        return [`board '${op.id}' is locked — unlock it first with update_board {"locked": false}, then move it.`]
+      const b = board(op.id)
+      if (!b) return [noBoard(op.id, sim)]
+      const copy = boardCopyRefusal(m, b)
+      if (copy) return [copy]
+      if (b.locked) return [lockedMsg(op.id, 'move it')]
       if (!op.pos && !op.rot)
         return ['transform_board needs pos or rot (or both) — supply a new position [x,y,z], a rotation [rx,ry,rz], or both.']
-      return []
+      return b.place ? [transformRefusal(m, b)] : []
     }
 
-    case 'duplicate_board':
-      // The duplicate's id is server-assigned; nothing to add to the sim.
-      return sim.boards.has(op.id) ? [] : [noBoard(op.id, sim)]
+    case 'duplicate_board': {
+      // The duplicate's id is server-assigned; a placed board's duplicate is free (apply.ts).
+      const b = board(op.id)
+      if (!b) return [noBoard(op.id, sim)]
+      const copy = boardCopyRefusal(m, b)
+      return copy ? [copy] : []
+    }
 
     case 'remove_board': {
-      if (!sim.boards.has(op.id)) return [noBoard(op.id, sim)]
-      if (sim.locked.get(op.id))
-        return [`board '${op.id}' is locked — unlock it first with update_board {"locked": false}, then remove it.`]
-      sim.boards.delete(op.id)
-      sim.locked.delete(op.id)
-      // Cascade (§4.1): joints referencing the board go with it.
-      for (const [jointId, joint] of sim.joints) {
-        if (joint.a === op.id || joint.b === op.id) sim.joints.delete(jointId)
-      }
-      return []
+      const b = board(op.id)
+      if (!b) return [noBoard(op.id, sim)]
+      const copy = boardCopyRefusal(m, b)
+      if (copy) return [copy]
+      if (b.locked) return [lockedMsg(op.id, 'remove it')]
+      // Joints referencing the board go with it (§4.1); parts that read it must be changed first.
+      const inUse = removeBoardRefusal(m, b)
+      return inUse ? [inUse] : []
     }
 
     case 'add_joint': {
       const errs: string[] = []
-      const { id, a, b, type } = op.joint
+      const { id, a, b } = op.joint
+      if (id !== undefined) {
+        const mark = copyMarkRefusal('joint', id)
+        if (mark) return [mark]
+      }
       if (a === b) errs.push(`a joint's 'a' and 'b' must be different boards (both were '${a}') — set one side to the other board being joined.`)
-      if (!sim.boards.has(a)) errs.push(noBoard(a, sim))
-      if (!sim.boards.has(b)) errs.push(noBoard(b, sim))
-      if (id !== undefined && sim.joints.has(id))
+      for (const side of a === b ? [a] : [a, b]) {
+        const x = board(side)
+        if (!x) errs.push(noBoard(side, sim))
+        else {
+          const copy = boardCopyRefusal(m, x)
+          if (copy) errs.push(copy)
+        }
+      }
+      if (id !== undefined && joint(id))
         errs.push(`joint '${id}' already exists — omit joint.id to have the server assign a fresh one, or pick an unused id.`)
-      if (errs.length > 0) return errs
-      if (id !== undefined) sim.joints.set(id, { type, a, b })
-      return []
+      return errs
     }
 
     case 'update_joint': {
-      const joint = sim.joints.get(op.id)
-      if (!joint) return [noJoint(op.id, sim)]
+      const j = joint(op.id)
+      if (!j) return [noJoint(op.id, sim)]
+      const copy = jointCopyRefusal(m, j)
+      if (copy) return [copy]
       // Per-type param validation: the patch schema alone can't know the joint
       // type, but we can — validate provided params against the type's schema.
+      // A null clears a param (apply.ts), so only the values set are checked.
       if (op.patch.params !== undefined) {
-        const paramSchema = JOINT_PARAM_SCHEMAS[joint.type] as z.AnyZodObject
-        const result = paramSchema.partial().safeParse(op.patch.params)
+        const setting = Object.fromEntries(Object.entries(op.patch.params).filter(([, v]) => v !== null && v !== undefined))
+        const paramSchema = JOINT_PARAM_SCHEMAS[j.type] as z.AnyZodObject
+        const result = paramSchema.partial().safeParse(setting)
         if (!result.success) {
           return result.error.issues.map(
-            issue => `patch.params (joint type '${joint.type}'): ${formatIssue(issue)}`,
+            issue => `patch.params (joint type '${j.type}'): ${formatIssue(issue)}`,
           )
         }
+        return jointParamRefusals(m, j, op.patch.params)
       }
       return []
     }
 
     case 'remove_joint': {
-      if (!sim.joints.has(op.id)) return [noJoint(op.id, sim)]
-      sim.joints.delete(op.id)
-      return []
+      const j = joint(op.id)
+      if (!j) return [noJoint(op.id, sim)]
+      const copy = jointCopyRefusal(m, j)
+      return copy ? [copy] : []
     }
 
     case 'group': {
       const errs: string[] = []
       for (const memberId of op.member_ids) {
-        if (!sim.boards.has(memberId)) errs.push(noBoard(memberId, sim))
+        const x = board(memberId)
+        if (!x) errs.push(noBoard(memberId, sim))
+        else {
+          const copy = boardCopyRefusal(m, x)
+          if (copy) errs.push(copy)
+        }
       }
-      if (op.id !== undefined && sim.groups.has(op.id))
+      if (op.id !== undefined && m.groups.some((g) => g.id === op.id))
         errs.push(`group '${op.id}' already exists — omit id to have the server assign a fresh one, or pick an unused id.`)
-      if (errs.length > 0) return errs
-      if (op.id !== undefined) sim.groups.add(op.id)
-      return []
+      return errs
     }
 
-    case 'ungroup': {
-      if (!sim.groups.has(op.group_id)) return [noGroup(op.group_id, sim)]
-      sim.groups.delete(op.group_id)
-      return []
-    }
+    case 'ungroup':
+      return m.groups.some((g) => g.id === op.group_id) ? [] : [noGroup(op.group_id, sim)]
 
     case 'set_model_meta':
       return []
+
+    // ── The rules layer ──────────────────────────────────────────────────────
+
+    case 'set_piece_size':
+      return []
+
+    case 'set_number': {
+      const r = setNumberRefusal(m, op.name, op.label)
+      return r ? [r] : []
+    }
+
+    case 'remove_number': {
+      if (!m.piece?.numbers.some((n) => n.name === op.name))
+        return [`the piece has no number named ${op.name} — ${knownNumbers(m)}.`]
+      const r = removeNumberRefusal(m, op.name)
+      return r ? [r] : []
+    }
+
+    case 'set_placement': {
+      const b = board(op.id)
+      if (!b) return [noBoard(op.id, sim)]
+      const copy = boardCopyRefusal(m, b)
+      if (copy) return [copy]
+      if (b.locked) return [lockedMsg(op.id, 'change its placement')]
+      return op.place ? placementRefusals(m, op.place, b.id, missing(sim)) : []
+    }
+
+    case 'set_links': {
+      if (op.target.startsWith('brd_')) {
+        const b = board(op.target)
+        if (!b) return [noBoard(op.target, sim)]
+        const copy = boardCopyRefusal(m, b)
+        if (copy) return [copy]
+        if (b.locked) return [lockedMsg(op.target, 'change its links')]
+        return setLinksRefusals(m, { kind: 'board', board: b }, op.links)
+      }
+      const j = joint(op.target)
+      if (!j) return [noJoint(op.target, sim)]
+      const copy = jointCopyRefusal(m, j)
+      if (copy) return [copy]
+      return setLinksRefusals(m, { kind: 'joint', joint: j }, op.links)
+    }
+
+    case 'add_opening': {
+      const id = op.opening.id
+      if (id !== undefined) {
+        const mark = copyMarkRefusal('opening', id)
+        if (mark) return [mark]
+        if (m.openings.some((o) => o.id === id))
+          return [`opening '${id}' already exists — omit opening.id to have the server assign a fresh one, or pick an unused id.`]
+      }
+      return openingRefusals(m, op.opening, missing(sim))
+    }
+
+    case 'remove_opening': {
+      const o = m.openings.find((x) => x.id === op.id)
+      if (!o) return [noOpening(op.id, sim)]
+      const r = removeOpeningRefusal(m, o)
+      return r ? [r] : []
+    }
   }
 
   // Exhaustiveness guard — fails to compile if an op type is added to OpSchema

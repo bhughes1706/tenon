@@ -74,6 +74,7 @@ router.post('/:id/ops', (req, res) => {
       rev: model.rev,
       applied: [],
       warnings: [],
+      rule_errors: [],
       errors: bodyParse.error.issues.map(i => (i.path.length ? `${i.path.join('.')}: ` : '') + i.message),
     }
     return res.status(422).json(result)

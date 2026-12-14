@@ -1,0 +1,445 @@
+// validateOps step 2 for the rules layer (designer part A): the checks that read placements,
+// links, openings and the copies the rules make, run against the batch's simulated model
+// (validators.ts) before each op is applied to it. Every refusal teaches (spec §11.4): it names
+// the part, and says what to change instead.
+//
+// Copies (boards and joints with `generated` set) are made by the rules and made again on every
+// change, so they are never a dependent or a number's user: a copy carries its source's place
+// and links, and listing it would name a phantom.
+
+import type { Model } from '../model.js'
+import type { Board } from '../board.js'
+import type { Joint } from '../joint.js'
+import type { BoardPatch } from '../ops.js'
+import { eulerXYZToMat3, isAxisAligned, localAxisAlong } from '../geometry/aabb.js'
+import { fmtInches } from '../cutlist/format.js'
+import type { Anchor, AxisRule, Opening, Placement } from './schema.js'
+import { MIRROR_FIELDS } from './evaluate.js'
+import { isLinkPath, linkableParams } from './links.js'
+import type { OpeningInput } from './ops.js'
+import { AXES, DIM_KEYS, EDGE_WORDS, listNames, type Axis, type AxisKey } from './anchors.js'
+
+const EPS = 1e-9 // in — a value sent back this close to what it is counts as unchanged
+
+// How validators.ts words an id that isn't in the model (with the ids that are).
+export type Missing = (kind: 'board' | 'opening', id: string) => string
+
+// ── Words ────────────────────────────────────────────────────────────────────
+
+const boardName = (m: Model, id: string): string => m.boards.find((b) => b.id === id)?.name ?? id
+const openingName = (m: Model, id: string): string => m.openings.find((o) => o.id === id)?.name ?? id
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+// "the joint between Top rail and Left stile": b (the inserting part) first, as in links.ts.
+export const jointWords = (m: Model, j: Joint): string => `the joint between ${boardName(m, j.b)} and ${boardName(m, j.a)}`
+
+const numberRef = (m: Model, name: string): string => {
+  const n = m.piece?.numbers.find((x) => x.name === name)
+  return n ? `${n.label} (${n.name})` : name
+}
+
+const setFree = (b: Board): string => `set_placement {"id": "${b.id}", "place": null}`
+
+const anchorWords = (m: Model, a: Anchor, key: AxisKey): string =>
+  `${a.of === 'piece' ? "the piece's" : `${boardName(m, a.of)}'s`} ${EDGE_WORDS[key][a.at]}`
+
+const anchorsOf = (r: AxisRule | undefined): Anchor[] => (!r ? [] : r.rule === 'at' ? [r.to] : [r.from, r.to])
+
+function ruleWords(m: Model, r: AxisRule, key: AxisKey): string {
+  switch (r.rule) {
+    case 'at': {
+      const off = r.offset ?? 0
+      const shift = off === 0 ? '' : ` ${off > 0 ? '+' : '−'} ${fmtInches(Math.abs(off))}`
+      return `${key}: its ${EDGE_WORDS[key][r.mine]} at ${anchorWords(m, r.to, key)}${shift}`
+    }
+    case 'span':
+      return `${key}: spans from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}`
+    case 'repeat':
+      return `${key}: repeats ${r.count} times from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}`
+  }
+}
+
+// "x: spans from Left stile's right edge to Right stile's left edge; y: …", "it mirrors Left
+// stile across x", "it fills the opening “Panels”".
+export function placeWords(m: Model, p: Placement): string {
+  switch (p.kind) {
+    case 'axes':
+      return AXES.map((k) => ruleWords(m, p[k], k)).join('; ')
+    case 'mirror':
+      return `it mirrors ${boardName(m, p.of)} across ${p.axis}`
+    case 'fills':
+      return `it fills the opening “${openingName(m, p.opening)}”`
+  }
+}
+
+// ── Ids and copies ───────────────────────────────────────────────────────────
+
+// Ids given on creation may not hold '__': `<sourceId>__<k>` is how the rules name copies.
+// (Copies are recognised by `generated`, never by the id, so an id made by the server with
+// '__' in it is an ordinary board.)
+export function copyMarkRefusal(kind: 'board' | 'joint' | 'opening', id: string): string | null {
+  if (!id.includes('__')) return null
+  return (
+    `${kind} id '${id}' has '__' (two underscores together) in it, which marks the copies the rules make. ` +
+    `Give an id without '__', or leave the id out to have one made for you.`
+  )
+}
+
+export function boardCopyRefusal(m: Model, b: Board): string | null {
+  if (!b.generated) return null
+  const src = boardName(m, b.generated.from)
+  return (
+    `${b.name} is copy ${b.generated.index} of ${src}; change ${src} instead. The rules make its copies ` +
+    `(${b.id} is one) and make them again on every change, so an edit to a copy would be lost.`
+  )
+}
+
+export function jointCopyRefusal(m: Model, j: Joint): string | null {
+  if (!j.generated) return null
+  const from = j.generated.from
+  const src = m.joints.find((x) => x.id === from)
+  const srcWords = `${src ? jointWords(m, src) : 'joint'} (${from})`
+  return (
+    `${cap(jointWords(m, j))} (${j.id}) is copy ${j.generated.index} of ${srcWords}; change ${srcWords} instead. ` +
+    `The rules make the copies and make them again on every change, so an edit to a copy would be lost.`
+  )
+}
+
+// A placement or opening that names a copy: copies are never anchors.
+function anchorCopyRefusal(m: Model, copy: Board): string {
+  const src = boardName(m, copy.generated!.from)
+  return (
+    `${copy.name} is copy ${copy.generated!.index} of ${src}, made by the rules, and nothing can be placed ` +
+    `against a copy. Use ${src} or another part instead.`
+  )
+}
+
+function boardRefs(m: Model, ids: string[], missing: Missing, self?: string): string[] {
+  const out: string[] = []
+  for (const id of new Set(ids)) {
+    if (id === 'piece' || id === self) continue // a board placed against itself is the evaluator's RULE_CYCLE
+    const b = m.boards.find((x) => x.id === id)
+    if (!b) out.push(missing('board', id))
+    else if (b.generated) out.push(anchorCopyRefusal(m, b))
+  }
+  return out
+}
+
+// The boards and opening a placement names must exist and not be copies.
+export function placementRefusals(m: Model, p: Placement, self: string | undefined, missing: Missing): string[] {
+  switch (p.kind) {
+    case 'axes':
+      return boardRefs(m, AXES.flatMap((k) => anchorsOf(p[k])).map((a) => a.of), missing, self)
+    case 'mirror':
+      return boardRefs(m, [p.of], missing, self)
+    case 'fills': {
+      const out = boardRefs(m, anchorsOf(p.across).map((a) => a.of), missing, self)
+      if (!m.openings.some((o) => o.id === p.opening)) out.push(missing('opening', p.opening))
+      return out
+    }
+  }
+}
+
+export const openingRefusals = (m: Model, o: OpeningInput, missing: Missing): string[] =>
+  boardRefs(m, o.kind === 'rect' ? [...o.lo, ...o.hi].map((a) => a.of) : [o.of], missing)
+
+// ── Moving and editing a placed board ────────────────────────────────────────
+
+export function transformRefusal(m: Model, b: Board, fills = false): string {
+  const turn = fills
+    ? ` A panel that fills an opening may only turn a quarter about its opening's face (so its grain runs ` +
+      `across or up and down), staying where it is.`
+    : ''
+  return (
+    `${b.name} is placed by its rules (${placeWords(m, b.place!)}), so it can't be moved or turned by hand.${turn} ` +
+    `To move or turn it, set it free first with ${setFree(b)}, then place it again if you like.`
+  )
+}
+
+// Equal, with numbers this close counting as equal and key order not mattering.
+function same(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= EPS
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
+  }
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+    const x = a as Record<string, unknown>
+    const y = b as Record<string, unknown>
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => same(x[k], y[k]))
+  }
+  return a === b
+}
+
+// A panel's turn about its opening's normal, by a multiple of 90°, in place: the screen's
+// "grain runs across / up and down". The panel then re-fills its opening.
+function quarterTurnInPlace(b: Board, t: Board['transform']): boolean {
+  if (!same(t.pos, b.transform.pos)) return false
+  if (!isAxisAligned(b) || !isAxisAligned({ ...b, transform: t })) return false
+  const n = ([0, 1, 2] as const).find((i) => localAxisAlong(b, i) === 2)! // the opening's normal
+  const r0 = eulerXYZToMat3(...b.transform.rot)
+  const r1 = eulerXYZToMat3(...t.rot)
+  // Column n of r1 · r0ᵀ is where the turn takes the normal: it must stay where it is.
+  for (let r = 0; r < 3; r++) {
+    let v = 0
+    for (let k = 0; k < 3; k++) v += r1[r][k] * r0[n][k]
+    if (Math.abs(v - (r === n ? 1 : 0)) > 1e-6) return false
+  }
+  return true
+}
+
+type DimKey = (typeof DIM_KEYS)[number]
+const DIM_WORDS: Record<DimKey, string> = { l: 'length', w: 'width', t: 'thickness' }
+
+// The dims a placement sets, and why. A mirror's are its source's (the mirror check names it).
+function drivenDims(m: Model, b: Board, p: Placement): { keys: DimKey[]; why: string }[] {
+  switch (p.kind) {
+    case 'axes':
+      return ([0, 1, 2] as const).flatMap((i) => {
+        const r = p[AXES[i]]
+        if (r.rule !== 'span') return []
+        const key = AXES[i]
+        return [
+          {
+            keys: [DIM_KEYS[localAxisAlong(b, i)]],
+            why: `its ${key} span from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}`,
+          },
+        ]
+      })
+    case 'fills': {
+      const out: { keys: DimKey[]; why: string }[] = [{ keys: ['l', 'w'], why: `the opening “${openingName(m, p.opening)}” it fills` }]
+      if (p.across?.rule === 'span') {
+        const n = ([0, 1, 2] as Axis[]).find((i) => localAxisAlong(b, i) === 2) ?? 2
+        const key = AXES[n]
+        out.push({
+          keys: ['t'],
+          why: `its span across the opening from ${anchorWords(m, p.across.from, key)} to ${anchorWords(m, p.across.to, key)}`,
+        })
+      }
+      return out
+    }
+    case 'mirror':
+      return []
+  }
+}
+
+function valueAt(obj: unknown, path: string): unknown {
+  let v = obj
+  for (const k of path.split('.')) {
+    if (v === null || typeof v !== 'object') return undefined
+    v = (v as Record<string, unknown>)[k]
+  }
+  return v
+}
+
+const changeNumber = (name: string): string =>
+  `change it with set_number {"name": "${name}", "value": …} instead (everything that follows ${name} changes with it)`
+
+// update_board on a board: refused when the patch changes what its placement sets (its
+// position and turn, a span's or an opening's size), a linked field, or on a mirror, a field it
+// takes from its source. A value sent back unchanged (a whole dims object, say) is no change.
+// The placement and links read are the ones the patch leaves; moving is judged on the placement
+// the board has now, so a patch that sets it free may also move it.
+export function updateBoardRefusals(m: Model, b: Board, patch: BoardPatch): string[] {
+  const out: string[] = []
+  const place = patch.place !== undefined ? patch.place : b.place
+  const links = patch.links ?? b.links ?? {}
+  const after = { ...b, ...patch } as Board
+
+  if (patch.transform && b.place && place && !same(patch.transform, b.transform)) {
+    const fills = b.place.kind === 'fills' && place.kind === 'fills'
+    if (!(fills && quarterTurnInPlace(b, patch.transform))) out.push(transformRefusal(m, b, fills))
+  }
+
+  const linked = new Set<string>()
+  for (const [path, name] of Object.entries(links)) {
+    if (!(path.split('.')[0] in patch) || same(valueAt(after, path), valueAt(b, path))) continue
+    linked.add(path)
+    out.push(
+      `${b.name}'s ${path} follows ${numberRef(m, name)}; ${changeNumber(name)}, or unlink it first with ` +
+        `set_links {"target": "${b.id}", "links": {"${path}": null}}.`,
+    )
+  }
+  if (!place) return out
+
+  if (place.kind === 'mirror') {
+    const p = patch as Record<string, unknown>
+    const own = b as unknown as Record<string, unknown>
+    const changed = MIRROR_FIELDS.filter((f) => f in p && !same(p[f], own[f]))
+    if (changed.length > 0) {
+      const src = boardName(m, place.of)
+      out.push(
+        `${b.name} mirrors ${src}, so its ${listNames([...changed])} follow ${src}. Change ${src} instead, or set ` +
+          `${b.name} free first with ${setFree(b)}.`,
+      )
+    }
+    return out
+  }
+
+  if (patch.dims) {
+    for (const d of drivenDims(m, b, place)) {
+      const keys = d.keys.filter((k) => !linked.has(`dims.${k}`) && !same(patch.dims![k], b.dims[k]))
+      if (keys.length === 0) continue
+      const one = keys.length === 1
+      out.push(
+        `${b.name}'s ${listNames(keys.map((k) => DIM_WORDS[k]))} follow${one ? 's' : ''} ${d.why}, so ${one ? 'it' : 'they'} ` +
+          `can't be set by hand. Change what ${one ? 'it follows' : 'they follow'} instead (those parts, or the piece's ` +
+          `size), or set ${b.name} free first with ${setFree(b)}.`,
+      )
+    }
+  }
+  return out
+}
+
+// update_joint: a param linked to a number follows it; clearing it (null) is refused too.
+export function jointParamRefusals(m: Model, j: Joint, params: Record<string, unknown>): string[] {
+  const out: string[] = []
+  const own = j.params as Record<string, unknown>
+  for (const [key, value] of Object.entries(params)) {
+    const name = j.links?.[`params.${key}`]
+    if (value === undefined || !name || (value !== null && same(value, own[key]))) continue
+    out.push(
+      `${cap(jointWords(m, j))} follows ${numberRef(m, name)} for its ${key.replace(/_/g, ' ')}; ` +
+        `${changeNumber(name)}, or unlink it first with set_links {"target": "${j.id}", "links": {"params.${key}": null}}.`,
+    )
+  }
+  return out
+}
+
+// ── Removing what is in use ──────────────────────────────────────────────────
+
+// The boards an opening's bounds come from: a rect's anchors; a repeat's gaps, its board and
+// that board's own anchors (the gaps run between them).
+function openingBoards(m: Model, o: Opening): string[] {
+  if (o.kind === 'rect') return [...o.lo, ...o.hi].map((a) => a.of)
+  const p = m.boards.find((b) => b.id === o.of)?.place
+  return [o.of, ...(p?.kind === 'axes' ? AXES.flatMap((k) => anchorsOf(p[k])).map((a) => a.of) : [])]
+}
+
+const names = (list: string[], one: string, many: string): string =>
+  `${listNames(list)} ${list.length === 1 ? one : many}`
+
+// remove_board of a board others read: placed against it, mirroring it, filling an opening it
+// bounds; openings bounded by it; hardware on it. Every dependent once, by name.
+export function removeBoardRefusal(m: Model, b: Board): string | null {
+  const placed: string[] = []
+  const mirrors: string[] = []
+  const fills: string[] = []
+  for (const x of m.boards) {
+    const p = x.place
+    if (x.generated || x.id === b.id || !p) continue
+    if (p.kind === 'axes') {
+      if (AXES.some((k) => anchorsOf(p[k]).some((a) => a.of === b.id))) placed.push(x.name)
+    } else if (p.kind === 'mirror') {
+      if (p.of === b.id) mirrors.push(x.name)
+    } else if (anchorsOf(p.across).some((a) => a.of === b.id)) {
+      placed.push(x.name)
+    } else {
+      const o = m.openings.find((y) => y.id === p.opening)
+      if (o && openingBoards(m, o).includes(b.id)) fills.push(x.name)
+    }
+  }
+  const openings = m.openings
+    .filter((o) => (o.kind === 'rect' ? [...o.lo, ...o.hi].some((a) => a.of === b.id) : o.of === b.id))
+    .map((o) => `the opening “${o.name}”`)
+  const hardware = (m.hardware ?? []).filter((h) => h.on === b.id).map((h) => h.type.name)
+
+  const uses = [
+    placed.length > 0 && names(placed, 'is placed against it', 'are placed against it'),
+    mirrors.length > 0 && names(mirrors, 'mirrors it', 'mirror it'),
+    fills.length > 0 && names(fills, 'fills an opening it bounds', 'fill an opening it bounds'),
+    openings.length > 0 && names(openings, 'is bounded by it', 'are bounded by it'),
+    hardware.length > 0 && names(hardware, 'is on it', 'are on it'),
+  ].filter((u): u is string => typeof u === 'string')
+  if (uses.length === 0) return null
+  const fixes = [
+    placed.length + mirrors.length + fills.length > 0 &&
+      'give each of those parts another placement with set_placement (or null to set it free)',
+    openings.length > 0 && 'bound the openings by other parts (add_opening, then remove_opening)',
+    hardware.length > 0 && 'move the hardware to another part',
+  ].filter((f): f is string => typeof f === 'string')
+  return (
+    `${b.name} is still in use, so it can't be removed: ${uses.join('; ')}. First ${fixes.join('; ')} — ` +
+    `earlier in this same batch if you like; then remove ${b.name}.`
+  )
+}
+
+// remove_number of a number still linked, listing each user once with the fields it links.
+export function removeNumberRefusal(m: Model, name: string): string | null {
+  const users: string[] = []
+  const add = (who: string, links: Record<string, string> | undefined) => {
+    const paths = Object.entries(links ?? {})
+      .filter(([, n]) => n === name)
+      .map(([p]) => p)
+    if (paths.length > 0) users.push(`${who} (${paths.join(', ')})`)
+  }
+  for (const b of m.boards) if (!b.generated) add(b.name, b.links)
+  for (const j of m.joints) if (!j.generated) add(jointWords(m, j), j.links)
+  if (users.length === 0) return null
+  return (
+    `${numberRef(m, name)} is still used by ${listNames(users)}. Remove those links first with set_links ` +
+    `(a null removes one), earlier in this same batch if you like; then remove ${name}.`
+  )
+}
+
+export function removeOpeningRefusal(m: Model, o: Opening): string | null {
+  const fillers = m.boards.filter((b) => !b.generated && b.place?.kind === 'fills' && b.place.opening === o.id).map((b) => b.name)
+  if (fillers.length === 0) return null
+  const them = fillers.length === 1 ? fillers[0] : 'them'
+  return (
+    `the opening “${o.name}” is still filled by ${listNames(fillers)}. Set ${them} to fill another opening ` +
+    `(set_placement), or set ${them} free, first — earlier in this same batch if you like.`
+  )
+}
+
+// ── Numbers and links ────────────────────────────────────────────────────────
+
+export const knownNumbers = (m: Model): string => {
+  const list = m.piece?.numbers.map((n) => n.name) ?? []
+  return list.length === 0 ? 'the piece has no numbers yet' : `its numbers are ${list.join(', ')}`
+}
+
+export function setNumberRefusal(m: Model, name: string, label: string | undefined): string | null {
+  if (!m.piece) {
+    return (
+      `the piece has no size yet, and its numbers live on it. Set its size first with ` +
+      `set_piece_size {"size": [w, h, d]}, earlier in this same batch if you like.`
+    )
+  }
+  if (label === undefined && !m.piece.numbers.some((n) => n.name === name)) {
+    return (
+      `${name} is a new number, so it needs a label: the words the screen shows for it, like "Stile width". ` +
+      `Add "label" to the op.`
+    )
+  }
+  return null
+}
+
+export function setLinksRefusals(
+  m: Model,
+  target: { kind: 'board'; board: Board } | { kind: 'joint'; joint: Joint },
+  links: Record<string, string | null>,
+): string[] {
+  const out: string[] = []
+  for (const [path, name] of Object.entries(links)) {
+    if (target.kind === 'board' && !isLinkPath('board', path)) {
+      out.push(
+        `${target.board.name}'s ${path} can't follow a number. A part's dims.l, dims.w and dims.t; ` +
+          `edge_grooves.<n>.depth, .width and .offset; panel_fit.groove_depth and panel_fit.groove_width; and ` +
+          `place.<x|y|z>.offset (an at rule), place.<x|y|z>.count (a repeat) and place.across.offset can.`,
+      )
+    } else if (target.kind === 'joint' && !isLinkPath('joint', path, target.joint.type)) {
+      const j = target.joint
+      out.push(
+        `On ${jointWords(m, j)}, ${path} can't follow a number: a ${j.type.replace(/_/g, ' ')} joint's numbers are ` +
+          `${linkableParams(j.type).map((k) => `params.${k}`).join(', ')}.`,
+      )
+    }
+    if (name !== null && !m.piece?.numbers.some((n) => n.name === name)) {
+      out.push(
+        `the piece has no number named ${name} — ${knownNumbers(m)}. Add it first with set_number (a new ` +
+          `number needs a label), earlier in this same batch if you like.`,
+      )
+    }
+  }
+  return out
+}

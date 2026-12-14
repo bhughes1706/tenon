@@ -127,6 +127,53 @@ describe('applyOpsCommit — the §4.2 pipeline', () => {
       .all(row.id) as { rev: number }[]
     expect(snap.map((s) => s.rev)).toEqual([25])
   })
+
+  it('rule ops commit through REST pipeline', () => {
+    const { row } = createModel('Rules')
+    const added = applyOpsCommit(row.id, 0, [
+      {
+        op: 'add_board',
+        board: {
+          id: 'brd_stile_l',
+          name: 'Left stile',
+          dims: { l: 10, w: 3, t: 1.75 },
+          species: 'spc_red_oak',
+          transform: { pos: [0, 0, 0], rot: [0, 0, 90] }, // standing: its length runs up the piece
+        },
+      },
+    ])!
+    expect(added.status).toBe(200)
+    expect(added.result.rule_errors).toEqual([])
+
+    const piece = (at: 'min' | 'max') => ({ of: 'piece', at })
+    const place = (y: { from: unknown; to: unknown }) => ({
+      kind: 'axes',
+      x: { rule: 'at', mine: 'min', to: piece('min') },
+      y: { rule: 'span', ...y },
+      z: { rule: 'at', mine: 'min', to: piece('min') },
+    })
+    const outcome = applyOpsCommit(row.id, 1, [
+      { op: 'set_piece_size', size: [42, 80, 1.75] },
+      { op: 'set_number', name: 'stile_w', value: 5, label: 'Stile width', group: 'Frame' },
+      { op: 'set_links', target: 'brd_stile_l', links: { 'dims.w': 'stile_w' } },
+      { op: 'set_placement', id: 'brd_stile_l', place: place({ from: piece('min'), to: piece('max') }) },
+    ])!
+    expect(outcome.status).toBe(200)
+    expect(outcome.result).toMatchObject({ ok: true, rev: 2, errors: [], rule_errors: [] })
+    const stile = loadModel(row.id)!.boards[0]
+    expect(stile.dims).toEqual({ l: 80, w: 5, t: 1.75 })
+    expect(stile.transform.pos).toEqual([2.5, 40, 0.875])
+
+    // A refused batch says why by code, beside the teaching text, and commits nothing.
+    const refused = applyOpsCommit(row.id, 2, [
+      { op: 'set_placement', id: 'brd_stile_l', place: place({ from: piece('max'), to: piece('min') }) },
+    ])!
+    expect(refused.status).toBe(422)
+    expect(refused.result.ok).toBe(false)
+    expect(refused.result.rule_errors.map((e) => e.code)).toEqual(['RULE_SPAN_TOO_SHORT'])
+    expect(refused.result.errors[0]).toBe(`RULE_SPAN_TOO_SHORT: ${refused.result.rule_errors[0].msg}`)
+    expect(loadModel(row.id)!.rev).toBe(2)
+  })
 })
 
 describe('updateModelMeta', () => {

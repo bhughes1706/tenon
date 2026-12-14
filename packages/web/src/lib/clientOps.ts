@@ -94,6 +94,16 @@ function invertOne(op: Op, before: Model): Op[] {
     }
     case 'duplicate_board':
       return []
+    // The rule ops' inverses come with designer Task 8; until then a batch holding one
+    // isn't undoable (invertOps returns [] and no undo entry is pushed).
+    case 'set_piece_size':
+    case 'set_number':
+    case 'remove_number':
+    case 'set_placement':
+    case 'set_links':
+    case 'add_opening':
+    case 'remove_opening':
+      return []
   }
 }
 

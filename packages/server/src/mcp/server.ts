@@ -314,12 +314,24 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
   // ── apply_model_ops ───────────────────────────────────────────────────────
   server.registerTool('apply_model_ops', {
     description:
-      'Apply a validated op batch to a model (add_board, update_board, transform_board, remove_board, ' +
-      'add_joint, update_joint, remove_joint, group, ungroup, set_model_meta). expected_rev must equal ' +
+      'Apply a validated op batch to a model (add_board, update_board, transform_board, duplicate_board, ' +
+      'remove_board, add_joint, update_joint, remove_joint, group, ungroup, set_model_meta, and the rule ops ' +
+      'below). expected_rev must equal ' +
       'the current rev (optimistic concurrency — refetch via get_model on conflict). The batch is ' +
       'transactional: any invalid op rejects the whole batch with teaching errors (§4.2). The response ' +
-      'is the §4.2 OpResult: {ok, rev, applied, warnings, errors} — ok:false explains exactly what was ' +
-      'wrong; warnings are persistent lint (unresolved collisions, failed joint preconditions).',
+      'is the §4.2 OpResult: {ok, rev, applied, warnings, errors, rule_errors} — ok:false explains exactly what was ' +
+      'wrong; warnings are persistent lint (unresolved collisions, failed joint preconditions).\n' +
+      'Rule ops (parts that remember where they go; every batch is evaluated before it is accepted, and a ' +
+      'refusal from the rules comes back in rule_errors as {code, msg, boards, joints} beside its error string):\n' +
+      '- set_piece_size {size: [w, h, d]}: the piece\'s outside box; creates the piece when there is none.\n' +
+      '- set_number {name, value, label?, group?}: creates or sets a named number (label required when new).\n' +
+      '- remove_number {name}: refused while a part or joint still follows it.\n' +
+      '- set_placement {id: brd_…, place | null}: where a board goes (axes, mirror or fills); null sets it free, keeping its sizes.\n' +
+      '- set_links {target: brd_… | jnt_…, links: {path: name | null}}: fields that follow named numbers; null removes a link.\n' +
+      '- add_opening {opening} (id optional, opn_…): a rect or a repeat\'s gaps for panels to fill.\n' +
+      '- remove_opening {id}: refused while a panel still fills it.\n' +
+      'In update_joint params, null clears a param back to its default. Copies the rules make (generated) ' +
+      'can\'t be edited: change their source.',
     inputSchema: {
       model_id: z.string(),
       expected_rev: z.number().int().nonnegative(),

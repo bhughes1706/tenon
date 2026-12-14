@@ -1,3 +1,5 @@
+import type { RuleError } from './rules/evaluate.js'
+
 export const WarningCode = {
   UNRESOLVED_COLLISION: 'UNRESOLVED_COLLISION',
   THIN_MORTISE_WALL: 'THIN_MORTISE_WALL',
@@ -52,11 +54,14 @@ export const LaborCategory = {
 
 export type LaborCategory = (typeof LaborCategory)[keyof typeof LaborCategory]
 
-// §4.2 response shape — shared by REST and MCP
+// §4.2 response shape — shared by REST and MCP. `rule_errors` are the rules evaluation's
+// refusals behind the matching `errors` strings (`${code}: ${msg}`), so the screen can offer a
+// fix by code without parsing text; empty when there are none.
 export type OpResult = {
   ok: boolean
   rev: number
   applied: string[]
   warnings: Warning[]
   errors: string[]
+  rule_errors: RuleError[]
 }

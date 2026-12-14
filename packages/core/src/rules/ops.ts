@@ -1,0 +1,152 @@
+// The rule ops (designer part A): the piece's size and named numbers, where a board goes, which
+// numbers its fields follow, and the openings panels fill. They join OpSchema (ops.ts), so REST
+// and the connector's apply_model_ops take them like any other op; validateOps checks what they
+// name (rules/validate.ts) and applyOps applies them here, then evaluates the model.
+// Every object schema is .strict(), like the rest of core.
+
+import { z } from 'zod'
+import { idSchema, makeOpeningId } from '../ids.js'
+import type { Model } from '../model.js'
+import { NamedNumberSchema, OpeningSchema, PieceSchema, PlacementSchema, type Opening } from './schema.js'
+import { evaluateRules } from './evaluate.js'
+
+const numberName = NamedNumberSchema.shape.name
+
+// The piece's outside box [w, h, d]; creates the piece when there is none.
+export const SetPieceSizeOpSchema = z
+  .object({ op: z.literal('set_piece_size'), size: PieceSchema.shape.size })
+  .strict()
+
+// Creates the number, or sets its value (and its label and group when given). A new number
+// needs a label: it is what the screen shows (validateOps refuses one without).
+export const SetNumberOpSchema = z
+  .object({
+    op: z.literal('set_number'),
+    name: numberName,
+    value: z.number().finite(),
+    label: NamedNumberSchema.shape.label.optional(),
+    group: NamedNumberSchema.shape.group,
+  })
+  .strict()
+
+export const RemoveNumberOpSchema = z.object({ op: z.literal('remove_number'), name: numberName }).strict()
+
+// `null` sets the board free: it keeps the sizes and position it has at that point of the batch
+// as plain values, and the links into its placement (place.*) go with the placement.
+export const SetPlacementOpSchema = z
+  .object({ op: z.literal('set_placement'), id: idSchema('brd_'), place: PlacementSchema.nullable() })
+  .strict()
+
+// Field path → the number it follows; `null` removes that link.
+export const SetLinksOpSchema = z
+  .object({
+    op: z.literal('set_links'),
+    target: z
+      .string()
+      .regex(/^(brd|jnt)_[A-Za-z0-9_-]+$/, "must be the id of a board (starting 'brd_') or a joint (starting 'jnt_')"),
+    links: z.record(z.string().min(1), numberName.nullable()),
+  })
+  .strict()
+
+// An opening as an op gives it: the id is optional (assigned when left out).
+const [RectOpeningSchema, GapsOpeningSchema] = OpeningSchema.options
+export const OpeningInputSchema = z.discriminatedUnion('kind', [
+  RectOpeningSchema.extend({ id: idSchema('opn_').optional() }),
+  GapsOpeningSchema.extend({ id: idSchema('opn_').optional() }),
+])
+export type OpeningInput = z.infer<typeof OpeningInputSchema>
+
+export const AddOpeningOpSchema = z.object({ op: z.literal('add_opening'), opening: OpeningInputSchema }).strict()
+
+export const RemoveOpeningOpSchema = z.object({ op: z.literal('remove_opening'), id: idSchema('opn_') }).strict()
+
+export const RuleOpSchema = z.discriminatedUnion('op', [
+  SetPieceSizeOpSchema,
+  SetNumberOpSchema,
+  RemoveNumberOpSchema,
+  SetPlacementOpSchema,
+  SetLinksOpSchema,
+  AddOpeningOpSchema,
+  RemoveOpeningOpSchema,
+])
+export type RuleOp = z.infer<typeof RuleOpSchema>
+
+export type SetPieceSizeOp = z.infer<typeof SetPieceSizeOpSchema>
+export type SetNumberOp = z.infer<typeof SetNumberOpSchema>
+export type RemoveNumberOp = z.infer<typeof RemoveNumberOpSchema>
+export type SetPlacementOp = z.infer<typeof SetPlacementOpSchema>
+export type SetLinksOp = z.infer<typeof SetLinksOpSchema>
+export type AddOpeningOp = z.infer<typeof AddOpeningOpSchema>
+export type RemoveOpeningOp = z.infer<typeof RemoveOpeningOpSchema>
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+
+// Applies one validated rule op to `m` in place, listing any id it assigns in `applied`. Like
+// the rest of applyOps, it makes no referential checks: validateOps has made them.
+export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
+  switch (op.op) {
+    case 'set_piece_size':
+      if (m.piece) m.piece.size = [...op.size]
+      else m.piece = { size: [...op.size], numbers: [], from: null }
+      return
+
+    case 'set_number': {
+      if (!m.piece) return // a number lives on the piece; validateOps refuses one without
+      const i = m.piece.numbers.findIndex((n) => n.name === op.name)
+      const label = op.label !== undefined ? { label: op.label } : {}
+      const group = op.group !== undefined ? { group: op.group } : {}
+      if (i === -1) m.piece.numbers.push({ name: op.name, label: op.name, value: op.value, ...label, ...group })
+      else m.piece.numbers[i] = { ...m.piece.numbers[i], value: op.value, ...label, ...group }
+      return
+    }
+
+    case 'remove_number':
+      if (m.piece) m.piece.numbers = m.piece.numbers.filter((n) => n.name !== op.name)
+      return
+
+    case 'set_placement': {
+      const board = m.boards.find((b) => b.id === op.id)
+      if (!board) return
+      if (op.place) {
+        board.place = clone(op.place)
+        return
+      }
+      if (board.place) {
+        // Free from here on: the sizes and position it has now, evaluated as the batch stands.
+        const now = evaluateRules(m).model.boards.find((b) => b.id === op.id)
+        if (now) {
+          board.dims = { ...now.dims }
+          board.transform = clone(now.transform)
+        }
+      }
+      board.place = null
+      board.links = Object.fromEntries(Object.entries(board.links ?? {}).filter(([path]) => !path.startsWith('place.')))
+      return
+    }
+
+    case 'set_links': {
+      const target = op.target.startsWith('brd_')
+        ? m.boards.find((b) => b.id === op.target)
+        : m.joints.find((j) => j.id === op.target)
+      if (!target) return
+      const links: Record<string, string> = { ...(target.links ?? {}) }
+      for (const [path, name] of Object.entries(op.links)) {
+        if (name === null) delete links[path]
+        else links[path] = name
+      }
+      target.links = links
+      return
+    }
+
+    case 'add_opening': {
+      const id = op.opening.id ?? makeOpeningId()
+      m.openings.push({ ...clone(op.opening), id } as Opening)
+      applied.push(id)
+      return
+    }
+
+    case 'remove_opening':
+      m.openings = m.openings.filter((o) => o.id !== op.id)
+      return
+  }
+}

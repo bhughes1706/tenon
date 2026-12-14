@@ -69,6 +69,9 @@ export function isLinkPath(target: 'board' | 'joint', path: string, jointType?: 
   return jointType ? NUMERIC_PARAMS[jointType].has(key) : JOINT_TYPES.some((t) => NUMERIC_PARAMS[t].has(key))
 }
 
+// The params of a joint type that may follow a named number (`params.<key>`).
+export const linkableParams = (type: JointType): string[] => [...NUMERIC_PARAMS[type]]
+
 // The named number a field follows, if it is linked to one that exists.
 export function linkedNumber(model: Model, links: Record<string, string> | undefined, path: string): NamedNumber | undefined {
   const name = links?.[path]

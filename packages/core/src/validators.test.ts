@@ -11,7 +11,13 @@ import { validateOps } from './validators.js'
 import { recomputeWarnings } from './geometry/collision.js'
 import { SettingsSchema, SETTINGS_DEFAULTS } from './settings.js'
 import { HardwareSchema } from './hardware.js'
+import { ModelSchema } from './model.js'
 import type { Model } from './model.js'
+import { applyOps } from './apply.js'
+import { makeBoardId, makeGroupId, makeJointId, makeOpeningId } from './ids.js'
+import { evaluateRules } from './rules/evaluate.js'
+import { generateCutlist } from './cutlist/cutlist.js'
+import { B, P, door, frame, get } from './rules/__tests__/fixtures.js'
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -829,5 +835,322 @@ describe('validateOps — edge profiles', () => {
     }])], EMPTY_MODEL)
     expect(r.ok).toBe(false)
     expect(r.errors.join('\n')).toMatch(/must start on the face/)
+  })
+})
+
+// ── validateOps — the rules layer (designer part A, Task 7) ───────────────────
+
+describe('validateOps — rules', () => {
+  // The door fixture (rules/__tests__/fixtures.ts) as it is stored: evaluated, no refusals.
+  // Two middle rails, so the evaluator made "Middle rail 2" (brd_rail_mid__1) and three panels.
+  const evaluated = (m: Model): Model => {
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    return r.model
+  }
+  const DOOR = evaluated(door())
+  const refusal = (ops: unknown[], m: Model = DOOR): string => {
+    const r = validateOps(ops, m)
+    expect(r.ok).toBe(false)
+    expect(r.ops).toEqual([])
+    return r.errors.join('\n')
+  }
+  const accepts = (ops: unknown[], m: Model = DOOR) => {
+    const r = validateOps(ops, m)
+    expect(r.errors).toEqual([])
+    expect(r.ok).toBe(true)
+    expect(r.rule_errors).toEqual([])
+    return r
+  }
+
+  it('ops on generated copies are refused', () => {
+    expect(get(DOOR, 'brd_rail_mid__1').generated).toEqual({ from: 'brd_rail_mid', index: 1 })
+    const onCopy = [
+      { op: 'update_board', id: 'brd_rail_mid__1', patch: { name: 'Mine now' } },
+      { op: 'update_board', id: 'brd_rail_mid__1', patch: { generated: null } },
+      { op: 'transform_board', id: 'brd_rail_mid__1', pos: [0, 0, 0] },
+      { op: 'duplicate_board', id: 'brd_rail_mid__1', offset: [1, 0, 0] },
+      { op: 'remove_board', id: 'brd_rail_mid__1' },
+      { op: 'set_placement', id: 'brd_rail_mid__1', place: null },
+      { op: 'set_links', target: 'brd_rail_mid__1', links: { 'dims.w': null } },
+      { op: 'group', member_ids: ['brd_rail_mid', 'brd_rail_mid__1'] },
+      { op: 'add_joint', joint: { type: 'butt', a: 'brd_stile_l', b: 'brd_rail_mid__1', params: {} } },
+    ]
+    for (const op of onCopy) expect(refusal([op])).toMatch(/Middle rail 2 is copy 1 of Middle rail; change Middle rail instead/)
+
+    const onJointCopy = [
+      { op: 'update_joint', id: 'jnt_mid_l__1', patch: { params: { depth: 2 } } },
+      { op: 'remove_joint', id: 'jnt_mid_l__1' },
+      { op: 'set_links', target: 'jnt_mid_l__1', links: { 'params.thickness': null } },
+    ]
+    for (const op of onJointCopy) {
+      expect(refusal([op])).toMatch(
+        /joint between Middle rail 2 and Left stile .*is copy 1 of the joint between Middle rail and Left stile .*change the joint between Middle rail and Left stile .*instead/,
+      )
+    }
+  })
+
+  it('a server id with __ is not a copy', () => {
+    const m: Model = { ...EMPTY_MODEL, boards: [BoardSchema.parse({ ...BOARD_A, id: 'brd__x1__y2' })] }
+    accepts([{ op: 'update_board', id: 'brd__x1__y2', patch: { name: 'renamed' } }], m)
+    expect(refusal([{ op: 'add_board', board: { ...BOARD_B, id: 'brd__x1__y2' } }], EMPTY_MODEL)).toMatch(/'__'/)
+    expect(
+      refusal([{ op: 'add_joint', joint: { id: 'jnt_a__b', type: 'butt', a: 'brd_AAAAAAAAAA', b: 'brd_BBBBBBBBBB', params: {} } }], MODEL_WITH_BOARDS),
+    ).toMatch(/'__'/)
+    expect(
+      refusal([{ op: 'add_opening', opening: { id: 'opn_a__b', name: 'Gaps', kind: 'repeat_gaps', of: 'brd_rail_mid' } }]),
+    ).toMatch(/'__'/)
+  })
+
+  it("ids core makes never hold '__', so the screen's own ids are never refused", () => {
+    // The web gives add_board and add_joint ids from these; nanoid's alphabet has '_', so
+    // about 1 in 55 would hold '__' if nothing stopped it.
+    for (let i = 0; i < 2000; i++) {
+      for (const id of [makeBoardId(), makeJointId(), makeOpeningId(), makeGroupId()]) expect(id).not.toContain('__')
+    }
+  })
+
+  it('moving a ruled board is refused', () => {
+    const msg = refusal([{ op: 'transform_board', id: 'brd_rail_top', pos: [0, 0, 0] }])
+    expect(msg).toMatch(/Top rail is placed by its rules \(x: spans from Left stile's right edge to Right stile's left edge/)
+    expect(msg).toMatch(/set it free first with set_placement/)
+
+    const top = get(DOOR, 'brd_rail_top')
+    const moved: [number, number, number] = [top.transform.pos[0], top.transform.pos[1] + 1, top.transform.pos[2]]
+    expect(
+      refusal([{ op: 'update_board', id: 'brd_rail_top', patch: { transform: { pos: moved, rot: top.transform.rot } } }]),
+    ).toMatch(/set it free first/)
+    // Its own transform sent back unchanged is no move.
+    accepts([{ op: 'update_board', id: 'brd_rail_top', patch: { transform: top.transform } }])
+    // Set free earlier in the same batch, it can move.
+    accepts([
+      { op: 'set_placement', id: 'brd_rail_top', place: null },
+      { op: 'transform_board', id: 'brd_rail_top', pos: moved },
+    ])
+  })
+
+  it('a fills panel can turn a quarter', () => {
+    const panel = get(DOOR, 'brd_panel')
+    const turn = (rot: number[]) => [
+      { op: 'update_board', id: 'brd_panel', patch: { transform: { pos: panel.transform.pos, rot } } },
+    ]
+    const r = accepts(turn([0, 0, 90]))
+    accepts(turn([0, 0, -90]))
+    // It re-fills its opening, turned: its length and width trade places.
+    const after = get(applyOps(DOOR, r.ops).model, 'brd_panel')
+    expect(after.dims.l).toBe(panel.dims.w)
+    expect(after.dims.w).toBe(panel.dims.l)
+
+    for (const rot of [[90, 0, 0], [0, 90, 0], [180, 0, 0], [0, 0, 45]]) {
+      expect(refusal(turn(rot))).toMatch(/Panel .*may only turn a quarter about its opening's face/)
+    }
+    // Its position follows its opening.
+    const shifted = [panel.transform.pos[0] + 1, panel.transform.pos[1], panel.transform.pos[2]]
+    expect(
+      refusal([{ op: 'update_board', id: 'brd_panel', patch: { transform: { pos: shifted, rot: [0, 0, 90] } } }]),
+    ).toMatch(/Panel is placed by its rules/)
+  })
+
+  it('driven dim edit is refused', () => {
+    const top = get(DOOR, 'brd_rail_top')
+    const msg = refusal([{ op: 'update_board', id: 'brd_rail_top', patch: { dims: { ...top.dims, l: 30 } } }])
+    expect(msg).toMatch(/Top rail's length follows its x span from Left stile's right edge to Right stile's left edge/)
+    expect(msg).toMatch(/set_placement/)
+    // The driven size sent back unchanged is fine.
+    accepts([{ op: 'update_board', id: 'brd_rail_top', patch: { dims: { ...top.dims } } }])
+
+    const panel = get(DOOR, 'brd_panel')
+    expect(refusal([{ op: 'update_board', id: 'brd_panel', patch: { dims: { ...panel.dims, w: 10 } } }])).toMatch(
+      /Panel's width follows the opening “Panels” it fills/,
+    )
+  })
+
+  it('linked fields are refused', () => {
+    const stile = get(DOOR, 'brd_stile_l')
+    expect(refusal([{ op: 'update_board', id: 'brd_stile_l', patch: { dims: { ...stile.dims, w: 6 } } }])).toMatch(
+      /Left stile's dims\.w follows Stile width \(stile_w\); change it with set_number/,
+    )
+
+    // A joint param linked to a number.
+    const d = door()
+    d.piece!.numbers.push({ name: 'tenon_len', label: 'Tenon length', value: 3 })
+    d.joints = d.joints.map((j) => (j.id === 'jnt_top_l' ? { ...j, links: { ...j.links, 'params.depth': 'tenon_len' } } : j))
+    const withLen = evaluated(d)
+    expect(refusal([{ op: 'update_joint', id: 'jnt_top_l', patch: { params: { depth: 2 } } }], withLen)).toMatch(
+      /The joint between Top rail and Left stile follows Tenon length \(tenon_len\) for its depth; change it with set_number/,
+    )
+    expect(refusal([{ op: 'update_joint', id: 'jnt_top_l', patch: { params: { depth: null } } }], withLen)).toMatch(/tenon_len/)
+    // Its unlinked params can still change.
+    accepts([{ op: 'update_joint', id: 'jnt_top_l', patch: { params: { haunch: 'square' } } }], withLen)
+
+    // A mirror's grooves follow its source.
+    expect(refusal([{ op: 'update_board', id: 'brd_stile_r', patch: { edge_grooves: [] } }])).toMatch(
+      /Right stile mirrors Left stile, so its edge_grooves follow Left stile\. Change Left stile instead/,
+    )
+    // Fields a mirror doesn't copy are its own.
+    accepts([{ op: 'update_board', id: 'brd_stile_r', patch: { name: 'Hinge stile' } }])
+  })
+
+  it('removing a referenced board lists dependents', () => {
+    const msg = refusal([{ op: 'remove_board', id: 'brd_stile_l' }])
+    expect(msg).toMatch(/Left stile is still in use, so it can't be removed/)
+    expect(msg).toMatch(/Top rail, Bottom rail and Middle rail are placed against it/)
+    expect(msg).toMatch(/Right stile mirrors it/)
+    expect(msg).toMatch(/Panel fills an opening it bounds/)
+    // Copies are made by the rules: never listed.
+    expect(msg).not.toMatch(/Middle rail 2|Panel 2|Panel 3/)
+
+    // A repeat's gaps are an opening of their own.
+    const mid = refusal([{ op: 'remove_board', id: 'brd_rail_mid' }])
+    expect(mid).toMatch(/Panel fills an opening it bounds/)
+    expect(mid).toMatch(/the opening “Panels” is bounded by it/)
+
+    // Once nothing reads it, it can go: the screen's "Remove the middle rail" batch.
+    accepts([
+      {
+        op: 'add_opening',
+        opening: {
+          id: 'opn_big',
+          name: 'Panel',
+          kind: 'rect',
+          plane: 'xy',
+          lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')],
+          hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+        },
+      },
+      { op: 'set_placement', id: 'brd_panel', place: { kind: 'fills', opening: 'opn_big', fit: 'groove' } },
+      { op: 'remove_opening', id: 'opn_gaps' },
+      { op: 'remove_board', id: 'brd_rail_mid' },
+    ])
+    // An opening still filled can't go.
+    expect(refusal([{ op: 'remove_opening', id: 'opn_gaps' }])).toMatch(/the opening “Panels” is still filled by Panel/)
+  })
+
+  it('removing a linked number lists users', () => {
+    const msg = refusal([{ op: 'remove_number', name: 'tenon_t' }])
+    expect(msg).toMatch(/Tenon thickness \(tenon_t\) is still used by/)
+    for (const rail of ['Top rail', 'Bottom rail', 'Middle rail']) {
+      expect(msg).toContain(`the joint between ${rail} and Left stile (params.thickness)`)
+      expect(msg).toContain(`the joint between ${rail} and Right stile (params.thickness)`)
+    }
+    expect(msg).not.toMatch(/Middle rail 2/)
+
+    const mid = refusal([{ op: 'remove_number', name: 'mid_rail_w' }])
+    expect(mid).toMatch(/Middle rail width \(mid_rail_w\) is still used by Middle rail \(dims\.w\)\./)
+
+    // Unlinked first, in the same batch, it can go.
+    accepts([
+      { op: 'set_links', target: 'brd_rail_mid', links: { 'dims.w': null } },
+      { op: 'remove_number', name: 'mid_rail_w' },
+    ])
+    expect(refusal([{ op: 'remove_number', name: 'nope' }])).toMatch(/the piece has no number named nope/)
+  })
+
+  it('set_number, set_links and placements check what they name', () => {
+    expect(refusal([{ op: 'set_number', name: 'rail_w', value: 4 }])).toMatch(/rail_w is a new number, so it needs a label/)
+    accepts([{ op: 'set_number', name: 'rail_w', value: 4, label: 'Rail width' }])
+    const noPiece = { ...EMPTY_MODEL }
+    expect(refusal([{ op: 'set_number', name: 'rail_w', value: 4, label: 'Rail width' }], noPiece)).toMatch(/set_piece_size/)
+    accepts([
+      { op: 'set_piece_size', size: [20, 30, 0.75] },
+      { op: 'set_number', name: 'rail_w', value: 4, label: 'Rail width' },
+    ], noPiece)
+
+    expect(refusal([{ op: 'set_links', target: 'brd_stile_l', links: { 'transform.pos.0': 'stile_w' } }])).toMatch(
+      /Left stile's transform\.pos\.0 can't follow a number/,
+    )
+    expect(refusal([{ op: 'set_links', target: 'jnt_top_l', links: { 'params.haunch': 'stile_w' } }])).toMatch(
+      /params\.haunch can't follow a number/,
+    )
+    expect(refusal([{ op: 'set_links', target: 'brd_stile_l', links: { 'dims.t': 'frame_t' } }])).toMatch(
+      /the piece has no number named frame_t/,
+    )
+    expect(refusal([{ op: 'set_placement', id: 'brd_nope', place: null }])).toMatch(/board 'brd_nope' does not exist/)
+    expect(
+      refusal([{ op: 'set_placement', id: 'brd_panel', place: { kind: 'mirror', of: 'brd_rail_mid__1', axis: 'x' } }]),
+    ).toMatch(/Middle rail 2 is copy 1 of Middle rail/)
+  })
+
+  it('a batch whose evaluation fails is refused whole', () => {
+    const before = JSON.parse(JSON.stringify(DOOR))
+    const r = validateOps(
+      [
+        { op: 'set_number', name: 'stile_w', value: 22 },
+        { op: 'set_model_meta', patch: { name: 'Wide stiles' } },
+      ],
+      DOOR,
+    )
+    expect(r.ok).toBe(false)
+    expect(r.ops).toEqual([])
+    expect(r.rule_errors[0].code).toBe('RULE_SPAN_TOO_SHORT')
+    expect(r.errors).toEqual(r.rule_errors.map((e) => `${e.code}: ${e.msg}`))
+    expect(DOOR).toEqual(before)
+  })
+
+  it('a rail and its joint can be added in one batch', () => {
+    const f = evaluated(frame())
+    const m: Model = { ...f, boards: f.boards.filter((b) => b.id !== 'brd_rail_top'), joints: [] }
+    const rail = {
+      id: 'brd_rail_new',
+      name: 'New rail',
+      dims: { l: 10, w: 5, t: 1.75 },
+      species: 'spc_red_oak',
+      transform: { pos: [100, 100, 0], rot: [0, 0, 0] }, // nowhere near the stiles until it is placed
+      place: {
+        kind: 'axes',
+        x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        y: { rule: 'at', mine: 'max', to: P('max') },
+        z: { rule: 'at', mine: 'min', to: P('min') },
+      },
+    }
+    const joint = { op: 'add_joint', joint: { type: 'mortise_tenon', a: 'brd_stile_l', b: 'brd_rail_new', params: { depth: 3 } } }
+    accepts([{ op: 'add_board', board: rail }, joint], m)
+    // The same rail left free, where it was put, doesn't reach the stile.
+    expect(refusal([{ op: 'add_board', board: { ...rail, place: null } }, joint], m)).toMatch(/do not touch/)
+  })
+
+  it('v1 documents are unaffected', () => {
+    // A document from before the rules layer: no doc_version, piece, openings, hardware,
+    // place, links or generated; ModelSchema fills them in as it loads.
+    const v1 = ModelSchema.parse({
+      id: 'mdl_v1',
+      rev: 3,
+      name: 'Old bench',
+      boards: [
+        BOARD_A,
+        BOARD_B,
+        {
+          id: 'brd_PANEL00000',
+          name: 'panel',
+          kind: 'panel',
+          dims: { l: 12, w: 9, t: 0.5 },
+          species: 'spc_red_oak',
+          transform: { pos: [0, 10, 0], rot: [0, 0, 90] },
+          panel_fit: { groove_depth: 0.375 },
+          edge_grooves: [{ id: 'egv_AAAAAAAAAA', edge: 'top', depth: 0.25 }],
+        },
+      ],
+      joints: [{ id: 'jnt_AAAAAAAAAA', type: 'housing', a: 'brd_AAAAAAAAAA', b: 'brd_BBBBBBBBBB', params: {} }],
+      groups: [],
+      meta: { notes: '', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+    })
+    expect(v1.doc_version).toBe(1)
+    expect(v1.boards.every((b) => b.place === null)).toBe(true)
+
+    const ev = evaluateRules(v1)
+    expect(ev.errors).toEqual([])
+    expect(JSON.stringify(ev.model.boards)).toBe(JSON.stringify(v1.boards))
+    expect(JSON.stringify(ev.model.joints)).toBe(JSON.stringify(v1.joints))
+
+    const r = accepts([{ op: 'update_board', id: 'brd_AAAAAAAAAA', patch: { name: 'left leg' } }], v1)
+    const after = applyOps(v1, r.ops).model
+    expect(JSON.stringify(after.boards)).toBe(JSON.stringify([{ ...v1.boards[0], name: 'left leg' }, ...v1.boards.slice(1)]))
+    expect(JSON.stringify(after.joints)).toBe(JSON.stringify(v1.joints))
+    expect({ ...after, rev: v1.rev, meta: v1.meta, boards: v1.boards }).toEqual(v1)
+
+    // The cut list reads the same.
+    const opts = { species: { spc_red_oak: { kind: 'solid' as const, cost_bf: 6, common_name: 'Red oak', shrink_tan_pct: 8.6 } }, wasteFactorSolid: 0.2, wasteFactorSheet: 0.1 }
+    const noted = applyOps(v1, accepts([{ op: 'set_model_meta', patch: { notes: 'for the porch' } }], v1).ops).model
+    expect(generateCutlist(noted, opts)).toEqual(generateCutlist(v1, opts))
   })
 })

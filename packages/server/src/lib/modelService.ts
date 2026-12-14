@@ -99,6 +99,7 @@ export function applyOpsCommit(
         rev: model.rev,
         applied: [],
         warnings: [],
+        rule_errors: [],
         errors: [
           `rev conflict: you sent expected_rev ${expectedRev} but the model is now at rev ${model.rev} — ` +
           `another edit landed first. Fetch the model again (get_model) for the current rev and doc, ` +
@@ -108,15 +109,20 @@ export function applyOpsCommit(
     }
   }
 
-  // Steps 1–3: schema, referential integrity, joint preconditions (core validateOps)
+  // Steps 1–3: schema, referential integrity, the rules evaluation, joint preconditions
+  // (core validateOps). A rules refusal comes back with its RuleErrors beside the strings.
   const validation = validateOps(ops, model)
   if (!validation.ok) {
     return {
       status: 422,
-      result: { ok: false, rev: model.rev, applied: [], warnings: [], errors: validation.errors },
+      result: {
+        ok: false, rev: model.rev, applied: [], warnings: [], errors: validation.errors,
+        rule_errors: validation.rule_errors,
+      },
     }
   }
 
+  // applyOps ends with the rules evaluation, so the stored doc holds the evaluated boards.
   const { model: updated, applied } = applyOps(model, validation.ops)
   const now = new Date().toISOString()
   const newRev = updated.rev
@@ -149,6 +155,7 @@ export function applyOpsCommit(
         rev: current?.rev ?? model.rev,
         applied: [],
         warnings: [],
+        rule_errors: [],
         errors: [
           `rev conflict: another write committed while this batch was validating (the model is now at ` +
           `rev ${current?.rev ?? model.rev}) — fetch the model again for the current rev and retry.`,
@@ -165,7 +172,7 @@ export function applyOpsCommit(
   emitSse('model_changed', { id: modelId, rev: newRev })
   // Fire-and-forget (§15 row 14) — a blank model has nothing worth a render.
   if (applied.length > 0 && updated.boards.length > 0) scheduleThumbnail(modelId)
-  return { status: 200, result: { ok: true, rev: newRev, applied, warnings, errors: [] } }
+  return { status: 200, result: { ok: true, rev: newRev, applied, warnings, errors: [], rule_errors: [] } }
 }
 
 // Build CutlistOpts from the species table + settings (with core defaults as fallback).

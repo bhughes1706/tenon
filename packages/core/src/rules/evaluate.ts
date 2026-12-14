@@ -546,6 +546,12 @@ function onGroove(board: Board, detail: OpeningDetail, thick: number): { pos: nu
   return { pos: back + thick / 2, size: thick }
 }
 
+// The fields a mirror takes from its source (evaluateMirror below, which also takes its
+// rotation and places it); validateOps refuses an edit to any of them on a mirror.
+export const MIRROR_FIELDS = [
+  'dims', 'species', 'kind', 'grain', 'sawn', 'edge_grooves', 'edge_profiles', 'panel_fit', 'glue_up', 'shape_note',
+] as const
+
 // A copy of the source reflected across the piece's mid plane on `axis`, keeping the source's
 // rotation; the feature sides along that axis swap.
 function evaluateMirror(st: EvalState, board: Board, place: Extract<Placement, { kind: 'mirror' }>): RuleError[] {

@@ -3,6 +3,15 @@ import { idSchema } from './ids.js'
 import { BoardSchema, BoardTransformSchema } from './board.js'
 import { jointVariants } from './joint.js'
 import { LinksSchema, BoardGeneratedInputSchema, JointGeneratedInputSchema } from './rules/schema.js'
+import {
+  SetPieceSizeOpSchema,
+  SetNumberOpSchema,
+  RemoveNumberOpSchema,
+  SetPlacementOpSchema,
+  SetLinksOpSchema,
+  AddOpeningOpSchema,
+  RemoveOpeningOpSchema,
+} from './rules/ops.js'
 
 // ── Board input / patch ──────────────────────────────────────────────────────
 
@@ -36,7 +45,8 @@ export const JointInputSchema = z.discriminatedUnion('type', [...jointVariants(j
 export type JointInput = z.infer<typeof JointInputSchema>
 
 // params is shape-checked only at this level; per-joint-type validation happens
-// in validateOps, which can look up the target joint's type in the model.
+// in validateOps, which can look up the target joint's type in the model. A `null` param
+// clears it, so an optional param goes back to its default (an absent one is left alone).
 export const JointPatchSchema = z
   .object({
     params: z.record(z.unknown()).optional(),
@@ -152,6 +162,14 @@ export const OpSchema = z.discriminatedUnion('op', [
   GroupOpSchema,
   UngroupOpSchema,
   SetModelMetaOpSchema,
+  // The rules layer (rules/ops.ts)
+  SetPieceSizeOpSchema,
+  SetNumberOpSchema,
+  RemoveNumberOpSchema,
+  SetPlacementOpSchema,
+  SetLinksOpSchema,
+  AddOpeningOpSchema,
+  RemoveOpeningOpSchema,
 ])
 export type Op = z.infer<typeof OpSchema>
 
@@ -167,6 +185,16 @@ export type RemoveJointOp = z.infer<typeof RemoveJointOpSchema>
 export type GroupOp = z.infer<typeof GroupOpSchema>
 export type UngroupOp = z.infer<typeof UngroupOpSchema>
 export type SetModelMetaOp = z.infer<typeof SetModelMetaOpSchema>
+export type {
+  RuleOp,
+  SetPieceSizeOp,
+  SetNumberOp,
+  RemoveNumberOp,
+  SetPlacementOp,
+  SetLinksOp,
+  AddOpeningOp,
+  RemoveOpeningOp,
+} from './rules/ops.js'
 
 // §4.2: ops endpoint request body — shared by REST and apply_model_ops (MCP)
 export const ApplyOpsRequestSchema = z
