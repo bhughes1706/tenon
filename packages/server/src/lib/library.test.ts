@@ -296,3 +296,44 @@ describe('rename and delete', () => {
     expect(() => listLibrary('attic')).toThrowError(/doors, cases, drawers, parts, hardware/)
   })
 })
+
+// The whole round through the server's own functions: a door from the shelf into a job, resized
+// in one batch, saved as a new shelf item, and made into a job again.
+describe('a resized door through the library', () => {
+  it('saved and made again, its cut list is the resized door, and the first model is untouched', () => {
+    const { row: first } = createModel('Cabinet door', JOB, starterId('Three-panel door'))
+    const out = applyOpsCommit(first.id, 0, [
+      { op: 'set_piece_size', size: [15, 30, 0.75] },
+      { op: 'set_number', name: 'stile_w', value: 2.25 },
+      { op: 'set_number', name: 'top_rail_w', value: 2.25 },
+      { op: 'set_number', name: 'bottom_rail_w', value: 2.75 },
+      { op: 'set_number', name: 'mid_rail_w', value: 2.25 },
+      { op: 'set_number', name: 'mid_rails', value: 1 },
+      { op: 'set_number', name: 'panel_t', value: 0.25 },
+      { op: 'set_number', name: 'groove_d', value: 0.375 },
+      { op: 'set_number', name: 'groove_w', value: 0.25 },
+      { op: 'set_number', name: 'tenon_len', value: 1.25 },
+      { op: 'set_number', name: 'tenon_t', value: 0.25 },
+    ])!
+    expect(out.result.errors).toEqual([])
+    expect(out.result.ok).toBe(true)
+    const resized = rawModel(first.id)
+
+    const item = saveToLibrary({ shelf: 'doors', name: 'Cabinet door, 15 × 30', modelId: first.id })
+    const { row: second } = createModel('Second cabinet door', JOB, item.id)
+
+    expect(rawModel(first.id)).toEqual(resized) // saving it and making another leave it alone
+    const made = loadModel(second.id)!
+    expect(made.piece?.size).toEqual([15, 30, 0.75])
+    expect(made.piece?.from).toEqual({ library_id: item.id, name: 'Cabinet door, 15 × 30' })
+    const rails = made.boards.filter((b) => b.id.startsWith('brd_rail'))
+    expect(rails).toHaveLength(3) // top, bottom and the one middle rail
+    for (const r of rails) expect(r.dims.l).toBeCloseTo(10.5 + 2 * 1.25, 9)
+    expect(made.boards.filter((b) => b.id === 'brd_panel' || b.generated?.from === 'brd_panel')).toHaveLength(2)
+
+    const cut = getCutlist(second.id)!
+    expect(cut).toEqual(getCutlist(first.id))
+    expect(cut.rows.some((r) => Math.abs(r.finished.l - 13) < 1e-9)).toBe(true)
+    expect(cut.rows.some((r) => Math.abs(r.finished.l - 38) < 1e-9)).toBe(false) // not the 42″ door's rails
+  })
+})
