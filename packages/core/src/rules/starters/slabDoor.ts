@@ -1,0 +1,29 @@
+// The starter slab door (Task 10): one cherry board filling the 15 × 30 × 3/4 piece box, glued
+// up from 3 strips. A plain op list, built like the other starters (starters/index.ts).
+
+const PIECE_MIN = { of: 'piece', at: 'min' }
+
+export const SLAB_DOOR_OPS: unknown[] = [
+  { op: 'set_piece_size', size: [15, 30, 0.75] },
+  // Stood on end so its length, and its grain, run up the door. A panel with no panel fit is a
+  // glued-up board, not a floating panel: the cut list splits it into its strips.
+  {
+    op: 'add_board',
+    board: {
+      id: 'brd_slab',
+      name: 'Door',
+      kind: 'panel',
+      species: 'spc_black_cherry',
+      grain: 'x',
+      dims: { l: 30, w: 15, t: 0.75 },
+      transform: { pos: [0, 0, 0], rot: [0, 0, 90] },
+      glue_up: { strips: 3 },
+      place: {
+        kind: 'axes',
+        x: { rule: 'at', mine: 'min', to: PIECE_MIN },
+        y: { rule: 'at', mine: 'min', to: PIECE_MIN },
+        z: { rule: 'at', mine: 'min', to: PIECE_MIN },
+      },
+    },
+  },
+]

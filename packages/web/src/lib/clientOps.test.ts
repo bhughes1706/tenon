@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
-import { BoardSchema, JointSchema, OpSchema, applyOps, makeEmptyModel, validateOps } from '@tenon/core'
+import { BoardSchema, JointSchema, OpSchema, applyOps, buildStarterPieces, makeEmptyModel, validateOps } from '@tenon/core'
 import { applyOpsLocal, invertOps } from './clientOps.js'
 
 function board(id: string, over: Partial<Board> = {}): Board {
@@ -600,5 +600,36 @@ describe('undo round-trips each rule op', () => {
       { op: 'set_placement', id: 'brd_shelf', place: null },
       { op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: 1 } } },
     ])
+  })
+})
+
+// The screen's fix for a bad middle-rail count, "Remove the middle rail" (core's door golden test
+// applies it): one rect opening between the bottom and top rails, the panel moved to it, then the
+// gaps opening and the rail removed. Its opening has an id, so the batch can be undone.
+describe('undo of removing the middle rail', () => {
+  it('undo brings the middle rail back', () => {
+    const door = buildStarterPieces().find((p) => p.name === 'Three-panel door')!.doc
+    const batch = [
+      {
+        op: 'add_opening',
+        opening: {
+          id: 'opn_panel', name: 'Panel', kind: 'rect', plane: 'xy',
+          lo: [B('brd_stile_l', 'max'), B('brd_rail_bottom', 'max')], hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+        },
+      },
+      { op: 'set_placement', id: 'brd_panel', place: { kind: 'fills', opening: 'opn_panel', fit: 'groove' } },
+      { op: 'remove_opening', id: 'opn_gaps' },
+      { op: 'remove_board', id: 'brd_rail_mid' },
+    ] as Op[]
+    const panels = (m: Model) => m.boards.filter((b) => b.id === 'brd_panel' || b.generated?.from === 'brd_panel')
+
+    // undoes: the batch, then its inverse, each validated as the server takes it; the door that
+    // comes back equals the starter apart from rev, updated_at and the order of its lists (undo
+    // re-adds the rail and its joints at the end).
+    const { after, restored } = undoes(door, batch)
+    expect(panels(after)).toHaveLength(1)
+    expect(after.boards.some((b) => b.id === 'brd_rail_mid')).toBe(false)
+    expect(panels(restored)).toHaveLength(3)
+    expect(restored.boards.filter((b) => b.id === 'brd_rail_mid' || b.generated?.from === 'brd_rail_mid')).toHaveLength(2)
   })
 })

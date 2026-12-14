@@ -19,3 +19,5 @@ export * from './cutlist/index.js'
 export * from './command.js'
 export * from './validators.js'
 export * from './apply.js'
+// The starter doors and hardware (rules/starters): last, as they build with validators + apply.
+export * from './rules/starters/index.js'
