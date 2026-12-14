@@ -1,4 +1,4 @@
-import type { Op, Model, Joint } from '@tenon/core'
+import type { Op, Model, Board, Joint, SetNumberOp } from '@tenon/core'
 import { applyOps } from '@tenon/core'
 
 // The viewport applies ops optimistically so edits feel instant; the server stays
@@ -18,9 +18,105 @@ function applyOne(m: Model, op: Op): void {
   Object.assign(m, applyOps(m, [op]).model)
 }
 
+// What a model comes to when ops are applied to it one after another, the rules evaluated after
+// each. invertOne uses it to see what an inverse would leave behind.
+function replay(model: Model, ops: Op[]): Model {
+  return ops.reduce((m, op) => applyOps(m, [op]).model, model)
+}
+
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+// Numbers the rules computed (positions, sizes) agree to far less than any size on the screen.
+const close = (a: readonly number[], b: readonly number[]): boolean =>
+  a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= 1e-9)
+const sameDims = (a: Board['dims'], b: Board['dims']): boolean => close([a.l, a.w, a.t], [b.l, b.w, b.t])
+const sameTransform = (a: Board['transform'], b: Board['transform']): boolean =>
+  close(a.pos, b.pos) && close(a.rot, b.rot)
+
+const valueAt = (obj: unknown, path: string): unknown =>
+  path.split('.').reduce<unknown>((v, k) => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj)
+
 // Apply a validated op batch optimistically, returning a new model with rev bumped.
 export function applyOpsLocal(model: Model, ops: Op[]): Model {
   return applyOps(model, ops).model
+}
+
+type SetPlacementOp = Extract<Op, { op: 'set_placement' }>
+type SetLinksOp = Extract<Op, { op: 'set_links' }>
+
+// set_placement: the previous placement goes back, and with it what the op overwrote that the
+// placement does not bring back by itself, found by replaying the inverse:
+//   - the links on the placement (place.*), which setting a board free drops;
+//   - the sizes: an axis that keeps the board's own size (an `at` rule) keeps whatever size a span
+//     wrote into it, and a board that was free gets the size and position its placement gave it;
+//   - the position and turn, when the board is free again (a placed board is put back by its rules).
+// Those are put back with `update_board` after `set_placement`, which is why a free board's
+// literal sizes come back via `set_placement null` + `update_board`.
+function invertPlacement(op: SetPlacementOp, before: Model): Op[] {
+  const { id } = op
+  const board = before.boards.find((b) => b.id === id)
+  if (!board || board.generated) return []
+  const restore: Op[] = [{ op: 'set_placement', id, place: clone(board.place) }]
+  if (op.place === null && board.place) {
+    const onPlacement = Object.fromEntries(Object.entries(board.links ?? {}).filter(([path]) => path.startsWith('place.')))
+    if (Object.keys(onPlacement).length > 0) restore.push({ op: 'set_links', target: id, links: onPlacement })
+  }
+  const now = replay(before, [op, ...restore]).boards.find((b) => b.id === id)
+  if (now) {
+    const patch: Extract<Op, { op: 'update_board' }>['patch'] = {}
+    if (!sameDims(now.dims, board.dims)) patch.dims = clone(board.dims)
+    if (!board.place && !sameTransform(now.transform, board.transform)) patch.transform = clone(board.transform)
+    if (Object.keys(patch).length > 0) restore.push({ op: 'update_board', id, patch })
+  }
+  return restore
+}
+
+// set_links: each path goes back to the number it followed (null where it followed none). A link
+// also writes its number into the field, and unlinking leaves it there, so a field that followed
+// nothing before gets the value it held back too — by update_board / set_placement on a board,
+// update_joint on a joint.
+function invertLinks(op: SetLinksOp, before: Model): Op[] {
+  const isBoard = op.target.startsWith('brd_')
+  const target = isBoard ? before.boards.find((b) => b.id === op.target) : before.joints.find((j) => j.id === op.target)
+  if (!target || target.generated) return []
+  const links = target.links ?? {}
+  const previous: Record<string, string | null> = {}
+  for (const path of Object.keys(op.links)) previous[path] = links[path] ?? null
+  const restore: Op[] = [{ op: 'set_links', target: op.target, links: previous }]
+
+  const written = Object.entries(op.links).filter(([path, name]) => name !== null && previous[path] === null).map(([path]) => path)
+  if (written.length === 0) return restore
+  const after = replay(before, [op, ...restore])
+  if (isBoard) {
+    const want = target as Board
+    const now = after.boards.find((b) => b.id === want.id)
+    if (!now) return restore
+    const patch: Record<string, unknown> = {}
+    let place = false
+    for (const path of written) {
+      if (sameJson(valueAt(now, path), valueAt(want, path))) continue
+      const key = path.split('.')[0]
+      if (key === 'place') place = true
+      else patch[key] = clone((want as Record<string, unknown>)[key])
+    }
+    if (place && want.place) restore.push({ op: 'set_placement', id: want.id, place: clone(want.place) })
+    if (Object.keys(patch).length > 0) {
+      restore.push({ op: 'update_board', id: want.id, patch: patch as Extract<Op, { op: 'update_board' }>['patch'] })
+    }
+  } else {
+    const want = target as Joint
+    const now = after.joints.find((j) => j.id === want.id)
+    if (!now) return restore
+    const was = want.params as Record<string, unknown>
+    const is = now.params as Record<string, unknown>
+    const params: Record<string, unknown> = {}
+    for (const path of written) {
+      const key = path.slice('params.'.length)
+      if (!sameJson(was[key], is[key])) params[key] = was[key] === undefined ? null : was[key]
+    }
+    if (Object.keys(params).length > 0) restore.push({ op: 'update_joint', id: want.id, patch: { params } })
+  }
+  return restore
 }
 
 // Inverse ops for one op, evaluated against the state immediately before it.
@@ -49,8 +145,10 @@ function invertOne(op: Op, before: Model): Op[] {
     }
     case 'remove_board': {
       const board = before.boards.find((b) => b.id === op.id)
-      if (!board) return []
-      const joints = before.joints.filter((j) => j.a === op.id || j.b === op.id)
+      if (!board || board.generated) return []
+      // The copies the rules made (of a repeated board, or of a joint to one) are left out: the
+      // rules rebuild them, and add_board / add_joint refuse a generated one.
+      const joints = before.joints.filter((j) => !j.generated && (j.a === op.id || j.b === op.id))
       return [
         { op: 'add_board', board },
         ...joints.map((j) => ({ op: 'add_joint', joint: j }) as Op),
@@ -68,7 +166,12 @@ function invertOne(op: Op, before: Model): Op[] {
       const patch: { enabled?: boolean; params?: Record<string, unknown> } = { enabled: joint.enabled }
       if (op.patch.params) {
         const params: Record<string, unknown> = {}
-        for (const key of Object.keys(op.patch.params)) params[key] = joint.params[key]
+        for (const key of Object.keys(op.patch.params)) {
+          if (op.patch.params[key] === undefined) continue // the op leaves it alone
+          // A param with no value before is cleared with null: undefined would be dropped by
+          // JSON on the way to the server, and the step would not be undone.
+          params[key] = joint.params[key] === undefined ? null : joint.params[key]
+        }
         patch.params = params
       }
       return [{ op: 'update_joint', id: op.id, patch }]
@@ -94,16 +197,37 @@ function invertOne(op: Op, before: Model): Op[] {
     }
     case 'duplicate_board':
       return []
-    // The rule ops' inverses come with designer Task 8; until then a batch holding one
-    // isn't undoable (invertOps returns [] and no undo entry is pushed).
     case 'set_piece_size':
-    case 'set_number':
-    case 'remove_number':
+      // Setting the first size creates the piece, and a piece can't be taken away again.
+      return before.piece ? [{ op: 'set_piece_size', size: [...before.piece.size] }] : []
+    case 'set_number': {
+      if (!before.piece) return []
+      const prev = before.piece.numbers.find((n) => n.name === op.name)
+      if (!prev) return [{ op: 'remove_number', name: op.name }]
+      const inverse: SetNumberOp = { op: 'set_number', name: prev.name, value: prev.value }
+      if (op.label !== undefined && op.label !== prev.label) inverse.label = prev.label
+      // set_number can give a group but not take one away: a number that had none keeps the one
+      // it was given.
+      if (op.group !== undefined && prev.group !== undefined && op.group !== prev.group) inverse.group = prev.group
+      return [inverse]
+    }
+    case 'remove_number': {
+      const prev = before.piece?.numbers.find((n) => n.name === op.name)
+      if (!prev) return []
+      return [
+        { op: 'set_number', name: prev.name, value: prev.value, label: prev.label, ...(prev.group !== undefined ? { group: prev.group } : {}) },
+      ]
+    }
     case 'set_placement':
+      return invertPlacement(op, before)
     case 'set_links':
+      return invertLinks(op, before)
     case 'add_opening':
-    case 'remove_opening':
-      return []
+      return op.opening.id ? [{ op: 'remove_opening', id: op.opening.id }] : []
+    case 'remove_opening': {
+      const opening = before.openings.find((o) => o.id === op.id)
+      return opening ? [{ op: 'add_opening', opening: clone(opening) }] : []
+    }
   }
 }
 

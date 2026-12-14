@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
-import { OpSchema } from '@tenon/core'
+import { BoardSchema, JointSchema, OpSchema, applyOps, makeEmptyModel, validateOps } from '@tenon/core'
 import { applyOpsLocal, invertOps } from './clientOps.js'
 
 function board(id: string, over: Partial<Board> = {}): Board {
@@ -152,5 +152,384 @@ describe('invertOps round-trips', () => {
     expect(after.groups).toHaveLength(1)
     expect(after.groups[0].members).toEqual(['brd_a', 'brd_b'])
     expect(norm(restored)).toEqual(norm(start))
+  })
+})
+
+// ── The rule ops (designer Task 8) ────────────────────────────────────────────
+// The fixture is the three-panel door the core rules tests build on (core's
+// rules/__tests__/fixtures.ts), with a few extras the cases below need: unused numbers, a stray
+// board joined to the repeated middle rail, a board with a link on its placement.
+
+const P = (at: 'min' | 'max' | 'mid') => ({ of: 'piece', at })
+const B = (id: string, at: 'min' | 'max' | 'mid') => ({ of: id, at })
+const rb = (over: Record<string, unknown>): Board =>
+  BoardSchema.parse({
+    dims: { l: 10, w: 5, t: 1.75 },
+    species: 'spc_red_oak',
+    transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
+    ...over,
+  })
+const rj = (over: Record<string, unknown>): Joint =>
+  JointSchema.parse({ type: 'mortise_tenon', params: { depth: 3, thickness: 0.5 }, ...over })
+const groove = (id: string, edge: 'top' | 'bottom') => ({
+  id, edge, depth: 0.5, width: 0.5, offset: 0, stopped: false, stop_near: null, stop_far: null,
+})
+
+const railX = { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') }
+const back = { rule: 'at', mine: 'min', to: P('min') }
+
+function doorModel(): Model {
+  const m = makeEmptyModel('mdl_door', 'Door')
+  m.piece = {
+    size: [42, 80, 1.75],
+    from: null,
+    numbers: [
+      { name: 'stile_w', label: 'Stile width', value: 5, group: 'Frame' },
+      { name: 'mid_rails', label: 'Middle rails', value: 2, group: 'Panels' },
+      { name: 'mid_rail_w', label: 'Middle rail width', value: 5, group: 'Panels' },
+      { name: 'panel_t', label: 'Panel thickness', value: 0.5, group: 'Joints' },
+      { name: 'tenon_t', label: 'Tenon thickness', value: 0.5, group: 'Joints' },
+      { name: 'shelf_h', label: 'Shelf height', value: 12, group: 'Frame' },
+      { name: 'tenon_len', label: 'Tenon length', value: 2.5, group: 'Joints' },
+      { name: 'spare', label: 'Spare', value: 1, group: 'Extras' },
+      { name: 'loose_end', label: 'Loose end', value: 7 }, // no group
+    ],
+  }
+  m.boards.push(
+    rb({
+      id: 'brd_stile_l', name: 'Left stile', dims: { l: 70, w: 3, t: 1.75 }, transform: { pos: [0, 0, 0], rot: [0, 0, 90] },
+      edge_grooves: [groove('egv_stile', 'bottom')],
+      place: { kind: 'axes', x: { rule: 'at', mine: 'min', to: P('min') }, y: { rule: 'span', from: P('min'), to: P('max') }, z: back },
+      links: { 'dims.w': 'stile_w' },
+    }),
+    rb({
+      id: 'brd_stile_r', name: 'Right stile', dims: { l: 70, w: 3, t: 1.75 }, transform: { pos: [0, 0, 0], rot: [0, 0, 90] },
+      place: { kind: 'mirror', of: 'brd_stile_l', axis: 'x' },
+    }),
+    rb({
+      id: 'brd_rail_top', name: 'Top rail', edge_grooves: [groove('egv_top', 'bottom')],
+      place: { kind: 'axes', x: railX, y: { rule: 'at', mine: 'max', to: P('max') }, z: back },
+    }),
+    rb({
+      id: 'brd_rail_bot', name: 'Bottom rail', dims: { l: 10, w: 10, t: 1.75 }, edge_grooves: [groove('egv_bot', 'top')],
+      place: { kind: 'axes', x: railX, y: { rule: 'at', mine: 'min', to: P('min') }, z: back },
+    }),
+    rb({
+      id: 'brd_rail_mid', name: 'Middle rail', edge_grooves: [groove('egv_mid_t', 'top'), groove('egv_mid_b', 'bottom')],
+      place: {
+        kind: 'axes', x: railX, z: back,
+        y: { rule: 'repeat', count: 2, from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min') },
+      },
+      links: { 'place.y.count': 'mid_rails', 'dims.w': 'mid_rail_w' },
+    }),
+    rb({
+      id: 'brd_panel', name: 'Panel', kind: 'panel', dims: { l: 10, w: 10, t: 0.5 },
+      panel_fit: { groove_depth: 0.5, groove_width: 0.5 },
+      place: { kind: 'fills', opening: 'opn_gaps', fit: 'groove' },
+      links: { 'dims.t': 'panel_t' },
+    }),
+    // A shelf block whose height above the floor follows a number: a link on its placement.
+    rb({
+      id: 'brd_shelf', name: 'Shelf block', dims: { l: 4, w: 2, t: 1 },
+      place: {
+        kind: 'axes', x: { rule: 'at', mine: 'min', to: P('min'), offset: 20 },
+        y: { rule: 'at', mine: 'min', to: P('min'), offset: 12 }, z: { rule: 'at', mine: 'min', to: P('min') },
+      },
+      links: { 'place.y.offset': 'shelf_h' },
+    }),
+    // A rail written with its own length, free to be spanned (a placed board that keeps its size).
+    rb({
+      id: 'brd_cleat', name: 'Cleat', dims: { l: 10, w: 1, t: 1 },
+      place: { kind: 'axes', x: { rule: 'at', mine: 'min', to: B('brd_stile_l', 'max'), offset: 2 }, y: { rule: 'at', mine: 'min', to: P('min'), offset: 30 }, z: back },
+    }),
+    // Free boards: one to place, one to link, one joined to the repeated middle rail.
+    rb({ id: 'brd_free', name: 'Loose board', dims: { l: 6, w: 2, t: 1 }, transform: { pos: [10, 20, 3], rot: [0, 0, 0] } }),
+    rb({ id: 'brd_stick', name: 'Stick', dims: { l: 8, w: 3, t: 1 }, transform: { pos: [30, 50, 3], rot: [0, 0, 0] } }),
+  )
+  m.joints.push(
+    rj({ id: 'jnt_top_l', a: 'brd_stile_l', b: 'brd_rail_top', links: { 'params.thickness': 'tenon_t' } }),
+    rj({ id: 'jnt_top_r', a: 'brd_stile_r', b: 'brd_rail_top' }),
+    rj({ id: 'jnt_bot_l', a: 'brd_stile_l', b: 'brd_rail_bot' }),
+    rj({ id: 'jnt_bot_r', a: 'brd_stile_r', b: 'brd_rail_bot' }),
+    rj({ id: 'jnt_mid_l', a: 'brd_stile_l', b: 'brd_rail_mid' }),
+    rj({ id: 'jnt_mid_r', a: 'brd_stile_r', b: 'brd_rail_mid' }),
+  )
+  m.openings.push(
+    { id: 'opn_gaps', name: 'Panels', kind: 'repeat_gaps', of: 'brd_rail_mid' },
+    {
+      id: 'opn_spare', name: 'Spare opening', kind: 'rect', plane: 'xy',
+      lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')], hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+    },
+  )
+  return m
+}
+
+// An evaluated model, as the store holds one (the server's answer to every batch).
+function evaluated(m: Model): Model {
+  const out = applyOps(m, [])
+  expect(out.rule_errors.map((e) => e.msg)).toEqual([])
+  return out.model
+}
+
+// The whole document, ignoring rev and updated_at and the order of lists: undoing a removal puts
+// the thing back at the end of its list.
+function full(m: Model) {
+  const byId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => a.id.localeCompare(b.id))
+  const { rev: _rev, meta, piece, ...rest } = m
+  return {
+    ...rest,
+    meta: { ...meta, updated_at: '' },
+    piece: piece && { ...piece, numbers: [...piece.numbers].sort((a, b) => a.name.localeCompare(b.name)) },
+    boards: byId(m.boards),
+    joints: byId(m.joints),
+    groups: byId(m.groups),
+    openings: byId(m.openings),
+    hardware: byId(m.hardware),
+  }
+}
+
+// The batch, then its inverse as the server would take it: over the wire as JSON, validated against
+// the model after the batch, applied as validated. The result must be the starting document.
+function undoes(start: Model, ops: Op[]) {
+  const first = validateOps(ops, start)
+  expect(first.errors).toEqual([])
+  const after = applyOpsLocal(start, first.ops)
+  const inverse = JSON.parse(JSON.stringify(invertOps(first.ops, start))) as Op[]
+  expect(inverse.length).toBeGreaterThan(0)
+  const second = validateOps(inverse, after)
+  expect(second.errors).toEqual([])
+  const restored = applyOpsLocal(after, second.ops)
+  expect(full(restored)).toEqual(full(start))
+  return { after, inverse, restored }
+}
+
+describe('undo round-trips each rule op', () => {
+  const m = evaluated(doorModel())
+
+  it('starts from a model the rules accept', () => {
+    expect(m.boards.filter((b) => b.generated).map((b) => b.id)).toEqual(['brd_rail_mid__1', 'brd_panel__1', 'brd_panel__2'])
+  })
+
+  describe('set_piece_size', () => {
+    it('puts the previous size back', () => {
+      const { after, inverse } = undoes(m, [{ op: 'set_piece_size', size: [48, 84, 2] }])
+      expect(after.piece?.size).toEqual([48, 84, 2])
+      expect(inverse).toEqual([{ op: 'set_piece_size', size: [42, 80, 1.75] }])
+    })
+
+    it('is not undoable when it creates the piece', () => {
+      const none = evaluated({ ...doorModel(), piece: null, boards: [], joints: [], openings: [] })
+      expect(none.piece).toBeNull()
+      expect(invertOps([{ op: 'set_piece_size', size: [42, 80, 1.75] }], none)).toEqual([])
+    })
+  })
+
+  describe('set_number', () => {
+    it('puts the previous value back, and what follows it with it', () => {
+      const { after } = undoes(m, [{ op: 'set_number', name: 'mid_rails', value: 3 }])
+      expect(after.boards.filter((b) => b.id.startsWith('brd_rail_mid')).length).toBe(3)
+    })
+
+    it('puts back the label and group it changed, and only those', () => {
+      const ops: Op[] = [{ op: 'set_number', name: 'spare', value: 2, label: 'Spare two', group: 'Panels' }]
+      const { inverse } = undoes(m, ops)
+      expect(inverse).toEqual([{ op: 'set_number', name: 'spare', value: 1, label: 'Spare', group: 'Extras' }])
+      expect(invertOps([{ op: 'set_number', name: 'spare', value: 2 }], m)).toEqual([{ op: 'set_number', name: 'spare', value: 1 }])
+    })
+
+    it('removes a number it created', () => {
+      const ops: Op[] = [{ op: 'set_number', name: 'fresh', value: 4, label: 'Fresh', group: 'Frame' }]
+      const { inverse } = undoes(m, ops)
+      expect(inverse).toEqual([{ op: 'remove_number', name: 'fresh' }])
+    })
+
+    it('puts the value back on a number that had no group, leaving the group it was given (a group cannot be cleared)', () => {
+      const { after, restored } = undoes(m, [{ op: 'set_number', name: 'loose_end', value: 9 }])
+      expect(after.piece?.numbers.find((n) => n.name === 'loose_end')?.value).toBe(9)
+      expect(restored.piece?.numbers.find((n) => n.name === 'loose_end')).toEqual({ name: 'loose_end', label: 'Loose end', value: 7 })
+      // …but giving it a group is the one change set_number cannot take back exactly
+      const grouped = invertOps([{ op: 'set_number', name: 'loose_end', value: 9, group: 'Frame' }], m)
+      expect(grouped).toEqual([{ op: 'set_number', name: 'loose_end', value: 7 }])
+    })
+  })
+
+  describe('remove_number', () => {
+    it('brings back the value, label and group', () => {
+      const { inverse } = undoes(m, [{ op: 'remove_number', name: 'spare' }])
+      expect(inverse).toEqual([{ op: 'set_number', name: 'spare', value: 1, label: 'Spare', group: 'Extras' }])
+    })
+
+    it('brings back a number that had no group without one', () => {
+      const { inverse } = undoes(m, [{ op: 'remove_number', name: 'loose_end' }])
+      expect(inverse).toEqual([{ op: 'set_number', name: 'loose_end', value: 7, label: 'Loose end' }])
+    })
+
+    it('undoes unlinking and removing a number that was in use, in the right order', () => {
+      undoes(m, [
+        { op: 'set_links', target: 'brd_shelf', links: { 'place.y.offset': null } },
+        { op: 'remove_number', name: 'shelf_h' },
+      ])
+    })
+  })
+
+  describe('set_placement', () => {
+    it('puts a previous placement back', () => {
+      const place = {
+        kind: 'axes' as const,
+        x: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 25 },
+        y: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 5 },
+        z: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 0 },
+      }
+      const { inverse } = undoes(m, [{ op: 'set_placement', id: 'brd_shelf', place }])
+      expect(inverse[0]).toMatchObject({ op: 'set_placement', id: 'brd_shelf', place: { kind: 'axes' } })
+    })
+
+    it('sets a placed board free and undoes it with its placement and the links on it', () => {
+      const { after, inverse } = undoes(m, [{ op: 'set_placement', id: 'brd_shelf', place: null }])
+      expect(after.boards.find((b) => b.id === 'brd_shelf')?.place).toBeNull()
+      expect(inverse.map((o) => o.op)).toEqual(['set_placement', 'set_links'])
+    })
+
+    it('sets a free board on a placement and restores its own sizes and position, freed first', () => {
+      const place = {
+        kind: 'axes' as const,
+        x: { rule: 'span' as const, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        y: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 40 },
+        z: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 0 },
+      }
+      const { after, inverse } = undoes(m, [{ op: 'set_placement', id: 'brd_free', place }])
+      expect(after.boards.find((b) => b.id === 'brd_free')?.dims.l).not.toBe(6)
+      expect(inverse.map((o) => o.op)).toEqual(['set_placement', 'update_board'])
+      expect(inverse[0]).toMatchObject({ place: null })
+    })
+
+    it('changes the rule on an axis that was keeping its own size, and puts that size back', () => {
+      const place = {
+        kind: 'axes' as const,
+        x: { rule: 'span' as const, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        y: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 30 },
+        z: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 0 },
+      }
+      const { after, inverse } = undoes(m, [{ op: 'set_placement', id: 'brd_cleat', place }])
+      expect(after.boards.find((b) => b.id === 'brd_cleat')?.dims.l).not.toBe(10)
+      expect(inverse.map((o) => o.op)).toEqual(['set_placement', 'update_board'])
+    })
+
+    it('undoes setting two boards free and placing them again in one batch', () => {
+      undoes(m, [
+        { op: 'set_placement', id: 'brd_shelf', place: null },
+        { op: 'set_placement', id: 'brd_cleat', place: null },
+      ])
+    })
+  })
+
+  describe('set_links', () => {
+    it('unlinks a field a link had set, and puts the value it held before back', () => {
+      const { after, inverse } = undoes(m, [{ op: 'set_links', target: 'brd_stick', links: { 'dims.w': 'stile_w' } }])
+      expect(after.boards.find((b) => b.id === 'brd_stick')?.dims.w).toBe(5)
+      expect(inverse).toEqual([
+        { op: 'set_links', target: 'brd_stick', links: { 'dims.w': null } },
+        { op: 'update_board', id: 'brd_stick', patch: { dims: { l: 8, w: 3, t: 1 } } },
+      ])
+    })
+
+    it('puts back the number a field followed before', () => {
+      const { inverse } = undoes(m, [{ op: 'set_links', target: 'brd_panel', links: { 'dims.t': 'spare' } }])
+      expect(inverse).toEqual([{ op: 'set_links', target: 'brd_panel', links: { 'dims.t': 'panel_t' } }])
+    })
+
+    it('links it again after an unlink', () => {
+      const { inverse } = undoes(m, [{ op: 'set_links', target: 'brd_stile_l', links: { 'dims.w': null } }])
+      expect(inverse).toEqual([{ op: 'set_links', target: 'brd_stile_l', links: { 'dims.w': 'stile_w' } }])
+    })
+
+    it('puts a placement offset back when its link is undone', () => {
+      const { inverse } = undoes(m, [{ op: 'set_links', target: 'brd_cleat', links: { 'place.y.offset': 'shelf_h' } }])
+      expect(inverse.map((o) => o.op)).toEqual(['set_links', 'set_placement'])
+    })
+
+    it('clears a joint parameter the link made, and restores one it overwrote', () => {
+      const first = undoes(m, [{ op: 'set_links', target: 'jnt_top_r', links: { 'params.haunch_len': 'spare' } }])
+      expect(first.inverse).toEqual([
+        { op: 'set_links', target: 'jnt_top_r', links: { 'params.haunch_len': null } },
+        { op: 'update_joint', id: 'jnt_top_r', patch: { params: { haunch_len: null } } },
+      ])
+      const second = undoes(m, [{ op: 'set_links', target: 'jnt_mid_l', links: { 'params.depth': 'tenon_len' } }])
+      expect(second.inverse).toEqual([
+        { op: 'set_links', target: 'jnt_mid_l', links: { 'params.depth': null } },
+        { op: 'update_joint', id: 'jnt_mid_l', patch: { params: { depth: 3 } } },
+      ])
+    })
+  })
+
+  describe('add_opening and remove_opening', () => {
+    const opening = {
+      id: 'opn_new', name: 'Window', kind: 'rect' as const, plane: 'xy' as const,
+      lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')], hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+    }
+
+    it('add_opening is taken back with remove_opening', () => {
+      const { inverse } = undoes(m, [{ op: 'add_opening', opening: opening as never }])
+      expect(inverse).toEqual([{ op: 'remove_opening', id: 'opn_new' }])
+    })
+
+    it('remove_opening is taken back with the whole opening', () => {
+      const { inverse } = undoes(m, [{ op: 'remove_opening', id: 'opn_spare' }])
+      expect(inverse).toEqual([{ op: 'add_opening', opening: m.openings.find((o) => o.id === 'opn_spare') }])
+    })
+
+    it('does not undo an add_opening whose id the server would choose', () => {
+      const { id: _id, ...noId } = opening
+      expect(invertOps([{ op: 'add_opening', opening: noId as never }], m)).toEqual([])
+    })
+  })
+
+  describe('update_joint', () => {
+    it('clears a parameter that had no value before, with null (JSON drops undefined)', () => {
+      const { after, inverse } = undoes(m, [{ op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: 1 } } }])
+      expect((after.joints.find((j) => j.id === 'jnt_mid_l')?.params as Record<string, unknown>).haunch_len).toBe(1)
+      expect(inverse).toEqual([{ op: 'update_joint', id: 'jnt_mid_l', patch: { enabled: true, params: { haunch_len: null } } }])
+    })
+
+    it('steps back to the value before when there was one', () => {
+      const stepped = applyOpsLocal(m, [{ op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: 1 } } }])
+      const { inverse } = undoes(stepped, [{ op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: 1.5 } } }])
+      expect(inverse).toEqual([{ op: 'update_joint', id: 'jnt_mid_l', patch: { enabled: true, params: { haunch_len: 1 } } }])
+    })
+
+    it('puts a cleared parameter back', () => {
+      const stepped = applyOpsLocal(m, [{ op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: 1 } } }])
+      undoes(stepped, [{ op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: null } } }])
+    })
+  })
+
+  describe('remove_board', () => {
+    it('leaves out the copies the rules make, which are rebuilt', () => {
+      // A free board joined to the repeated middle rail: the model holds the joint and its copy.
+      const rail = m.boards.find((b) => b.id === 'brd_rail_mid')!
+      const [x, y] = rail.transform.pos
+      const joined = evaluated({
+        ...m,
+        boards: [...m.boards, rb({ id: 'brd_strut', name: 'Strut', dims: { l: 2, w: 2, t: 1 }, transform: { pos: [x, y, 1.75 + 0.5], rot: [0, 0, 0] } })],
+        joints: [...m.joints, JointSchema.parse({ id: 'jnt_strut', type: 'butt', a: 'brd_strut', b: 'brd_rail_mid', params: {} })],
+      })
+      expect(joined.joints.filter((j) => j.generated).map((j) => `${j.a}>${j.b}`)).toContain('brd_strut>brd_rail_mid__1')
+
+      const { inverse } = undoes(joined, [{ op: 'remove_board', id: 'brd_strut' }])
+      const added = inverse.flatMap((o) => (o.op === 'add_joint' ? [o.joint] : []))
+      expect(added.map((j) => j.id)).toEqual(['jnt_strut'])
+      expect(added.every((j) => !j.generated)).toBe(true)
+    })
+  })
+
+  it('undoes a batch of several rule ops, each inverted against the state before it', () => {
+    undoes(m, [
+      { op: 'set_piece_size', size: [48, 84, 1.75] },
+      { op: 'set_number', name: 'mid_rails', value: 3 },
+      { op: 'set_number', name: 'mid_rails', value: 4 },
+      { op: 'set_links', target: 'brd_stick', links: { 'dims.w': 'stile_w' } },
+      { op: 'set_placement', id: 'brd_shelf', place: null },
+      { op: 'update_joint', id: 'jnt_mid_l', patch: { params: { haunch_len: 1 } } },
+    ])
   })
 })
