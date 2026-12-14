@@ -59,7 +59,8 @@ router.patch('/hardware/:id', (req, res) => {
     const words = { item: 'name', qty: 'count', unit: 'unit' } as const
     const changed = (['item', 'qty', 'unit'] as const).filter((k) => sent[k] != null && sent[k] !== existing[k])
     if (changed.length > 0) {
-      const what = changed.map((k) => words[k]).join(' and ')
+      const names = changed.map((k) => words[k])
+      const what = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
       return res.status(409).json({ error: followsDrawing(existing, `its ${what} can't be changed by hand`) })
     }
   }

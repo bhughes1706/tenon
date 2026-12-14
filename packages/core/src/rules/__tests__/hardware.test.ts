@@ -199,8 +199,8 @@ describe('HARDWARE_OFF_PART', () => {
 
   it('measured from the wrong edge, it sits on another part: names the part it sits on', () => {
     // On the right stile, but 1 1/2″ from the door's LEFT edge: over the left stile, and over the
-    // bottom rail's lower tenon there (4″ to 6″ up). The tenon warning would read the right
-    // stile's joints, so it gives way to this one.
+    // bottom rail's lower tenon there (4″ to 6″ up). The tenon check reads the right stile's
+    // joints, which are nowhere near, so before this warning nothing was said at all.
     const m = pocketDoor()
     m.hardware = [hw({ on: 'brd_stile_r', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 5 } })]
     const [w, ...rest] = offPart(m)

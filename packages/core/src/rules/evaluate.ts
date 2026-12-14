@@ -9,8 +9,9 @@
 //      in it.
 //   5. Evaluate each ruled board against the already-evaluated state:
 //        axes   — `at` places an edge, `span` sizes and places with the joints' hidden
-//                 lengths (rules/hidden.ts), `repeat` places the board as copy 0 and makes
-//                 copies 1..count−1, each with copies of its joints (rules/repeat.ts);
+//                 lengths along the board's length (rules/hidden.ts), `repeat` places the
+//                 board as copy 0 and makes copies 1..count−1, each with copies of its
+//                 joints (rules/repeat.ts);
 //        mirror — a reflected copy of another board;
 //        fills  — a panel sized to its opening (rules/openings.ts), and a copy for each
 //                 further opening, sitting on the frame's groove or where `across` puts it.

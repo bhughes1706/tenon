@@ -82,6 +82,8 @@ describe('a line from the drawing', () => {
       expect(r.body.error).toContain('follows the drawing of Pantry door')
       expect(r.body.error).toContain('change the hardware on the part')
     }
+    const all = await call('PATCH', `/hardware/${lineId}`, { item: 'Pulls', qty: 3, unit: 'set' })
+    expect(all.body.error).toContain("its name, count and unit can't be changed by hand")
     expect(lineOf(modelId)).toEqual([{ item: 'Edge pull', qty: 1, unit: 'ea', unit_cost: null, supplier: null, notes: null }])
   })
 
