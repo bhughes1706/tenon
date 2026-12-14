@@ -1,6 +1,6 @@
 // Hardware on parts (designer part A, Task 9): where an item sits, the box it fills, and the
-// warning when it sits over a joint's tenon. Pure, and read from the EVALUATED model: a rule-
-// driven board's sizes and place are already plain numbers there.
+// warnings when it sits off its part or over a joint's tenon. Pure, and read from the EVALUATED
+// model: a rule-driven board's sizes and place are already plain numbers there.
 //
 // Where an item sits. A woodworker lays hardware out from the door's edges ("1½″ from the edge,
 // 36″ up"), not from the part it is screwed to, so `u` and `v` are measured from the piece's
@@ -132,18 +132,107 @@ function tenonBoxes(a: Board, b: Board, lay: MTLayoutSummary): Span[][] | null {
 
 const overlap = (lo: number, hi: number, s: Span): number => Math.min(hi, s.max) - Math.max(lo, s.min)
 
+// ── Off its part ─────────────────────────────────────────────────────────────
+
+// The item's footprint on its face: its extent on each world axis.
+const footprint = (box: HardwareBox, i: Axis): Span => ({
+  min: box.center[i] - box.size[i] / 2,
+  max: box.center[i] + box.size[i] / 2,
+})
+
+// The parts a board's ends go into (its tenons, its housed ends): their faces cover that much of
+// the board's box, so an item there sits on them, not on it.
+const hiddenIn = (model: Model, byId: Map<string, Board>, board: Board): Board[] =>
+  model.joints
+    .filter((j) => j.enabled !== false && (j.type === 'mortise_tenon' || j.type === 'housing') && j.b === board.id)
+    .map((j) => byId.get(j.a))
+    .filter((b): b is Board => b !== undefined && b.id !== board.id)
+
+// Why an item is not on `board`'s face: how far it reaches past one of its edges, or the part
+// that covers it there. Null when the whole footprint is on the board's face.
+type Miss = { past: { axis: Axis; side: 'min' | 'max'; by: number } } | { over: Board }
+
+function missesFace(model: Model, byId: Map<string, Board>, board: Board, box: HardwareBox, axes: Axis[]): Miss | null {
+  for (const i of axes) {
+    const f = footprint(box, i)
+    const ext = extentOf(board, i)
+    if (f.max > ext.max + EPS) return { past: { axis: i, side: 'max', by: f.max - ext.max } }
+    if (f.min < ext.min - EPS) return { past: { axis: i, side: 'min', by: ext.min - f.min } }
+  }
+  for (const o of hiddenIn(model, byId, board)) {
+    const covered = axes.every((i) => {
+      const f = footprint(box, i)
+      return overlap(f.min, f.max, extentOf(o, i)) > EPS
+    })
+    if (covered) return { over: o }
+  }
+  return null
+}
+
+const EDGE_WORDS: Record<Axis, Record<'min' | 'max', string>> = {
+  0: { min: 'left edge', max: 'right edge' },
+  1: { min: 'bottom edge', max: 'top edge' },
+  2: { min: 'back face', max: 'front face' },
+}
+
+// HARDWARE_OFF_PART: an item whose footprint is not on its board's face (u and v are measured
+// from the piece's edges, so a resize or the wrong `from` can carry it off the part). A warning,
+// not a refusal: a resize must not be blocked by a pull. Names the part it now sits on, if one
+// face holds it all: a part facing the same way, flush with the board's face, not a floating
+// panel or a copy the rules made (hardware can't go on those).
+function offPart(model: Model, byId: Map<string, Board>, p: HardwarePlacement, board: Board): Warning | null {
+  const box = hardwareBox(model, p)
+  const { n, sign, u, v } = facing(board, p.face)
+  const miss = missesFace(model, byId, board, box, [u, v])
+  if (!miss) return null
+
+  const plane = extentOf(board, n)
+  const at = sign > 0 ? plane.max : plane.min
+  const host = model.boards.find((o) => {
+    if (o.id === board.id || o.generated || (o.kind === 'panel' && o.panel_fit) || !isAxisAligned(o)) return false
+    const e = extentOf(o, n)
+    if (Math.abs((sign > 0 ? e.max : e.min) - at) > 1e-6) return false
+    return missesFace(model, byId, o, box, [u, v]) === null
+  })
+
+  const item = `${p.type.name} on ${board.name}`
+  const where =
+    'past' in miss
+      ? `${item} sits off it: it reaches ${fmtInches(miss.past.by)} past ${board.name}'s ${EDGE_WORDS[miss.past.axis][miss.past.side]}.`
+      : `${item} sits over ${miss.over.name}, where ${board.name}'s end goes into it.`
+  const measured = model.piece ? ` Its place is measured from the piece's edges, not the part's.` : ''
+  return {
+    code: WarningCode.HARDWARE_OFF_PART,
+    boards: host ? [board.id, host.id] : [board.id],
+    msg:
+      `${where}${measured} Move it with update_hardware so it sits on ${board.name}` +
+      `${host ? `, or put it on ${host.name}, where it now sits` : ''}.`,
+  }
+}
+
+// ── Over a tenon ─────────────────────────────────────────────────────────────
+
+// The warnings about hardware, re-derived from the drawing (geometry/collision.ts):
+// HARDWARE_OFF_PART above, and for an item on its part, HARDWARE_OVER_TENON.
+//
 // HARDWARE_OVER_TENON: an item whose footprint on its face overlaps a mortise-and-tenon on the
 // board it sits on (the joint's tenon bands from jointLayout). Only the board the tenon goes
 // INTO counts: a rail's own tenon is inside the stile, not under anything on the rail. The
 // message says how deep a recess can go before it reaches the tenon: from the face to the
 // tenon's near side, which for a tenon centred in the board is half of what the tenon leaves
-// of its thickness (5/8″ when a 1¾″ board holds a ½″ tenon).
+// of its thickness (5/8″ when a 1¾″ board holds a ½″ tenon). An item off its part is told that
+// instead: the joints under it are another board's.
 export function hardwareWarnings(model: Model): Warning[] {
   const out: Warning[] = []
   const byId = new Map(model.boards.map((b) => [b.id, b]))
   for (const p of model.hardware ?? []) {
     const board = byId.get(p.on)
     if (!board || !isAxisAligned(board)) continue
+    const off = offPart(model, byId, p, board)
+    if (off) {
+      out.push(off)
+      continue
+    }
     const box = hardwareBox(model, p)
     const { n, sign, u, v } = facing(board, p.face)
     const plane = extentOf(board, n)

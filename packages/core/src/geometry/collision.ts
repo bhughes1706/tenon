@@ -50,8 +50,9 @@ const governed = (model: Model, a: string, b: string): boolean =>
 //      "requires" row (§2.4 #3): moved apart, engagement too shallow, or rotated to a
 //      compound angle. Previously only warned transiently by validateOps in the batch
 //      that moved the board; deriving it here keeps the lint alive across later edits.
-//   3. HARDWARE_OVER_TENON — an item whose footprint sits over a tenon on its board
-//      (rules/hardware.ts), re-derived like the others so it follows the drawing.
+//   3. HARDWARE_OFF_PART / HARDWARE_OVER_TENON — an item whose footprint is not on its
+//      board's face, or sits over a tenon on it (rules/hardware.ts), re-derived like the
+//      others so they follow the drawing.
 // O(n² + j); trivial at the spec's ≤100-board target.
 export function recomputeWarnings(model: Model | null): Warning[] {
   if (!model) return []

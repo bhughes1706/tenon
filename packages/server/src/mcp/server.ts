@@ -412,7 +412,8 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       '(face: left|right|bottom|top|back|front, board-local). u and v are distances from the door\'s edges — ' +
       '{from: "min"|"max", dist} on the face\'s two world axes (x then y on a front or back face: across, then up; ' +
       'x then z on a top or bottom; y then z on a side) — measured from the piece\'s outside box. Refused on a ' +
-      'floating panel and on a copy the rules made; a pull over a tenon is a warning (HARDWARE_OVER_TENON).\n' +
+      'floating panel and on a copy the rules made; a pull over a tenon is a warning (HARDWARE_OVER_TENON), and so ' +
+      'is one whose footprint is not on its board\'s face (HARDWARE_OFF_PART: after a resize, or measured from the wrong edge).\n' +
       '- update_hardware {id: hwp_…, patch}: any field but id; a field named is replaced whole.\n' +
       '- remove_hardware {id: hwp_…}.\n' +
       'In update_joint params, null clears a param back to its default. Copies the rules make (generated) ' +

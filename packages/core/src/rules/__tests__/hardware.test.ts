@@ -171,6 +171,94 @@ describe('HARDWARE_OVER_TENON', () => {
   })
 })
 
+// ── Off its part ─────────────────────────────────────────────────────────────
+
+const codesOf = (m: Model) => recomputeWarnings(m).map((w) => w.code)
+const offPart = (m: Model) => recomputeWarnings(m).filter((w) => w.code === 'HARDWARE_OFF_PART')
+
+describe('HARDWARE_OFF_PART', () => {
+  it('a door narrowed under a pull leaves it off its stile: a warning, not a refusal', () => {
+    // The three-panel door, 42 wide: a pull 39 1/2″ from the left edge, on the right stile
+    // (x 37 to 42). Narrowed to 30″, the stile runs 25 to 30 and the pull stays at 39 1/2.
+    const m = evaluateRules(door()).model
+    m.hardware = [hw({ on: 'brd_stile_r', u: { from: 'min', dist: 39.5 } })]
+    expect(offPart(m)).toEqual([])
+
+    const v = validateOps([{ op: 'set_piece_size', size: [30, 80, 1.75] }], m)
+    expect(v.errors).toEqual([]) // the resize is not blocked
+    const narrowed = applyOps(m, v.ops).model
+    const [w, ...rest] = offPart(narrowed)
+    expect(rest).toEqual([])
+    expect(w.boards).toEqual(['brd_stile_r'])
+    expect(w.msg).toContain('Flush pull on Right stile')
+    expect(w.msg).toContain("10 1/2″ past Right stile's right edge") // its far side, 39 1/2 + 1, less 30
+    expect(w.msg).toContain("measured from the piece's edges")
+    expect(w.msg).toContain('update_hardware')
+    expect(w.msg).not.toContain('put it on') // nothing is there to put it on
+  })
+
+  it('measured from the wrong edge, it sits on another part: names the part it sits on', () => {
+    // On the right stile, but 1 1/2″ from the door's LEFT edge: over the left stile, and over the
+    // bottom rail's lower tenon there (4″ to 6″ up). The tenon warning would read the right
+    // stile's joints, so it gives way to this one.
+    const m = pocketDoor()
+    m.hardware = [hw({ on: 'brd_stile_r', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 5 } })]
+    const [w, ...rest] = offPart(m)
+    expect(rest).toEqual([])
+    expect(w.boards).toEqual(['brd_stile_r', 'brd_stile_l'])
+    expect(w.msg).toContain('Flush pull on Right stile')
+    expect(w.msg).toContain("past Right stile's left edge")
+    expect(w.msg).toContain('update_hardware')
+    expect(w.msg).toContain('put it on Left stile, where it now sits')
+    expect(codesOf(m)).not.toContain('HARDWARE_OVER_TENON')
+  })
+
+  it('a pull half off its stile warns off-part instead of over the tenon', () => {
+    // 4 1/2″ from the left edge: x 3 1/2 to 5 1/2, past the left stile's inner edge (5), over
+    // its lower tenon's height.
+    const m = pocketDoor()
+    m.hardware = [hw({ u: { from: 'min', dist: 4.5 }, v: { from: 'min', dist: 5 } })]
+    const codes = codesOf(m)
+    expect(codes).toContain('HARDWARE_OFF_PART')
+    expect(codes).not.toContain('HARDWARE_OVER_TENON')
+    expect(offPart(m)[0].msg).toContain("1/2″ past Left stile's right edge")
+  })
+
+  it("over a rail's own tenon it sits on the stile the tenon is in", () => {
+    // On the bottom rail, 3″ to 5″ across: over the rail's tenon, inside the left stile (the
+    // rail's shoulder is at 5).
+    const m = pocketDoor()
+    m.hardware = [hw({ on: 'brd_rail_bot', u: { from: 'min', dist: 4 }, v: { from: 'min', dist: 5 } })]
+    const [w, ...rest] = offPart(m)
+    expect(rest).toEqual([])
+    expect(w.boards).toEqual(['brd_rail_bot', 'brd_stile_l'])
+    expect(w.msg).toContain('Flush pull on Bottom rail sits over Left stile')
+    expect(w.msg).toContain('put it on Left stile, where it now sits')
+  })
+
+  it('an item on its part gives no warning, on a face or an edge', () => {
+    const m = pocketDoor()
+    m.hardware = [
+      hw(),
+      hw({ id: 'hwp_right', on: 'brd_stile_r', u: { from: 'max', dist: 1.5 } }),
+      // the starter's edge pull: 3 1/2″ up the stile's outer edge, 1″ through its 1 3/4″
+      hw({ id: 'hwp_edge', type: { ...EDGE_PULL, size: [3.5, 1, 0.125] }, face: 'top', u: { from: 'min', dist: 36 }, v: { from: 'min', dist: 0.875 } }),
+      hw({ id: 'hwp_hanger', type: POCKET_HANGER, on: 'brd_rail_top', face: 'top', u: { from: 'min', dist: 21 }, v: { from: 'min', dist: 0.875 } }),
+    ]
+    expect(offPart(m)).toEqual([])
+    // an edge pull 3″ through the 1 3/4″ stile's edge does not fit on it
+    m.hardware = [hw({ id: 'hwp_edge', type: EDGE_PULL, face: 'top', u: { from: 'min', dist: 36 }, v: { from: 'min', dist: 0.875 } })]
+    expect(offPart(m)[0].msg).toContain("5/8″ past Left stile's front face")
+    // with no piece, measured from the board's own edges: on it, then past its end
+    const free = flatDoor()
+    free.piece = null
+    free.hardware = [hw({ on: 'brd_rail_top', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 2 } })]
+    expect(offPart(free)).toEqual([])
+    free.hardware = [hw({ on: 'brd_rail_top', u: { from: 'min', dist: 40 }, v: { from: 'min', dist: 2 } })]
+    expect(offPart(free).map((w) => w.boards)).toEqual([['brd_rail_top']])
+  })
+})
+
 // ── The ops ──────────────────────────────────────────────────────────────────
 
 // The three-panel door as the server stores it, and ops as validateOps hands them over.

@@ -30,6 +30,7 @@ export const WarningCode = {
   TENON_THIN_FOR_STOCK: 'TENON_THIN_FOR_STOCK', // tenon thinner than a quarter of the tenoned board's thickness
   // designer part A — hardware on parts (rules/hardware.ts)
   HARDWARE_OVER_TENON: 'HARDWARE_OVER_TENON', // an item's footprint sits over a mortise and tenon on its board
+  HARDWARE_OFF_PART: 'HARDWARE_OFF_PART', // an item's footprint is not on its board's face (a resize, or measured from the wrong edge)
 } as const
 
 export type WarningCode = (typeof WarningCode)[keyof typeof WarningCode]
