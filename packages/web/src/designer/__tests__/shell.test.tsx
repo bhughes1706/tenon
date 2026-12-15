@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { makeEmptyModel } from '@tenon/core'
+import { applyOps, makeEmptyModel, validateOps } from '@tenon/core'
 import type { Model, OpResult } from '@tenon/core'
 import { AppContextProvider } from '../../lib/AppContext.js'
 import { useModelStore } from '../../lib/modelStore.js'
@@ -337,6 +337,51 @@ describe('when the piece changes under the screen', () => {
     expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
     expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
     expect(screen.getByText('Claude or another window changed this piece.')).toBeTruthy()
+  })
+
+  it('another writer got in before a post of ours (409): the screen says so in its own words', async () => {
+    const { api } = await openPocket()
+    const release = holdNextPost(api)
+    let sent!: Promise<boolean>
+    act(() => void (sent = store().dispatch(numberOps(store().model!, 'size.0', 36))))
+    const model = api.docs.get('mdl_three_panel_door')!
+    await api.serverEdit(stepMiddleRailsOps(model, readDoor(model)!, -1)) // its echo waits: ours is out
+
+    await release()
+    let ok: boolean | undefined
+    await act(async () => void (ok = await sent))
+
+    expect(ok).toBe(false)
+    expect(store().commit.kind).toBe('remote')
+    expect(store().model!.rev).toBe(2) // the other writer's rev, the one our optimistic edit had too
+    expect(await screen.findByText('Claude or another window changed this piece.')).toBeTruthy()
+    expect(screen.queryByText('Model updated externally — undo history cleared')).toBeNull()
+  })
+
+  it('a reconnect keeps the store’s words when the piece is as it was, and says another writer’s when not', async () => {
+    const { api } = await openPocket()
+    const reconnect = async () => {
+      act(() => api.emit('error', {}))
+      await act(async () => {
+        api.emit('open', {})
+        await new Promise((resolve) => setTimeout(resolve, 0)) // the refetch lands
+      })
+    }
+
+    await reconnect()
+    expect(store().commit.kind).toBe('remote')
+    expect(screen.getByText('Reconnected — model refreshed')).toBeTruthy()
+    expect(screen.queryByText('Claude or another window changed this piece.')).toBeNull()
+
+    // Changed on the server while the stream was down: no event came for it.
+    const doc = api.docs.get('mdl_three_panel_door')!
+    const v = validateOps(stepMiddleRailsOps(doc, readDoor(doc)!, -1), doc)
+    if (!v.ok) throw new Error(v.errors.join('; '))
+    api.docs.set(doc.id, applyOps(doc, v.ops).model)
+    await reconnect()
+    expect(store().model!.rev).toBe(2)
+    expect(screen.getByText('Claude or another window changed this piece.')).toBeTruthy()
+    expect(screen.queryByText('Reconnected — model refreshed')).toBeNull()
   })
 
   it('undo and redo clear the pick, why, refusals, input and strip, with no flash', async () => {

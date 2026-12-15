@@ -52,6 +52,11 @@ export interface Refusal {
 // replacing ours (another writer, or a resync after the server turned a post down).
 export type CommitKind = 'edit' | 'undo' | 'redo' | 'load' | 'remote'
 
+// The toasts a 'remote' commit comes with, named so a screen can tell why the model was replaced:
+// another writer's change (an event, or a 409 on a post of ours), or a reconnected event stream.
+export const EXTERNAL_TOAST = 'Model updated externally — undo history cleared'
+export const RECONNECTED_TOAST = 'Reconnected — model refreshed'
+
 interface ModelState {
   modelId: string | null
   model: Model | null
@@ -310,7 +315,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     // Turned down. At a rev other than the one we sent: another writer moved the model on (409).
     // At ours: the server's engine refused what this one accepted (422).
     if (result.rev !== before.rev) {
-      await resync(modelId, before, { toast: 'Model updated externally — undo history cleared' })
+      await resync(modelId, before, { toast: EXTERNAL_TOAST })
     } else {
       await resync(modelId, before, {
         error: joined(result.errors),
@@ -620,7 +625,7 @@ export const useModelStore = create<ModelState>((set, get) => {
               warnings: recomputeWarnings(fresh),
               undoStack: [],
               redoStack: [],
-              toast: 'Reconnected — model refreshed',
+              toast: RECONNECTED_TOAST,
               commit: bump('remote'),
             })
           })
@@ -649,7 +654,7 @@ export const useModelStore = create<ModelState>((set, get) => {
               warnings: recomputeWarnings(fresh),
               undoStack: [],
               redoStack: [],
-              toast: 'Model updated externally — undo history cleared',
+              toast: EXTERNAL_TOAST,
               commit: bump('remote'),
             })
           })

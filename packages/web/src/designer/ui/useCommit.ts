@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import type { Model, Op } from '@tenon/core'
-import { useModelStore } from '../../lib/modelStore.js'
+import { EXTERNAL_TOAST, RECONNECTED_TOAST, useModelStore } from '../../lib/modelStore.js'
 import { describeChanges } from '../model/changes.js'
 import type { CutRowView } from '../model/cutView.js'
 import { railOf } from '../model/door.js'
@@ -101,8 +101,8 @@ export function useCommit(): (ops: Op[], opts?: { key?: string; toast?: string }
 // the server's model) keeps what still points somewhere, closes why and the input, drops the
 // strip, and says the piece changed. A resync that brought a refusal or an error says nothing
 // more: the refusal or the "Not saved" line already does. The toast is the screen's own words,
-// in place of the store's (written for the classic designer); a refresh that found the piece at
-// the same rev keeps the store's ("Reconnected — model refreshed").
+// in place of the store's (written for the classic designer); a reconnect that found the piece
+// as it was keeps the store's ("Reconnected — model refreshed").
 export function usePieceChanges(): void {
   const cutOpts = useCutlistOpts()
   const optsRef = useRef(cutOpts)
@@ -128,7 +128,13 @@ export function usePieceChanges(): void {
         if (storeToast) s.dismissToast()
         const explained = (s.refusal !== null && s.refusal !== prev.refusal) || (s.error !== null && s.error !== prev.error)
         if (explained) return
-        if (s.model?.rev !== prev.model?.rev) screen.showToast(REMOTE_TOAST)
+        // Decided from why the store replaced the model, not from the rev alone: with a post of
+        // ours out, the model on screen is our optimistic one, whose rev a 409's fresh model can
+        // share. A reconnect is another writer's only if the rev moved with none of ours out.
+        const theirs =
+          storeToast === EXTERNAL_TOAST ||
+          (s.model?.rev !== prev.model?.rev && !(storeToast === RECONNECTED_TOAST && prev.saving))
+        if (theirs) screen.showToast(REMOTE_TOAST)
         else if (storeToast) screen.showToast(storeToast)
       }),
     [],
