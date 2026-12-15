@@ -144,7 +144,7 @@ function bodies(door: Door): Map<string, Box> {
 }
 
 // How far each part moves when the door is pulled apart (digest §2.7).
-function apartOffsets(model: Model, door: Door, apart: boolean): (p: DoorPart) => Vec3 {
+export function apartOffsets(model: Model, door: Door, apart: boolean): (p: DoorPart) => Vec3 {
   if (!apart || door.kind !== 'frame') return () => ZERO
   const deepest = Math.max(0, ...door.rails.map((r) => railEnd(model, door, r)?.lay.depth ?? 0))
   const dx = deepest + APART_GAP

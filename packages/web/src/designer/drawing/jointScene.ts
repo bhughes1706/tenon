@@ -207,7 +207,7 @@ type Groove = { axis: Axis; sign: Sign; depth: number; z: Range }
 
 // A board's edge grooves in the door's frame: the face each is cut in (axis and which way), how
 // deep, and where it sits across the door's thickness (z).
-function groovesOf(board: Board, box: Box): Groove[] {
+export function groovesOf(board: Board, box: Box): Groove[] {
   const { axes } = worldOBB(board)
   return board.edge_grooves.map((g) => {
     const local = g.edge === 'left' || g.edge === 'right' ? 0 : 1
