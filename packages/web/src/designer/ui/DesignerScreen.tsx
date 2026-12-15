@@ -15,8 +15,10 @@ import { useScreenStore } from '../screenStore.js'
 import { Card } from './Card.js'
 import { ChangeStrip } from './ChangeStrip.js'
 import { CutPanel } from './CutPanel.js'
+import { DoorsShelf } from './DoorsShelf.js'
 import { HardwareTray } from './HardwareTray.js'
 import { NumbersColumn, rowKeys } from './NumbersColumn.js'
+import { SaveStyle } from './SaveStyle.js'
 import { Stage } from './Stage.js'
 import { Toast } from './Toast.js'
 import { TopBar } from './TopBar.js'
@@ -56,6 +58,8 @@ export function DesignerScreen() {
         </aside>
       </div>
       <HardwareTray hitAt={hitAt} />
+      <SaveStyle />
+      <DoorsShelf />
       <Toast />
     </div>
   )

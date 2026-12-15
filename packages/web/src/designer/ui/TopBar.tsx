@@ -11,8 +11,8 @@ import { ModelMenu } from '../../ui/ModelMenu.js'
 import { useScreenStore } from '../screenStore.js'
 
 // The job the piece is in, fetched again when the piece changes (a door started from the shelf is
-// a new tab). The last answer stays while the next is on its way.
-function useJob(jobId: string | null, modelId: string | null): JobDetail | null {
+// a new tab). The last answer stays while the next is on its way. The Doors shelf names the job too.
+export function useJob(jobId: string | null, modelId: string | null): JobDetail | null {
   const [job, setJob] = useState<JobDetail | null>(null)
   useEffect(() => {
     if (!jobId) return

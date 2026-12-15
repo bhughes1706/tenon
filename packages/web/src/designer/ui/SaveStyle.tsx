@@ -1,0 +1,91 @@
+// "Save as a new style" (digest §2.10), ported from the approved mockup (M:671-681): a popover
+// under the top bar that saves the open door to the Doors shelf under a name.
+//   - It is not an edit: saveToLibrary is a plain request, so there is no undo step and nothing
+//     goes through useCommit.
+//   - The server saves its own copy of the piece, so the save waits for the edits still on their
+//     way (a piece that says it is saving), and the style is the door as it is now.
+//   - It has no Escape of its own: the key goes through the input to DesignerScreen's handler,
+//     which closes the popover (§2.14).
+//   - A refused save leaves the popover and the name as they were and says why in the toast.
+
+import { useRef, useState } from 'react'
+import { saveToLibrary } from '../../lib/libraryApi.js'
+import { useModelStore } from '../../lib/modelStore.js'
+import { frac } from '../model/inches.js'
+import { useScreenStore } from '../screenStore.js'
+import { useDesignerData } from './useDesignerData.js'
+
+// Resolves once no edit is waiting to be posted.
+function posted(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!useModelStore.getState().saving) return resolve()
+    const off = useModelStore.subscribe((s) => {
+      if (s.saving) return
+      off()
+      resolve()
+    })
+  })
+}
+
+export function SaveStyle() {
+  const open = useScreenStore((s) => s.saveOpen)
+  return open ? <SaveForm /> : null
+}
+
+function SaveForm() {
+  const { model, door } = useDesignerData()
+  // "Pocket door, 42 × 80": the door's name and its width and height.
+  const [name, setName] = useState(() => {
+    const size = door?.size ?? model?.piece?.size
+    return model ? model.name + (size ? `, ${frac(size[0]).s} × ${frac(size[1]).s}` : '') : ''
+  })
+  const saving = useRef(false)
+
+  async function save() {
+    const trimmed = name.trim()
+    const { modelId } = useModelStore.getState()
+    if (!trimmed || !modelId || saving.current) return
+    saving.current = true
+    const screen = useScreenStore.getState()
+    try {
+      await posted()
+      await saveToLibrary({ shelf: 'doors', name: trimmed, model_id: modelId })
+      screen.set({ saveOpen: false })
+      screen.showToast(`Saved “${trimmed}” to the Doors shelf.`)
+    } catch (e) {
+      screen.showToast(e instanceof Error ? e.message : String(e))
+    } finally {
+      saving.current = false
+    }
+  }
+
+  return (
+    <div className="savepop" role="dialog" aria-label="Save as a new style">
+      <label htmlFor="savename">Name on the Doors shelf</label>
+      <input
+        id="savename"
+        className="sin"
+        value={name}
+        autoFocus
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          void save()
+        }}
+      />
+      <p className="fine">
+        Saves this door as it is now: its numbers, joints and hardware. Doors already made from a style never change when the
+        style does.
+      </p>
+      <div className="rowbtns">
+        <button className="btn primary" onClick={() => void save()}>
+          Save to the Doors shelf
+        </button>
+        <button className="btn" onClick={() => useScreenStore.getState().set({ saveOpen: false })}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
