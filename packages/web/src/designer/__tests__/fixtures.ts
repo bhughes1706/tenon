@@ -1,8 +1,9 @@
 // Test helpers for the designer: the three starter doors as models, and the engine's own path
 // for changing one. Not a test file.
 
-import { applyOps, buildStarterPieces, validateOps } from '@tenon/core'
-import type { Model, ValidationResult } from '@tenon/core'
+import { applyOps, buildStarterPieces, generateCutlist, validateOps } from '@tenon/core'
+import type { CutlistResult, CutlistSpecies, Model, ValidationResult } from '@tenon/core'
+import { buildCutlistOpts } from '../../lib/cutlist.js'
 
 // A starter door as an evaluated model (the doc part A's library holds). `name` renames the
 // model; `fromLibraryId` records where it came from, as a piece made from the shelf has it.
@@ -29,4 +30,22 @@ export function change(model: Model, ops: unknown[]): Model {
 // What the engine says about a batch it may refuse (`.ok`, `.errors`, `.rule_errors`).
 export function refused(model: Model, ops: unknown[]): ValidationResult {
   return validateOps(ops, model)
+}
+
+// The two woods the starter doors use, built the way the screen builds them from the species table
+// (white oak tan 10.5 / rad 5.6, black cherry tan 7.1 / rad 3.7; both solid, $6.50 a board foot).
+const WOODS = [
+  { id: 'spc_white_oak', common_name: 'White Oak', shrink_tan_pct: 10.5, shrink_rad_pct: 5.6 },
+  { id: 'spc_black_cherry', common_name: 'Black Cherry', shrink_tan_pct: 7.1, shrink_rad_pct: 3.7 },
+]
+const OPTS = buildCutlistOpts(
+  WOODS.map((w) => ({ ...w, botanical: null, kind: 'solid' as const, cost_bf: 6.5, thicknesses: [] })),
+  null,
+)
+export const SPECIES: Record<string, CutlistSpecies> = OPTS.species
+export const SWING = OPTS.mcSwing ?? 4 // moisture points a panel swings a year (the settings default)
+
+// The engine's cut list for a model, as the screen asks for it.
+export function cutOf(model: Model): CutlistResult {
+  return generateCutlist(model, OPTS)
 }
