@@ -564,20 +564,24 @@ describe('nonsense (review focus 4)', () => {
   it('−3, 0, an empty Width and 400 nines for Middle rails each end in a refusal; the door stays as it was', async () => {
     const { user, api } = await open()
     const boards = JSON.stringify(model().boards)
-    const tries: [string, string, RegExp | string][] = [
-      ['Width', '-3', /^Not changed\. .*greater than 0OK$/],
-      ['Width', '0', /^Not changed\. .*greater than 0OK$/],
-      ['Width', '', `Not changed. ${INCHES}OK`],
-      ['Middle rails', '9'.repeat(400), `Not changed. ${WHOLE}OK`],
-      ['Middle rails', '1.5', /^Not changed\. Middle rails \(mid_rails\) is 1\.5, .*remove the middle rail\.Remove the middle railOK$/],
-      ['Stile width', '1000', /^Not changed\. .*no room between.*OK$/],
-      ['Tenon length', '0', /^Not changed\. Tenon length \(tenon_len\) is 0, .*OK$/],
+    // `ours`: the screen's own words (a parse error, or a size that must be more than 0), with no
+    // refusal from the engine; else the engine's.
+    const tries: [string, string, RegExp | string, boolean][] = [
+      ['Width', '-3', 'Not changed. Width has to be more than 0.OK', true],
+      ['Width', '0', 'Not changed. Width has to be more than 0.OK', true],
+      ['Width', '', `Not changed. ${INCHES}OK`, true],
+      ['Tenon length', '0', 'Not changed. Tenon length has to be more than 0.OK', true],
+      ['Middle rails', '9'.repeat(400), `Not changed. ${WHOLE}OK`, true],
+      ['Middle rails', '1.5', /^Not changed\. Middle rails \(mid_rails\) is 1\.5, .*remove the middle rail\.Remove the middle railOK$/, false],
+      ['Stile width', '1000', /^Not changed\. .*no room between.*OK$/, false],
     ]
-    for (const [label, text, says] of tries) {
+    for (const [label, text, says, ours] of tries) {
       await type(user, label, text)
       const box = await screen.findByRole('alert')
       if (typeof says === 'string') expect(box.textContent).toBe(says)
       else expect(box.textContent).toMatch(says)
+      expect(store().refusal === null, `${label} ${text.slice(0, 8)}`).toBe(ours)
+      expect(row(label).className).toContain('bad')
       expect(JSON.stringify(model().boards)).toBe(boards)
       noNaN()
       await user.click(within(box).getByRole('button', { name: 'OK' }))

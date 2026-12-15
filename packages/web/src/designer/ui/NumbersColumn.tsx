@@ -29,6 +29,7 @@ export const REMOVED_MID_TOAST = 'Removed the middle rail: the door has one pane
 // How a close-up opens (digest §3.1): turned to the corner, a little from above.
 export const CLOSE_UP_VIEW = { yaw: -32, pitch: 22 } as const
 
+const SIZE_KEYS = ['size.0', 'size.1', 'size.2']
 const SIZE_LABELS = ['Width', 'Height', 'Thickness']
 const GROUP_ORDER = ['Size', 'Frame', 'Panels', 'Joints']
 const GROUP_TITLES: Record<string, string> = { Joints: 'Joints, the same on every rail' }
@@ -38,6 +39,21 @@ const BUTT_NOTE = 'Butt joints add no hidden length.'
 
 // The sizes a joint close-up shows: typing one from the column opens it, and they have magnifiers.
 const JOINT_SIZES: ReadonlySet<string> = new Set(['panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t'])
+
+// The sizes that must be more than 0 (digest §2.15 rule 1): the piece's three and the door's named
+// sizes, not the middle rails' count. The engine refuses 0 or less in words written for ops
+// ("ops[0]: size.0: …"), so the screen checks these first, in the digest's words.
+const POSITIVE: ReadonlySet<string> = new Set([
+  'size.0', 'size.1', 'size.2',
+  'stile_w', 'top_rail_w', 'bottom_rail_w', 'mid_rail_w', 'panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t',
+])
+
+// A number's label as the column shows it.
+function labelOf(model: Model, key: string): string {
+  const size = SIZE_KEYS.indexOf(key)
+  if (size !== -1) return SIZE_LABELS[size]
+  return model.piece?.numbers.find((n) => n.name === key)?.label ?? key
+}
 const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 
 // A batch that takes a board away here is the middle rail's removal; it says so once it is saved.
@@ -68,7 +84,7 @@ function columnGroups(model: Model, door: Door | null): Group[] {
   const groups = new Map<string, Row[]>()
   const add = (group: string, row: Row) => groups.set(group, [...(groups.get(group) ?? []), row])
 
-  piece.size.forEach((value, i) => add('Size', { kind: 'number', key: `size.${i}`, label: SIZE_LABELS[i], value, count: false }))
+  piece.size.forEach((value, i) => add('Size', { kind: 'number', key: SIZE_KEYS[i], label: SIZE_LABELS[i], value, count: false }))
 
   const frame = door?.kind === 'frame' ? door : null
   const uses = (kinds: readonly JointKind[]) => frame?.rails.some((r) => kinds.includes(r.kind)) ?? false
@@ -119,7 +135,8 @@ export interface NumberActions {
   start(key: string, src: 'col' | 'draw', lid?: string): void
   // The magnifier: the joint close-up for whichFor(key), no typing.
   look(key: string): void
-  // A typed value, committed as one validated batch; a refusal is shown against `key`.
+  // A typed value, committed as one validated batch; a refusal is shown against `key`. A size
+  // that must be more than 0 typed as 0 or less is refused here, in the digest's words.
   commit(key: string, v: number): void
   // A typed value that doesn't read: a refusal in the screen's words, against `key`.
   refuse(key: string | null, msg: string): void
@@ -160,6 +177,8 @@ export function useNumberActions(): NumberActions {
       const which = whichFor(door, screen().pick, key)
       return railOf(door, which) ? { joint: { which, ...CLOSE_UP_VIEW }, armed: null } : null
     }
+    const refuse = (key: string | null, msg: string) =>
+      screen().set({ editing: null, localRefusal: { msg, key }, refusalKey: null })
 
     return {
       start(key, src, lid) {
@@ -174,12 +193,14 @@ export function useNumberActions(): NumberActions {
       },
       commit(key, v) {
         const { model } = latest()
+        if (model && POSITIVE.has(key) && v <= 0) {
+          refuse(key, `${labelOf(model, key)} has to be more than 0.`)
+          return
+        }
         screen().set({ editing: null })
         if (model) void commit(numberOps(model, key, v), { key })
       },
-      refuse(key, msg) {
-        screen().set({ editing: null, localRefusal: { msg, key }, refusalKey: null })
-      },
+      refuse,
       cancel() {
         screen().set({ editing: null })
       },
