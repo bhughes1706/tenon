@@ -96,13 +96,14 @@ describe('jointKindOps: the three-panel door top rail', () => {
 
   it('stub: the rail reaches only the groove depth into each stile', () => {
     const ops = jointKindOps(m, door, 'top', 'stub')
-    expect(ops.map((o) => o.op)).toEqual(['update_joint', 'update_joint'])
+    expect(ops.map((o) => o.op)).toEqual(['set_links', 'set_links', 'update_joint', 'update_joint'])
     const after = change(m, ops)
     expect(board(after, 'brd_rail_top').dims.l).toBe(33)
     expect(railOf(doorOf(after), 'top')?.kind).toBe('stub')
-    // The linked tenon length and thickness are left alone.
-    expect(joint(after, 'jnt_top_l').links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
+    // The tenon length link stays (a stub ignores it); the thickness is the groove's.
+    expect(joint(after, 'jnt_top_l').links).toEqual({ 'params.depth': 'tenon_len' })
     expect(joint(after, 'jnt_top_l').params).toMatchObject({ stub: true, twin: false, loose: false, haunch: 'none' })
+    expect(joint(after, 'jnt_top_l').params).not.toHaveProperty('thickness')
   })
 
   it('loose: the rail stops at the stiles and the cut list gains the loose tenons', () => {
@@ -173,6 +174,58 @@ describe('jointKindOps: the three-panel door top rail', () => {
   it('the kind it already has: nothing to send', () => {
     expect(jointKindOps(m, door, 'top', 'mt')).toEqual([])
     expect(jointKindOps(m, door, 'bottom', 'twin')).toEqual([])
+  })
+})
+
+describe('jointKindOps: a stub is as thick as the groove is wide', () => {
+  // A 3/8″ tenon in the door's 1/2″ groove, so the stub's thickness and the tenon's differ.
+  const m = change(starter('Three-panel door'), numberOps(starter('Three-panel door'), 'tenon_t', 0.375))
+  const tops = ['jnt_top_l', 'jnt_top_r']
+  const topJoints = (after: Model) => railJoints(after, 'brd_rail_top')
+
+  it('mt → stub → mt: the groove width, then the tenon thickness and its link again', () => {
+    for (const id of tops) expect(layout(m, id).tenonThk).toBe(0.375)
+
+    const toStub = jointKindOps(m, doorOf(m), 'top', 'stub')
+    const stub = change(m, toStub)
+    for (const id of tops) {
+      expect(layout(stub, id).tenonThk).toBe(0.5)
+      expect(joint(stub, id).links).not.toHaveProperty(['params.thickness'])
+      expect(joint(stub, id).params).not.toHaveProperty('thickness')
+    }
+    expectUndoRestores(m, toStub)
+
+    const toMt = jointKindOps(stub, doorOf(stub), 'top', 'mt')
+    const mt = change(stub, toMt)
+    for (const id of tops) {
+      expect(layout(mt, id).tenonThk).toBe(0.375)
+      expect(joint(mt, id).links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
+    }
+    expectUndoRestores(stub, toMt)
+  })
+
+  it('butt → stub → mt: the same', () => {
+    const butt = change(m, jointKindOps(m, doorOf(m), 'top', 'butt'))
+
+    const toStub = jointKindOps(butt, doorOf(butt), 'top', 'stub')
+    const stub = change(butt, toStub)
+    const stubs = topJoints(stub)
+    expect(stubs).toHaveLength(2)
+    for (const j of stubs) {
+      expect(layout(stub, j.id).tenonThk).toBe(0.5)
+      expect(j.links).toEqual({ 'params.depth': 'tenon_len' })
+      expect(j.params).not.toHaveProperty('thickness')
+    }
+    expect(railOf(doorOf(stub), 'top')?.kind).toBe('stub')
+    expectUndoRestores(butt, toStub)
+
+    const toMt = jointKindOps(stub, doorOf(stub), 'top', 'mt')
+    const mt = change(stub, toMt)
+    for (const j of topJoints(mt)) {
+      expect(layout(mt, j.id).tenonThk).toBe(0.375)
+      expect(j.links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
+    }
+    expectUndoRestores(stub, toMt)
   })
 })
 

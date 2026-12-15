@@ -86,10 +86,14 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
 
 // A rail's two joints made another kind; the rules copy them to a repeated rail's copies.
 //   - Between mortise and tenon kinds: one update_joint per joint, setting twin, stub, loose and
-//     the haunch, and never the linked depth or thickness. A kind that goes a tenon length deep
-//     links its joints to tenon_len and tenon_t (made first if the door has none).
+//     the haunch. A kind that goes a tenon length deep links its joints to tenon_len and tenon_t
+//     (made first if the door has none). The depth is left alone.
+//   - A stub is as thick as the stile's groove is wide, which the engine takes only when the
+//     joint has no thickness of its own (jointLayout): its thickness link is removed first (a
+//     linked param can't be cleared), then its thickness cleared.
 //   - To or from a butt joint: new joints with fresh ids in place of the old (the type can't be
-//     changed in place), a mortise and tenon linked to the tenon numbers there are.
+//     changed in place), a mortise and tenon linked to the tenon numbers there are (a stub to
+//     tenon_len only).
 // New numbers come first, so undo takes them away after whatever follows them.
 export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: JointKind): Op[] {
   const rail = railOf(door, which)
@@ -99,6 +103,17 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
   const deep = DEEP.includes(kind)
   const flags = { twin: kind === 'twin', stub: kind === 'stub', loose: kind === 'loose', haunch: haunchFor(which, kind) }
   const numbers = tenonNumbers(model, door, rail, deep)
+
+  if (kind === 'stub' && rail.kind !== 'butt') {
+    const unlink: Op[] = joints
+      .filter((j) => j.links?.['params.thickness'])
+      .map((j) => ({ op: 'set_links', target: j.id, links: { 'params.thickness': null } }))
+    const update: Op[] = joints.map((j) => {
+      const own = j.type === 'mortise_tenon' && typeof j.params.thickness === 'number'
+      return { op: 'update_joint', id: j.id, patch: { params: own ? { ...flags, thickness: null } : flags } }
+    })
+    return [...unlink, ...update]
+  }
 
   if (kind !== 'butt' && rail.kind !== 'butt') {
     const update: Op[] = joints.map((j) => ({ op: 'update_joint', id: j.id, patch: { params: flags } }))
@@ -121,7 +136,7 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
       params.depth = numbers.len
       links['params.depth'] = TENON_LINKS['params.depth']
     }
-    if (numbers.t !== undefined) {
+    if (numbers.t !== undefined && kind !== 'stub') {
       params.thickness = numbers.t
       links['params.thickness'] = TENON_LINKS['params.thickness']
     }
