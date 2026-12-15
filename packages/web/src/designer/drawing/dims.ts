@@ -94,12 +94,22 @@ const plus = (p: Vec3, d: Vec3): Vec3 => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]
 const BOARD_DIM = /^dims:(.+):([lwt])$/
 export const boardDimKey = (boardId: string, dim: 'l' | 'w' | 't'): string => `dims:${boardId}:${dim}`
 
-// The update_board that sets a board's own size to `value`; null for any other key.
-export function boardDimOps(model: Model, key: string, value: number): Op[] | null {
+// The board and the size a boardDimKey names, and the size's word ("Plank length"); null for any
+// other key, or a board the model doesn't have.
+export function boardDimOf(model: Model, key: string): { board: Board; dim: 'l' | 'w' | 't'; title: string } | null {
   const m = BOARD_DIM.exec(key)
   const board = m && model.boards.find((b) => b.id === m[1])
   if (!m || !board) return null
-  return [{ op: 'update_board', id: board.id, patch: { dims: { ...board.dims, [m[2]]: value } } }]
+  const dim = m[2] as 'l' | 'w' | 't'
+  return { board, dim, title: `${board.name} ${DIM_WORDS[DIM_KEYS.indexOf(dim)]}` }
+}
+
+// The update_board that sets a board's own size to `value`; null for any other key.
+export function boardDimOps(model: Model, key: string, value: number): Op[] | null {
+  const own = boardDimOf(model, key)
+  if (!own) return null
+  const { board, dim } = own
+  return [{ op: 'update_board', id: board.id, patch: { dims: { ...board.dims, [dim]: value } } }]
 }
 
 // The number a field follows, when the piece has it.

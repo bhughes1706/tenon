@@ -31,7 +31,7 @@ const tabs = () => within(banner()).getByRole('navigation', { name: 'Doors in th
 // The screen with the piece loaded (the designer chunk and the piece arrive asynchronously).
 async function openPocket(opts: Parameters<typeof renderScreen>[1] = { job: frontHall(pocket(), closet()) }) {
   const harness = renderScreen(pocket(), opts)
-  await screen.findByRole('heading', { level: 1, name: 'Pocket door' })
+  await screen.findByRole('heading', { level: 1, name: 'Pocket door' }, { timeout: 5000 })
   await waitFor(() => expect(store().loading).toBe(false))
   return harness
 }

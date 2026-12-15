@@ -12,6 +12,7 @@
 import { useMemo } from 'react'
 import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
+import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
 import { railOf } from '../model/door.js'
 import type { Door, JointKind, RailWhich } from '../model/door.js'
@@ -48,11 +49,12 @@ const POSITIVE: ReadonlySet<string> = new Set([
   'stile_w', 'top_rail_w', 'bottom_rail_w', 'mid_rail_w', 'panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t',
 ])
 
-// A number's label as the column shows it.
+// A number's label as the column shows it; a board's own size (typed on the drawing) as its label
+// there reads ("Plank length").
 function labelOf(model: Model, key: string): string {
   const size = SIZE_KEYS.indexOf(key)
   if (size !== -1) return SIZE_LABELS[size]
-  return model.piece?.numbers.find((n) => n.name === key)?.label ?? key
+  return model.piece?.numbers.find((n) => n.name === key)?.label ?? boardDimOf(model, key)?.title ?? key
 }
 const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 
@@ -126,6 +128,13 @@ function columnGroups(model: Model, door: Door | null): Group[] {
   return [...known, ...others].map((g) => ({ name: g, rows: groups.get(g)! }))
 }
 
+// The keys of the numbers the column shows a row for, on this piece: the rows a refusal can mark.
+export function rowKeys(model: Model | null, door: Door | null): Set<string> {
+  const keys = new Set<string>()
+  for (const g of model ? columnGroups(model, door) : []) for (const r of g.rows) if (r.kind !== 'note') keys.add(r.key)
+  return keys
+}
+
 // ── Typing a number ─────────────────────────────────────────────────────────
 
 export interface NumberActions {
@@ -136,7 +145,8 @@ export interface NumberActions {
   // The magnifier: the joint close-up for whichFor(key), no typing.
   look(key: string): void
   // A typed value, committed as one validated batch; a refusal is shown against `key`. A size
-  // that must be more than 0 typed as 0 or less is refused here, in the digest's words.
+  // that must be more than 0 typed as 0 or less is refused here, in the digest's words. `key` is a
+  // number, one of the piece's sizes, or a board's own size (boardDimKey, typed on the drawing).
   commit(key: string, v: number): void
   // A typed value that doesn't read: a refusal in the screen's words, against `key`.
   refuse(key: string | null, msg: string): void
@@ -193,12 +203,12 @@ export function useNumberActions(): NumberActions {
       },
       commit(key, v) {
         const { model } = latest()
-        if (model && POSITIVE.has(key) && v <= 0) {
+        if (model && (POSITIVE.has(key) || boardDimOf(model, key)) && v <= 0) {
           refuse(key, `${labelOf(model, key)} has to be more than 0.`)
           return
         }
         screen().set({ editing: null })
-        if (model) void commit(numberOps(model, key, v), { key })
+        if (model) void commit(boardDimOps(model, key, v) ?? numberOps(model, key, v), { key })
       },
       refuse,
       cancel() {

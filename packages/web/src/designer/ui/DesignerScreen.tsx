@@ -5,20 +5,24 @@
 
 import '@fontsource-variable/instrument-sans/wdth.css' // bundled, so the PWA has it offline
 import '../designer.css'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { useModelStore } from '../../lib/modelStore.js'
+import { boardDimKey } from '../drawing/dims.js'
 import { useScreenStore } from '../screenStore.js'
-import { NumbersColumn } from './NumbersColumn.js'
-import { dismissRefusals, Refusal } from './Refusal.js'
+import { NumbersColumn, rowKeys } from './NumbersColumn.js'
+import { dismissRefusals } from './Refusal.js'
+import { Stage } from './Stage.js'
 import { Toast } from './Toast.js'
 import { TopBar } from './TopBar.js'
 import { usePieceChanges } from './useCommit.js'
-import { WhyPopover } from './WhyPopover.js'
+import { designerData, useCutlistOpts } from './useDesignerData.js'
+import type { DesignerData } from './useDesignerData.js'
 
 export function DesignerScreen() {
   const { modelId } = useParams()
   usePieceChanges()
+  useRemoteRefusals()
 
   // A piece opened (or another tab): nothing on screen points into it yet.
   useEffect(() => {
@@ -37,7 +41,7 @@ export function DesignerScreen() {
       <TopBar />
       <div className="main">
         <NumbersColumn />
-        <StageSlot />
+        <Stage />
         <aside className="side" aria-label="The picked part and the cut list" />
       </div>
       <footer className="tray" aria-label="Hardware to place" />
@@ -75,30 +79,37 @@ function useEscape(): void {
   }, [])
 }
 
-// The drawing's place, until the stage is built: what to do with an empty piece, or why there
-// is no piece; the refusal and the why popover over it.
-function StageSlot() {
-  const model = useModelStore((s) => s.model)
-  const loading = useModelStore((s) => s.loading)
-  const error = useModelStore((s) => s.error)
-  const empty = !loading && model !== null && model.boards.length === 0
-  return (
-    <section className="stage" aria-label="The door">
-      {empty && (
-        <div className="stagenote">
-          <p>This piece is empty. Start from a door on the Doors shelf.</p>
-          <button className="btn" onClick={() => useScreenStore.getState().set({ shelfOpen: true, saveOpen: false, why: null })}>
-            Doors shelf
-          </button>
-        </div>
-      )}
-      {!loading && !model && error && (
-        <div className="stagenote">
-          <p>{error}</p>
-        </div>
-      )}
-      <Refusal />
-      <WhyPopover />
-    </section>
+// Every number a refusal can be about: the column's rows, each board's own sizes and the
+// haunches of a frame door's top and bottom rails.
+function refusalTargets(d: DesignerData): Set<string> {
+  const keys = rowKeys(d.model, d.door)
+  for (const b of d.model?.boards ?? []) for (const dim of ['l', 'w', 't'] as const) keys.add(boardDimKey(b.id, dim))
+  for (const r of d.door?.kind === 'frame' ? d.door.rails : []) if (r.which !== 'mid') keys.add(`haunch:${r.which}`)
+  return keys
+}
+
+// Another writer's change can take away the number a refusal is about (a middle rail removed):
+// the refusal goes with it, and one about a number still there stays (Review Focus 2). A resync
+// that brought its own refusal keeps it. usePieceChanges does the rest of the clean-up.
+function useRemoteRefusals(): void {
+  const cutOpts = useCutlistOpts()
+  const optsRef = useRef(cutOpts)
+  optsRef.current = cutOpts
+
+  useEffect(
+    () =>
+      useModelStore.subscribe((s, prev) => {
+        if (s.commit.n === prev.commit.n || s.commit.kind !== 'remote') return
+        const screen = useScreenStore.getState()
+        const before = refusalTargets(designerData(prev.model, optsRef.current))
+        const after = refusalTargets(designerData(s.model, optsRef.current))
+        const gone = (key: string | null | undefined): boolean => !!key && before.has(key) && !after.has(key)
+        if (screen.localRefusal && gone(screen.localRefusal.key)) screen.set({ localRefusal: null })
+        if (s.refusal && s.refusal === prev.refusal && gone(screen.refusalKey)) {
+          screen.set({ refusalKey: null })
+          s.dismissRefusal()
+        }
+      }),
+    [],
   )
 }
