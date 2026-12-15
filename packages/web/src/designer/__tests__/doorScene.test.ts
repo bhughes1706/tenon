@@ -214,6 +214,25 @@ describe('drawDoor: the hidden tenons of a picked rail', () => {
     closeBox(b, { min: [2, lay.tenonBands[0][0], 0.625], max: [40, must(lay.haunchBand)[1], 1.125] })
   })
 
+  it('with the stage’s camera, outlines only the faces turned toward the viewer, each edge once', () => {
+    const all = draw(three, { pick: { part: 'brd_rail_top' } }).hidden
+    const seen = draw(three, { pick: { part: 'brd_rail_top' }, cam: CORNER }).hidden
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.length).toBeLessThan(all.length)
+    // The mockup's 12 dashed faces (run.cjs #49): 4 boxes (a tenon and a haunch at each end) × 3
+    // faces toward the viewer. Their outlines are 9 edges a box, and the left end's tenon and
+    // haunch share one: 4 × 9 − 1 segments.
+    expect(seen.length).toBe(35)
+    const key = (s: [Vec3, Vec3]) => s.map((p) => p.join(',')).sort().join(' ')
+    expect(new Set(seen.map(key)).size).toBe(seen.length)
+    expect(new Set(all.map(key)).size).toBe(all.length)
+    // Every one is an edge of the boxes drawn without a camera.
+    const edges = new Set(all.map(key))
+    for (const s of seen) expect(edges.has(key(s))).toBe(true)
+    // From the front, only each box's front face: 4 edges a box.
+    expect(draw(three, { pick: { part: 'brd_rail_top' }, cam: FRONT }).hidden).toHaveLength(16)
+  })
+
   it('draws none with nothing picked, a stile picked, or the parts apart', () => {
     expect(draw(three).hidden).toEqual([])
     expect(draw(three, { pick: { part: 'brd_stile_l' } }).hidden).toEqual([])

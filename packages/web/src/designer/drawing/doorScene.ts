@@ -19,8 +19,8 @@ import { speciesColor } from '../../lib/speciesColors.js'
 import type { Door, DoorPart } from '../model/door.js'
 import { haunchDepth, railEnd } from '../model/joinery.js'
 import type { RailEnd } from '../model/joinery.js'
-import { boxEdges, boxFaces, mix, nearestAxis, prismFaces, shade } from './projection.js'
-import type { Face, RGB, Shape } from './projection.js'
+import { boxEdges, boxFaces, mix, nearestAxis, prismFaces, shade, showsTo } from './projection.js'
+import type { Cam, Face, RGB, Shape } from './projection.js'
 
 export const PICK_RGB: RGB = [204, 192, 247]
 export const METAL_RGB: RGB = [112, 118, 126]
@@ -43,6 +43,7 @@ export interface DoorDrawOpts {
   hoverPart: string | null // a face's part: a board id, or hwPart(id) for hardware
   lit: Set<string> // the parts a hovered number or cut row lights
   dropFace: { part: string; axis: number; sign: number } | null
+  cam?: Cam // the stage's view: hidden outlines keep only the faces turned toward it
 }
 
 // - shapes: unsorted; the stage sorts them for its camera.
@@ -288,7 +289,9 @@ function tenonBoxes(door: Door, end: RailEnd, b: Box, apart: boolean): (Box & { 
   })
 }
 
-// The picked rail's tenons, hidden in the stiles: every edge of each, for the stage to dash.
+// The picked rail's tenons, hidden in the stiles, as segments for the stage to dash, each once
+// (a tenon and its haunch share an edge). With the stage's camera, the outlines of the faces
+// turned toward the viewer, as the mockup dashed them; without one, every edge of each box.
 function hiddenTenons(model: Model, door: Door, o: DoorDrawOpts, drawn: Map<string, Box>): [Vec3, Vec3][] {
   const id = o.pick?.part
   if (o.apart || !id || door.partById[id]?.role !== 'rail') return []
@@ -296,7 +299,22 @@ function hiddenTenons(model: Model, door: Door, o: DoorDrawOpts, drawn: Map<stri
   const end = rail && railEnd(model, door, rail, id)
   const b = drawn.get(id)
   if (!end || !b) return []
-  return tenonBoxes(door, end, b, false).flatMap((t) => boxEdges(t.min, t.max))
+  const c = o.cam
+  const segs = tenonBoxes(door, end, b, false).flatMap((t) => (c ? facingEdges(t, c) : boxEdges(t.min, t.max)))
+  const seen = new Set<string>()
+  return segs.filter(([p, q]) => {
+    const key = [p.join(','), q.join(',')].sort().join(' ')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+// The edges of a box's faces turned toward the camera.
+function facingEdges(t: Box, c: Cam): [Vec3, Vec3][] {
+  return boxFaces(t.min, t.max, '')
+    .filter((f) => showsTo(f, c))
+    .flatMap((f) => f.pts.map((p, i): [Vec3, Vec3] => [p, f.pts[(i + 1) % f.pts.length]]))
 }
 
 // ── The door ────────────────────────────────────────────────────────────────
