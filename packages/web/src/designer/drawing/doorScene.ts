@@ -15,21 +15,19 @@
 
 import { hardwareBox, worldOBB } from '@tenon/core'
 import type { Board, Model, Vec3 } from '@tenon/core'
-import { speciesColor } from '../../lib/speciesColors.js'
 import type { Door, DoorPart } from '../model/door.js'
 import { haunchDepth, railEnd } from '../model/joinery.js'
 import type { RailEnd } from '../model/joinery.js'
+import { LOOSE_RGB, METAL_RGB, PICK_RGB, panelRgb, woodRgb } from './paint.js'
 import { boxEdges, boxFaces, mix, nearestAxis, prismFaces, shade, showsTo } from './projection.js'
 import type { Cam, Face, RGB, Shape } from './projection.js'
 
-export const PICK_RGB: RGB = [204, 192, 247]
-export const METAL_RGB: RGB = [112, 118, 126]
-export const LOOSE_RGB: RGB = [236, 226, 204]
+export { LOOSE_RGB, METAL_RGB, PICK_RGB, woodRgb }
+
 const VIOLET = '#5B3FD1' // the picked part's outline
 const LIT = '#6A50DA' // a lit part's outline
 const HOVER = '#20252B' // the hovered part's outline
 const DROP_FILL = 'rgb(176,160,240)' // the face hardware would drop on
-const PANEL_TONE = 0.96 // a panel is this much of its wood's colour
 const DECAL_TONE = 0.62 // grooves and glue lines
 const APART_GAP = 2.5 // in — between parts pulled apart
 const ROUND = new Set(['flush_pull', 'knob']) // hardware drawn as a 20-sided prism
@@ -73,34 +71,6 @@ const moved = (b: Box, d: Vec3): Box => ({
 export const hwPart = (id: string): string => `hw:${id}`
 
 // ── Colour ──────────────────────────────────────────────────────────────────
-
-// A CSS colour as speciesColor writes it (#rrggbb, #rgb or hsl()), as rgb.
-function cssRgb(css: string): RGB {
-  const s = css.trim()
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s)
-  if (hex) {
-    const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1]
-    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB
-  }
-  const hsl = /^hsl\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)$/i.exec(s)
-  if (hsl) {
-    const [H, S, L] = [Number(hsl[1]), Number(hsl[2]) / 100, Number(hsl[3]) / 100]
-    const a = S * Math.min(L, 1 - L)
-    const f = (n: number): number => {
-      const k = (n + H / 30) % 12
-      return Math.round(255 * (L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
-    }
-    return [f(0), f(8), f(4)]
-  }
-  return [214, 193, 147] // never met: speciesColor writes one of the two
-}
-
-// A wood's colour (its frame parts; a panel is PANEL_TONE of it).
-export function woodRgb(species: string): RGB {
-  return cssRgb(speciesColor(species))
-}
-
-const panelRgb = (species: string): RGB => woodRgb(species).map((c) => c * PANEL_TONE) as RGB
 
 // How a shape is drawn: picked, lit, hovered or plain (digest §7.3).
 export function paint(base: RGB, who: { part: string } | { hw: string }, o: DoorDrawOpts): Look {

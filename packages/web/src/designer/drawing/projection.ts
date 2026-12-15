@@ -34,6 +34,12 @@ export const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2
 // normal is nearest). `fill` overrides the shaded fill (the face hardware would drop on).
 //
 // A face of two points is a line drawn on a face (a glue line): it is stroked, never filled.
+//
+// The joint close-up builds its solids from many small faces (jointScene), so they carry two more:
+//   - edges: the lines where the surface really turns. The stage strokes such a face in its own
+//     fill, so the seams between cells don't show, and draws these in the shape's stroke.
+//   - cut: a section face, where the close-up cuts a part off or in half. The stage fills it
+//     with the shape's colour × 1.05 and hatches it as the shape's `hatch` says.
 export interface Face {
   pts: Vec3[]
   n: Vec3
@@ -41,10 +47,13 @@ export interface Face {
   axis: 0 | 1 | 2
   sign: 1 | -1
   fill?: string
+  edges?: [Vec3, Vec3][]
+  cut?: boolean
 }
 
 // A solid drawn in one colour and outline: a part, a tenon, a loose tenon, hardware, or (in the
-// joint close-up) a cut piece or a gap. `rgb` is the base colour, shaded per face by `lum`.
+// joint close-up) a cut piece or a gap. `rgb` is the base colour, shaded per face by `lum`;
+// `hatch` is how its section faces (Face.cut) are hatched: angle in radians, gap in px.
 export interface Shape {
   id: string
   kind: 'part' | 'hw' | 'tenon' | 'loose' | 'cut' | 'gap'
