@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { Model, Op, OpResult, Warning, Board, EdgeProfile } from '@tenon/core'
-import { makeBoardId, makeGroupId } from '@tenon/core'
+import type { Model, Op, OpResult, Warning, Board, EdgeProfile, RuleError } from '@tenon/core'
+import { makeBoardId, makeGroupId, validateOps } from '@tenon/core'
 import { paintOp } from './routerApply.js'
 import type { Arris } from '../viewport/arrisPick.js'
 import { fetchModel, fetchModelRow, applyModelOps } from './modelApi.js'
@@ -26,6 +26,31 @@ interface UndoEntry {
   forward: Op[]
   inverse: Op[]
 }
+
+// A piece's undo and redo, kept while another piece is open: given back when it opens again at
+// the rev they were left at (anything else has moved the piece on, so they no longer fit it).
+interface History {
+  rev: number
+  undo: UndoEntry[]
+  redo: UndoEntry[]
+}
+
+// Each stack keeps the latest steps only.
+const HISTORY_CAP = 80
+
+// What the engine said when it refused an edit: on this side before posting, or on the server's
+// after (the model there had moved on, or the two engines differ). `errors` are its strings
+// (`${code}: ${msg}` for a rule), `ruleErrors` the rule refusals by code, for the screen's fix;
+// `n` tells one refusal from the next, even with the same words.
+export interface Refusal {
+  errors: string[]
+  ruleErrors: RuleError[]
+  n: number
+}
+
+// What last changed `model`: an edit, undo, redo, a piece (re)loaded, or the server's model
+// replacing ours (another writer, or a resync after the server turned a post down).
+export type CommitKind = 'edit' | 'undo' | 'redo' | 'load' | 'remote'
 
 interface ModelState {
   modelId: string | null
@@ -90,11 +115,23 @@ interface ModelState {
 
   undoStack: UndoEntry[]
   redoStack: UndoEntry[]
+  // The other pieces' stacks, by model id (see History).
+  histories: Record<string, History>
+
+  // The last refusal, until an edit is accepted, the piece changes or it is dismissed. `error`
+  // carries its strings too, joined, for the classic designer.
+  refusal: Refusal | null
+  // Bumped on every change of `model`, with what made it.
+  commit: { n: number; kind: CommitKind }
 
   // Actions
   load: (id: string) => Promise<void>
   setJobId: (jobId: string | null) => void
+  // Validates the batch against the model on screen first: refused, it sets `refusal` and
+  // resolves false with nothing changed. Accepted, the model changes at once (one undo step) and
+  // the batch is posted after any still on their way; resolves with the server's answer.
   dispatch: (ops: Op[]) => Promise<boolean>
+  dismissRefusal: () => void
   undo: () => Promise<void>
   redo: () => Promise<void>
 
@@ -157,60 +194,143 @@ function disposeMeshes(meshes: Map<string, BufferGeometry>, keep?: Map<string, B
   }
 }
 
+// A stack's latest HISTORY_CAP steps.
+const capped = (stack: UndoEntry[]): UndoEntry[] => (stack.length > HISTORY_CAP ? stack.slice(-HISTORY_CAP) : stack)
+
+// A refusal's strings as `error` shows them.
+const joined = (errors: string[]): string => errors.join('; ') || 'edit rejected'
+
+function without(histories: Record<string, History>, id: string): Record<string, History> {
+  const rest = { ...histories }
+  delete rest[id]
+  return rest
+}
+
 export const useModelStore = create<ModelState>((set, get) => {
-  // Shared optimistic-apply + post + reconcile. Does not touch undo/redo stacks.
-  async function applyAndPost(ops: Op[]): Promise<boolean> {
-    const { modelId, model } = get()
-    if (!modelId || !model) return false
-    const before = model
-    const optimistic = applyOpsLocal(before, ops)
+  // ── Posting (§3.3). Every accepted batch is applied here at once and posted after the piece's
+  // earlier ones have been answered, so each carries the rev of the model it was applied to —
+  // the rev the post before it leaves on the server — and they land in the order they were made.
+  const tails = new Map<string, Promise<unknown>>() // per piece: its last post, settled or not
+  const tail = (id: string) => tails.get(id) ?? Promise.resolve()
+  let pending = 0 // posts queued or on their way: `saving` while there are any
+  // Per piece, bumped when the server's model replaces the one on screen: a post queued before
+  // then was built on an edit that model doesn't have, so it is dropped rather than sent.
+  const generations = new Map<string, number>()
+  const generation = (id: string) => generations.get(id) ?? 0
+  let refusals = 0
+  let loads = 0
+
+  const bump = (kind: CommitKind) => ({ n: get().commit.n + 1, kind })
+  const refusalOf = (errors: string[], ruleErrors: RuleError[]): Refusal => ({ errors, ruleErrors, n: ++refusals })
+
+  // Validates `ops` against the model on screen, as the server will, and applies the batch the
+  // engine hands back (defaults filled in) — that is also what gets posted. `stacks` gives the
+  // undo/redo change for the batch as applied. Refused: the refusal is kept and nothing changes.
+  function commitLocal(
+    ops: Op[],
+    kind: 'edit' | 'undo' | 'redo',
+    stacks: (applied: Op[], before: Model) => Partial<ModelState>,
+  ): Promise<boolean> {
+    const { modelId, model: before, loading } = get()
+    if (!modelId || !before || loading) return Promise.resolve(false)
+    const v = validateOps(ops, before)
+    if (!v.ok) {
+      set({ refusal: refusalOf(v.errors, v.rule_errors), error: joined(v.errors) })
+      return Promise.resolve(false)
+    }
+    const after = applyOpsLocal(before, v.ops)
     // Instant optimistic lint via the core analytic pass — no server round-trip
     // (§6 step 4). Replaced by the server's authoritative result.warnings on ok.
-    set({ model: optimistic, warnings: recomputeWarnings(optimistic), saving: true, error: null })
+    set({
+      ...stacks(v.ops, before),
+      model: after,
+      warnings: recomputeWarnings(after),
+      saving: true,
+      error: null,
+      refusal: null,
+      commit: bump(kind),
+    })
+    return post(modelId, before, after, v.ops)
+  }
 
+  function post(modelId: string, before: Model, after: Model, ops: Op[]): Promise<boolean> {
+    const gen = generation(modelId)
+    pending++
+    const sent = tail(modelId)
+      .then(() => send(modelId, before, after, ops, gen))
+      .finally(() => {
+        if (--pending === 0) set({ saving: false })
+      })
+    tails.set(modelId, sent.catch(() => {}))
+    return sent
+  }
+
+  async function send(modelId: string, before: Model, after: Model, ops: Op[], gen: number): Promise<boolean> {
+    if (generation(modelId) !== gen) return false
     let result: OpResult
     try {
       result = await applyModelOps(modelId, before.rev, ops)
     } catch (e) {
       // Network failure — roll back to server truth, drop history (it may be stale).
-      const fresh = await fetchModel(modelId).catch(() => before)
-      set({
-        model: fresh,
-        warnings: recomputeWarnings(fresh),
-        saving: false,
-        error: e instanceof Error ? e.message : 'request failed',
-        undoStack: [],
-        redoStack: [],
-      })
+      await resync(modelId, before, { error: e instanceof Error ? e.message : 'request failed' })
+      return false
+    }
+
+    // Not an OpResult: the route's 404 body, { error: 'not found' } — the piece was deleted.
+    if (!Array.isArray(result.errors)) {
+      generations.set(modelId, generation(modelId) + 1)
+      set((s) => ({ histories: without(s.histories, modelId) }))
+      if (get().modelId === modelId) set({ error: 'This piece was deleted.' })
       return false
     }
 
     if (result.ok) {
-      // ok implies the server applied against our rev, so rev === optimistic.rev.
-      // The mismatch branch is a safety net for an unexpected server contract change.
-      if (result.rev !== optimistic.rev) {
-        const fresh = await fetchModel(modelId).catch(() => optimistic)
-        set({ model: fresh, warnings: recomputeWarnings(fresh), saving: false })
-      } else {
+      // ok implies the server applied against our rev, so rev === after.rev. The mismatch
+      // branch is a safety net for an unexpected server contract change: the model on screen
+      // isn't the server's, so the server's replaces it.
+      if (result.rev !== after.rev) {
+        await resync(modelId, after, {})
+      } else if (get().modelId === modelId && get().model?.rev === result.rev) {
         // Geometry is identical to the optimistic model (same rev — §3.2). Only adopt
         // the server's authoritative warnings; leaving `model` unchanged means the
         // viewport useEffect([model]) does NOT re-trigger a redundant worker carve.
-        set({ warnings: result.warnings, saving: false })
+        // (With later edits already on screen, their own lint stands.)
+        set({ warnings: result.warnings })
       }
       return true
     }
 
-    // Rejected (rev conflict or validation) — resync to server, clear history.
-    const fresh = await fetchModel(modelId).catch(() => before)
+    // Turned down. At a rev other than the one we sent: another writer moved the model on (409).
+    // At ours: the server's engine refused what this one accepted (422).
+    if (result.rev !== before.rev) {
+      await resync(modelId, before, { toast: 'Model updated externally — undo history cleared' })
+    } else {
+      await resync(modelId, before, {
+        error: joined(result.errors),
+        refusal: refusalOf(result.errors, result.rule_errors ?? []),
+      })
+    }
+    return false
+  }
+
+  // The server's model replaces ours after a post went wrong: the history no longer fits it
+  // (nor does the piece's kept one), and the posts queued behind were built on the edit it
+  // lost, so they are dropped. `extra` says what happened.
+  async function resync(modelId: string, fallback: Model, extra: Partial<ModelState>): Promise<void> {
+    const fresh = get().modelId === modelId ? await fetchModel(modelId).catch(() => fallback) : null
+    generations.set(modelId, generation(modelId) + 1)
+    set((s) => ({ histories: without(s.histories, modelId) }))
+    if (!fresh || get().modelId !== modelId) return // another piece is open now
     set({
       model: fresh,
       warnings: recomputeWarnings(fresh),
-      saving: false,
-      error: result.errors.join('; ') || 'edit rejected',
       undoStack: [],
       redoStack: [],
+      refusal: null,
+      error: null,
+      ...extra,
+      commit: bump('remote'),
     })
-    return false
   }
 
   return {
@@ -243,23 +363,36 @@ export const useModelStore = create<ModelState>((set, get) => {
     viewRequest: { view: 'iso', n: 0 },
     undoStack: [],
     redoStack: [],
+    histories: {},
+    refusal: null,
+    commit: { n: 0, kind: 'load' },
 
     async load(id) {
+      const seq = ++loads
       // Bump the eval guard so an in-flight eval for the previous model can't land
       // its meshes after this load, and free the previous model's geometries.
       evalSeq++
       disposeMeshes(get().meshes)
       disposeMeshes(get().jointMeshes)
+      // Keep the outgoing piece's history (a piece reloaded gets its own back). Mid-load, the
+      // model on screen is still the piece before, so there is nothing of this one's to keep.
+      const out = get()
+      const histories =
+        out.modelId && out.model && !out.loading
+          ? { ...out.histories, [out.modelId]: { rev: out.model.rev, undo: out.undoStack, redo: out.redoStack } }
+          : out.histories
       set({
         modelId: id,
         loading: true,
         error: null,
+        refusal: null,
         selection: [],
         selectedJointId: null,
         jointDialog: null,
         hovered: null,
         undoStack: [],
         redoStack: [],
+        histories,
         warnings: [],
         jointWarnings: [],
         meshes: new Map(),
@@ -270,9 +403,24 @@ export const useModelStore = create<ModelState>((set, get) => {
         highlightJoints: false,
       })
       try {
+        // A piece whose posts are still on their way (left and opened again quickly) is read
+        // once they have landed: with all of them, at the rev its history was kept at.
+        await tail(id)
         const row = await fetchModelRow(id)
-        set({ model: row.doc, jobId: row.job_id, warnings: recomputeWarnings(row.doc), loading: false })
+        if (seq !== loads) return // a later load took over
+        const kept = get().histories[id]
+        const fits = kept !== undefined && kept.rev === row.doc.rev
+        set({
+          model: row.doc,
+          jobId: row.job_id,
+          warnings: recomputeWarnings(row.doc),
+          loading: false,
+          undoStack: fits ? kept.undo : [],
+          redoStack: fits ? kept.redo : [],
+          commit: bump('load'),
+        })
       } catch (e) {
+        if (seq !== loads) return
         set({ loading: false, error: e instanceof Error ? e.message : 'failed to load model' })
       }
     },
@@ -282,40 +430,38 @@ export const useModelStore = create<ModelState>((set, get) => {
     },
 
     async dispatch(ops) {
-      const before = get().model
-      if (!before) return false
-      const inverse = invertOps(ops, before)
-      const ok = await applyAndPost(ops)
-      if (ok && inverse.length > 0) {
-        set((s) => ({ undoStack: [...s.undoStack, { forward: ops, inverse }], redoStack: [] }))
-      }
-      return ok
+      return commitLocal(ops, 'edit', (applied, before) => {
+        const inverse = invertOps(applied, before)
+        if (inverse.length === 0) return {}
+        return { undoStack: capped([...get().undoStack, { forward: applied, inverse }]), redoStack: [] }
+      })
     },
+
+    dismissRefusal: () =>
+      set((s) => ({
+        refusal: null,
+        // `error` goes with it when it is the refusal's copy (and not something said since).
+        error: s.refusal && s.error === joined(s.refusal.errors) ? null : s.error,
+      })),
 
     async undo() {
       const { undoStack } = get()
       const entry = undoStack[undoStack.length - 1]
       if (!entry) return
-      const ok = await applyAndPost(entry.inverse)
-      if (ok) {
-        set((s) => ({
-          undoStack: s.undoStack.slice(0, -1),
-          redoStack: [...s.redoStack, entry],
-        }))
-      }
+      await commitLocal(entry.inverse, 'undo', () => ({
+        undoStack: get().undoStack.slice(0, -1),
+        redoStack: capped([...get().redoStack, entry]),
+      }))
     },
 
     async redo() {
       const { redoStack } = get()
       const entry = redoStack[redoStack.length - 1]
       if (!entry) return
-      const ok = await applyAndPost(entry.forward)
-      if (ok) {
-        set((s) => ({
-          redoStack: s.redoStack.slice(0, -1),
-          undoStack: [...s.undoStack, entry],
-        }))
-      }
+      await commitLocal(entry.forward, 'redo', () => ({
+        redoStack: get().redoStack.slice(0, -1),
+        undoStack: capped([...get().undoStack, entry]),
+      }))
     },
 
     async evaluateGeometry() {
@@ -460,15 +606,17 @@ export const useModelStore = create<ModelState>((set, get) => {
         const { modelId } = get()
         if (!modelId) return
         fetchModel(modelId)
-          .then((fresh) =>
+          .then((fresh) => {
+            if (get().modelId !== modelId) return // another piece opened meanwhile
             set({
               model: fresh,
               warnings: recomputeWarnings(fresh),
               undoStack: [],
               redoStack: [],
               toast: 'Reconnected — model refreshed',
-            }),
-          )
+              commit: bump('remote'),
+            })
+          })
           .catch(() => {})
       }
       const onError = () => { hadError = true }
@@ -487,15 +635,17 @@ export const useModelStore = create<ModelState>((set, get) => {
         if (typeof data.rev === 'number' && data.rev === model.rev) return // our own write
         if (get().saving) return // our write is mid-flight; its echo will match
         fetchModel(modelId)
-          .then((fresh) =>
+          .then((fresh) => {
+            if (get().modelId !== modelId) return // another piece opened meanwhile
             set({
               model: fresh,
               warnings: recomputeWarnings(fresh),
               undoStack: [],
               redoStack: [],
               toast: 'Model updated externally — undo history cleared',
-            }),
-          )
+              commit: bump('remote'),
+            })
+          })
           .catch(() => {})
       }
       es.addEventListener('model_changed', onModelChanged as EventListener)

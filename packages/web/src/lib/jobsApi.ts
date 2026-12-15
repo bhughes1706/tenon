@@ -117,7 +117,8 @@ export const createTimeLog = (jobId: string, data: { minutes: number; category?:
 export const getModels = (jobId?: string) =>
   apiFetch<ModelMeta[]>(`/api/models${jobId ? `?job_id=${jobId}` : ''}`)
 
-export const createModel = (data: { name: string; job_id?: string }) =>
+// `from_library_id`: the new piece is the job's own copy of that library item (a door from the Doors shelf).
+export const createModel = (data: { name: string; job_id?: string; from_library_id?: string }) =>
   apiFetch<ModelMeta>('/api/models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
 
 // `job_id: null` explicitly clears the assignment; omitting the key leaves it untouched.
