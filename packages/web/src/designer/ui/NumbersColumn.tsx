@@ -22,7 +22,8 @@ import { useScreenStore } from '../screenStore.js'
 import type { ScreenState } from '../screenStore.js'
 import { Inches } from './Inches.js'
 import { InlineInch } from './InlineInch.js'
-import { useCommit } from './useCommit.js'
+import { useCommit, useDoorEdit } from './useCommit.js'
+import type { DoorEditOpts } from './useCommit.js'
 import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 
 export const REMOVED_MID_TOAST = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
@@ -62,6 +63,10 @@ const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 export const removalToast = (ops: Op[]): string | undefined =>
   ops.some((o) => o.op === 'remove_board') ? REMOVED_MID_TOAST : undefined
 
+// How the middle rails' − and + commit, here and on the middle rail's card: the refusal is about
+// the Middle rails number, and taking the last one away says so once it is saved.
+export const MID_RAILS_EDIT: DoorEditOpts = { key: 'mid_rails', toast: removalToast }
+
 // ── The rows ────────────────────────────────────────────────────────────────
 
 type Row =
@@ -75,7 +80,7 @@ interface Group {
 }
 
 // The stile width a through tenon runs: the number, or the left stile across the door.
-function stileWidth(door: Door): number {
+export function stileWidth(door: Door): number {
   const box = door.stileL ? door.partById[door.stileL]?.box : undefined
   return door.nums.stile_w ?? (box ? box.max[0] - box.min[0] : NaN)
 }
@@ -238,8 +243,7 @@ export function NumbersColumn() {
   const refusalKey = useScreenStore((s) => s.refusalKey)
   const refused = useModelStore((s) => s.refusal !== null)
   const act = useNumberActions()
-  const commit = useCommit()
-  const opts = useCutlistOpts()
+  const edit = useDoorEdit()
 
   const groups = useMemo(() => (model ? columnGroups(model, door) : []), [model, door])
   const badKey = local ? local.key : refused ? refusalKey : null
@@ -254,13 +258,8 @@ export function NumbersColumn() {
     if (screen().hoverNum === key) screen().set({ hoverNum: null })
   }
 
-  // The middle rails' − and + and "Add one", on the door as it is now.
-  const midsEdit = (build: (model: Model, door: Door) => Op[]) => {
-    const now = designerData(useModelStore.getState().model, opts)
-    if (!now.model || !now.door) return
-    const ops = build(now.model, now.door)
-    if (ops.length > 0) void commit(ops, { key: 'mid_rails', toast: removalToast(ops) })
-  }
+  // The middle rails' − and + and "Add one", on the door as it is now (the card's "How many" too).
+  const midsEdit = (build: (model: Model, door: Door) => Op[]) => edit(build, MID_RAILS_EDIT)
 
   const field = (row: Exclude<Row, { kind: 'note' }>) => {
     const { key, label } = row

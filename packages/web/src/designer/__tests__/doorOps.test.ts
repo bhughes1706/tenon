@@ -11,12 +11,16 @@ import {
   haunchOps,
   haunchRefusal,
   jointKindOps,
+  MAX_STRIPS,
   numberOps,
+  panelGrain,
   panelOps,
   removeMiddleRailOps,
   shapeNoteOps,
   speciesOps,
   stepMiddleRailsOps,
+  stepStripsOps,
+  tenonLen,
   throughOps,
 } from '../model/doorOps.js'
 import { change, starter } from './fixtures.js'
@@ -611,5 +615,61 @@ describe('middle rails', () => {
     expect(stepMiddleRailsOps(none, doorOf(none), -1)).toEqual([])
     const back = change(none, stepMiddleRailsOps(none, doorOf(none), 1))
     expect(railOf(doorOf(back), 'mid')?.ids).toHaveLength(1)
+  })
+})
+
+describe('the slab door’s strips', () => {
+  it('panelOps glues the slab from strips like a panel: one strip is no glue-up', () => {
+    const slab = starter('Slab door')
+    const d = doorOf(slab)
+    expect(board(slab, 'brd_slab').glue_up?.strips).toBe(3)
+    const five = change(slab, panelOps(slab, d, { strips: 5 }))
+    expect(board(five, 'brd_slab').glue_up?.strips).toBe(5)
+    const one = change(slab, panelOps(slab, d, { strips: 1 }))
+    expect(board(one, 'brd_slab').glue_up).toBeNull()
+    expect(panelOps(slab, d, { strips: 3 })).toEqual([])
+    // the slab is not a frame's panel: its stock has no grooves to fit
+    expect(panelOps(slab, d, { cut_at: 'humid' })).toEqual([])
+  })
+})
+
+describe('tenonLen', () => {
+  it('is the door’s tenon length, or the one choosing a tenon would make (0.6 of the stile, down to 1/16″)', () => {
+    const pocket = starter('Three-panel door')
+    expect(tenonLen(pocket, doorOf(pocket))).toBe(3)
+    const shaker = starter('Shaker cabinet door')
+    expect(tenonLen(shaker, doorOf(shaker))).toBe(1 + 5 / 16)
+    // and it is what the batch that makes one sets
+    const made = change(shaker, jointKindOps(shaker, doorOf(shaker), 'top', 'mt'))
+    expect(num(made, 'tenon_len').value).toBe(1 + 5 / 16)
+    expect(tenonLen(slabOf(), doorOf(slabOf()))).toBe(0)
+  })
+})
+
+const slabOf = (): Model => starter('Slab door')
+
+describe('panelGrain and stepStripsOps', () => {
+  it('panelGrain says which way the grain runs, and follows a turn', () => {
+    const m = starter('Three-panel door')
+    expect(panelGrain(board(m, 'brd_panel'))).toBe('across')
+    const turned = change(m, panelOps(m, doorOf(m), { grain: 'updown' }))
+    expect(panelGrain(board(turned, 'brd_panel'))).toBe('updown')
+    expect(panelGrain({ ...board(m, 'brd_panel'), transform: { pos: [0, 0, 0], rot: [0, 90, 0] } })).toBeNull()
+  })
+
+  it('stepStripsOps: one more or fewer on the panel or the slab, and nothing past 1 or 12', () => {
+    const m = starter('Three-panel door')
+    const d = doorOf(m)
+    expect(change(m, stepStripsOps(m, d, 1)).boards.find((b) => b.id === 'brd_panel')?.glue_up?.strips).toBe(5)
+    expect(change(m, stepStripsOps(m, d, -1)).boards.find((b) => b.id === 'brd_panel')?.glue_up?.strips).toBe(3)
+    const slab = starter('Slab door')
+    const down = (x: Model, n: number): Model => (n === 0 ? x : down(change(x, stepStripsOps(x, doorOf(x), -1)), n - 1))
+    const one = down(slab, 2)
+    expect(board(one, 'brd_slab').glue_up).toBeNull()
+    expect(stepStripsOps(one, doorOf(one), -1)).toEqual([])
+    const up = (x: Model, n: number): Model => (n === 0 ? x : up(change(x, stepStripsOps(x, doorOf(x), 1)), n - 1))
+    const twelve = up(slab, 9)
+    expect(board(twelve, 'brd_slab').glue_up?.strips).toBe(MAX_STRIPS)
+    expect(stepStripsOps(twelve, doorOf(twelve), 1)).toEqual([])
   })
 })

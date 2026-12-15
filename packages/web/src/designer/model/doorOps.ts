@@ -63,9 +63,20 @@ const TENON_LINKS = { 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t'
 const haunchFor = (which: RailWhich, kind: JointKind): 'square' | 'none' =>
   which !== 'mid' && (kind === 'mt' || kind === 'twin' || kind === 'loose') ? 'square' : 'none'
 
+// The tenon length choosing a tenon gives a door that has no tenon length of its own: 0.6 of the
+// stile's width, down to 1/16″.
+const defaultTenonLen = (stileWidth: number): number => Math.floor(0.6 * stileWidth * 16 + 1e-9) / 16
+
+// The tenon length a tenon on this door has: the number, or the default choosing one would make
+// (the Shaker door has none). 0 for a door with no stile to measure.
+export function tenonLen(model: Model, door: Door): number {
+  const stile = boardById(model, door.stileL)
+  return door.nums.tenon_len ?? (stile ? defaultTenonLen(stile.dims.w) : 0)
+}
+
 // The tenon numbers a joint follows. With `make`, a missing one is made, with the screen's
-// default: tenon length 0.6 of the stile width, down to 1/16″; thickness a third of the rail's
-// stock, to the nearest 1/16″ (the Shaker door has neither).
+// default: tenon length as above; thickness a third of the rail's stock, to the nearest 1/16″
+// (the Shaker door has neither).
 function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): { ops: Op[]; len?: number; t?: number } {
   let len = door.nums.tenon_len
   let t = door.nums.tenon_t
@@ -74,7 +85,7 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
   const stile = boardById(model, door.stileL)
   const stock = boardById(model, rail.ids[0])
   if (len === undefined && stile) {
-    len = Math.floor(0.6 * stile.dims.w * 16 + 1e-9) / 16
+    len = defaultTenonLen(stile.dims.w)
     ops.push({ op: 'set_number', name: 'tenon_len', value: len, label: 'Tenon length', group: 'Joints' })
   }
   if (t === undefined && stock) {
@@ -234,25 +245,34 @@ export function speciesOps(model: Model, species: string): Op[] {
     .map((b) => ({ op: 'update_board', id: b.id, patch: { species } }))
 }
 
-// Which way a panel's grain runs on the door: the turn about the door's face (z) that sets its
-// grain axis across (world x) or up and down (world y). Null when it already runs that way.
-function grainTurn(panel: Board, grain: 'across' | 'updown'): [number, number, number] | null {
+// Which way a panel's grain runs on the door: across it (along world x) or up and down (along
+// y). Null for a panel turned some other way.
+export function panelGrain(panel: Board): 'across' | 'updown' | null {
   const own = panel.grain === 'x' ? 0 : 1 // the panel's own axis its grain runs along
+  if (localAxisAlong(panel, 0) === own) return 'across'
+  return localAxisAlong(panel, 1) === own ? 'updown' : null
+}
+
+// The turn about the door's face (z) that sets a panel's grain across (world x) or up and down
+// (world y). Null when it already runs that way.
+function grainTurn(panel: Board, grain: 'across' | 'updown'): [number, number, number] | null {
+  if (panelGrain(panel) === grain) return null
+  const own = panel.grain === 'x' ? 0 : 1
   const want = grain === 'across' ? 0 : 1
-  if (localAxisAlong(panel, want) === own) return null
   return own === want ? [0, 0, 0] : [0, 0, 90]
 }
 
-// The panel card's choices, on the source panel (its copies follow). Stock, cut-at and strips go
-// in one update_board; cut-at sends panel_fit whole, its linked groove values unchanged. One
-// strip is one board (no glue-up). The grain is a quarter turn, sent alone, never with sizes:
-// the engine refuses a turn together with swapped sizes.
+// The panel card's choices, on the source panel (its copies follow); on a slab door, the slab,
+// which has strips and a grain but no grooves to cut for. Stock, cut-at and strips go in one
+// update_board; cut-at sends panel_fit whole, its linked groove values unchanged. One strip is
+// one board (no glue-up). The grain is a quarter turn, sent alone, never with sizes: the engine
+// refuses a turn together with swapped sizes.
 export function panelOps(
   model: Model,
   door: Door,
   patch: { sawn?: 'flat' | 'quarter'; cut_at?: 'dry' | 'mid' | 'humid'; grain?: 'across' | 'updown'; strips?: number },
 ): Op[] {
-  const panel = boardById(model, door.panelSource)
+  const panel = boardById(model, door.panelSource ?? door.slab)
   if (!panel) return []
   const fields: BoardPatch = {}
   if (patch.sawn !== undefined && patch.sawn !== panel.sawn) fields.sawn = patch.sawn
@@ -268,6 +288,15 @@ export function panelOps(
   const rot = patch.grain === undefined ? null : grainTurn(panel, patch.grain)
   if (rot) ops.push({ op: 'update_board', id: panel.id, patch: { transform: { pos: [...panel.transform.pos], rot } } })
   return ops
+}
+
+// The most strips a panel or slab can be glued from.
+export const MAX_STRIPS = 12
+
+// One strip fewer or more, within 1…MAX_STRIPS: nothing at either end.
+export function stepStripsOps(model: Model, door: Door, dir: -1 | 1): Op[] {
+  const next = (boardById(model, door.panelSource ?? door.slab)?.glue_up?.strips ?? 1) + dir
+  return next < 1 || next > MAX_STRIPS ? [] : panelOps(model, door, { strips: next })
 }
 
 // A "shaped later" note on a part, written on the part an edit of it goes to: a copy's on its

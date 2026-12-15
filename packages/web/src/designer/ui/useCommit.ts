@@ -96,6 +96,33 @@ export function useCommit(): (ops: Op[], opts?: { key?: string; toast?: string }
   )
 }
 
+export interface DoorEditOpts {
+  key?: string // the number the edit is about (see useCommit)
+  toast?: string | ((ops: Op[]) => string | undefined) // said once saved; a function is given the batch
+}
+
+// A choice on the door as it is when it is made: `build` says what changes, from the latest model
+// and its door (one click after another each see the one before), and the batch goes through
+// useCommit. True when the engine on this side took the batch; false when there was nothing to
+// change (no batch is sent, so no undo step), no door, or the engine refused (its refusal is on
+// screen), so a caller that goes on to open something can tell.
+export function useDoorEdit(): (build: (model: Model, door: Door) => Op[], opts?: DoorEditOpts) => boolean {
+  const commit = useCommit()
+  const cutOpts = useCutlistOpts()
+  return useCallback(
+    (build, { key, toast } = {}) => {
+      const now = designerData(useModelStore.getState().model, cutOpts)
+      if (!now.model || !now.door) return false
+      const ops = build(now.model, now.door)
+      if (ops.length === 0) return false
+      const n = useModelStore.getState().commit.n
+      void commit(ops, { key, toast: typeof toast === 'function' ? toast(ops) : toast })
+      return useModelStore.getState().commit.n !== n // dispatch checks and applies before it returns
+    },
+    [commit, cutOpts],
+  )
+}
+
 // Undo and redo swap the piece: the pick, why, refusals, input and strip go, with no flash; the
 // close-up stays if its rail is still there (§2.8). Another writer's change (and every resync to
 // the server's model) keeps what still points somewhere, closes why and the input, drops the

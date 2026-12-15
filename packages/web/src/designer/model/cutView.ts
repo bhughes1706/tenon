@@ -36,7 +36,7 @@ export interface CutView {
 
 const SHALLOW = 'PANEL_SHALLOW_IN_GROOVE' // the engine's warning for a panel that holds too little in its groove
 
-const CUT_SAYS = {
+export const CUT_SAYS = {
   dry: 'cut dry, as in a heated shop in winter',
   mid: 'cut in between dry and humid',
   humid: 'cut humid, as in a summer shop',
@@ -46,8 +46,8 @@ const ORDER = ['stiles', 'railTop', 'railBottom', 'mids', 'loose-top', 'loose-bo
 const RAIL_KEY: Record<RailWhich, string> = { top: 'railTop', bottom: 'railBottom', mid: 'mids' }
 const EDGES: Record<RailWhich, string> = { top: 'the bottom edge', bottom: 'the top edge', mid: 'both edges' }
 
-const lower = (s: string): string => s.toLowerCase()
-const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
+export const lower = (s: string): string => s.toLowerCase()
+export const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
 const stripsOf = (b: Board | undefined): number => b?.glue_up?.strips ?? 1
 const shapeNote = (b: Board | undefined): string[] => (b?.shape_note?.trim() ? [`Shaped later: ${b.shape_note.trim()}`] : [])
 
@@ -108,16 +108,21 @@ function boardFeetLine(ctx: Ctx): string {
 
 // ── Panels that hold too little in their grooves ────────────────────────────
 
-// The digest's sentence, from the bearing fitPanel gives, for a row with boards the engine warns
-// about (the engine's own text names op fields, so the screen says it its own way). Null when the
-// engine has no such warning for these boards.
+// What the screen says of a panel that holds too little in its groove, from the bearing fitPanel
+// gives: the cut list's warning and the panel card's line. The engine's own text names op fields
+// (sawn: "quarter"), so the screen says it its own way.
+export const shallowText = (bearing: number): string =>
+  `At its driest it sits ${inT(bearing)} into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.`
+
+// The digest's sentence for a row with boards the engine warns about. Null when the engine has no
+// such warning for these boards.
 function shallowWarning(ctx: Ctx, boardIds: string[]): string | null {
   for (const w of ctx.cut.warnings) {
     if (w.code !== SHALLOW) continue
     const board = ctx.byId.get(w.boards?.find((id) => boardIds.includes(id)) ?? '')
     if (!board) continue
     const { bearing } = fitPanel(board, ctx.species[board.species], ctx.swing)
-    return `At its driest it sits ${inT(bearing)} into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.`
+    return shallowText(bearing)
   }
   return null
 }
