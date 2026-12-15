@@ -1,7 +1,9 @@
 // The refusal over the stage (digest §1.7, §2.15): "Not changed." and why, with OK, and a fix
 // when the refusal has one. It shows the screen's own refusal (a parse error, a haunch check) or
 // else the engine's, in the engine's words: the first refusal it gave, without the code its
-// string starts with. The fix is fixFor's, for that rule refusal, on the door as it is (the
+// string starts with. Either way without the locator an engine error starts with, "ops[0]
+// (add_hardware): ", which tells Claude where in its batch the error is; the rest is word for
+// word. The fix is fixFor's, for that rule refusal, on the door as it is (the
 // refused edit never landed); it commits as its own step and names the row the refusal was about.
 
 import { useModelStore } from '../../lib/modelStore.js'
@@ -12,6 +14,9 @@ import { removalToast } from './NumbersColumn.js'
 import { dismissRefusals } from './transitions.js'
 import { useCommit } from './useCommit.js'
 import { useDesignerData } from './useDesignerData.js'
+
+// Where in a batch the engine found an error: written for the connector, so the screen leaves it off.
+const LOCATOR = /^ops\[\d+\](?: \([a-z_]+\))?: /
 
 // The rule refusal the first error string is (`${code}: ${msg}`), if it is one.
 function firstRule(r: StoreRefusal) {
@@ -28,7 +33,7 @@ export function Refusal() {
   if (!local && !refusal) return null
 
   const rule = !local && refusal ? firstRule(refusal) : null
-  const words = local ? local.msg : (rule?.msg ?? refusal?.errors[0] ?? '')
+  const words = (local ? local.msg : (rule?.msg ?? refusal?.errors[0] ?? '')).replace(LOCATOR, '')
   const fix = rule && model ? fixFor(rule, model, door) : null
   const runFix = () => {
     if (!fix) return

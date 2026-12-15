@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { evaluateRules, makeEmptyModel, STARTER_HARDWARE } from '@tenon/core'
-import type { Model } from '@tenon/core'
+import { evaluateRules, makeEmptyModel, STARTER_HARDWARE, validateOps } from '@tenon/core'
+import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
 import { readDoor, railOf } from '../model/door.js'
@@ -232,6 +232,18 @@ describe('refusals', () => {
     expect(alert()).toBeNull()
     expect(store().refusal).toBeNull()
     expect(row('Stile width').className).not.toContain('bad')
+  })
+
+  it('an engine refusal that says where in the batch it was found is shown without that locator', async () => {
+    await open()
+    const ops: Op[] = [{ op: 'remove_hardware', id: 'hwp_nothing' }]
+    const raw = validateOps(ops, model()).errors[0]
+    const locator = 'ops[0] (remove_hardware): '
+    expect(raw.startsWith(locator)).toBe(true)
+    act(() => void store().dispatch(ops))
+    expect(store().refusal!.errors[0]).toBe(raw) // the store keeps the engine's string as it is
+    const box = await screen.findByRole('alert')
+    expect(box.textContent).toBe(`Not changed. ${raw.slice(locator.length)}OK`)
   })
 
   it('5 for Tenon length offers “Make it a through tenon”, which commits and clears the refusal', async () => {

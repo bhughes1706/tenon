@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { evaluateRules, hardwareWarnings, makeHardwarePlacementId, STARTER_HARDWARE, WarningCode } from '@tenon/core'
+import { evaluateRules, hardwareWarnings, makeHardwarePlacementId, STARTER_HARDWARE, validateOps, WarningCode } from '@tenon/core'
 import type { HardwarePlacement, HardwareType, Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import type { LibrarySummary } from '../../lib/libraryApi.js'
@@ -224,17 +224,32 @@ describe('placing (digest §2.12)', () => {
     expect(api.applyModelOps).toHaveBeenCalledTimes(1)
   })
 
-  it('a click on a panel is refused in the engine’s words, and disarms', async () => {
+  it('a click on a panel or on a copy is refused in the engine’s words, without its locator, and disarms', async () => {
     const { user, api } = await open()
-    await user.click(item('Flush cup pull'))
-    const panel = face('brd_panel', 2, 1)
-    const [x, y] = centre(panel)
-    await user.pointer({ keys: '[MouseLeft]', target: panel, coords: { clientX: x, clientY: y } })
-    const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toMatch(/^Not changed\. ops\[0\] \(add_hardware\): Panel is a floating panel\. Hardware goes on a stile/)
-    expect(model().hardware).toHaveLength(0)
-    expect(pressed()).toEqual([])
-    expect(screenState().pick).toBeNull()
+    // The engine's refusal of hardware on that board: where it is on doesn't change it.
+    const LOCATOR = 'ops[0] (add_hardware): '
+    const engine = (on: string) => {
+      const placement = { type: CUP, on, face: 'front' as const, u: { from: 'min' as const, dist: 20 }, v: { from: 'min' as const, dist: 20 } }
+      const raw = validateOps([{ op: 'add_hardware', placement }], evaluateRules(model()).model).errors[0]
+      expect(raw.startsWith(LOCATOR)).toBe(true)
+      return raw.slice(LOCATOR.length)
+    }
+    for (const [part, says] of [
+      ['brd_panel', /^Panel is a floating panel\. Hardware goes on a stile/],
+      ['brd_rail_mid__1', /^Middle rail 2 is copy 1 of Middle rail; change Middle rail instead\./],
+    ] as const) {
+      await user.click(item('Flush cup pull'))
+      const target = face(part, 2, 1)
+      const [x, y] = centre(target)
+      await user.pointer({ keys: '[MouseLeft]', target, coords: { clientX: x, clientY: y } })
+      const alert = await screen.findByRole('alert')
+      expect(engine(part)).toMatch(says)
+      expect(alert.textContent).toBe(`Not changed. ${engine(part)}OK`)
+      expect(model().hardware).toHaveLength(0)
+      expect(pressed()).toEqual([])
+      expect(screenState().pick).toBeNull()
+      await user.click(within(alert).getByRole('button', { name: 'OK' }))
+    }
     expect(api.applyModelOps).not.toHaveBeenCalled()
   })
 
