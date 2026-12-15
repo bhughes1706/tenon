@@ -30,7 +30,7 @@ export interface DoorRail {
   ids: string[] // the source rail first, then its copies in index order
   joints: { left: string; right: string } // the source rail's two joint ids
   kind: JointKind
-  through: boolean
+  through: boolean // a tenon or double tenon through the stile; never a stub, loose or butt joint
   haunchLen: number | null
 }
 
@@ -135,7 +135,8 @@ export function readDoor(model: Model): Door | null {
     ids: [r.board.id, ...copiesOf(model.boards, r.board).map((c) => c.id)],
     joints: { left: r.left.id, right: r.right.id },
     kind: r.kind,
-    through: r.left.type === 'mortise_tenon' && r.left.params.through === true,
+    // A stub or loose tenon has no through form (the engine ignores the flag on one).
+    through: (r.kind === 'mt' || r.kind === 'twin') && r.left.type === 'mortise_tenon' && r.left.params.through === true,
     haunchLen: r.left.type === 'mortise_tenon' ? (r.left.params.haunch_len ?? null) : null,
   }))
   const panelSources = frame?.panelSources ?? []

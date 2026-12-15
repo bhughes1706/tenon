@@ -94,6 +94,7 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
 //   - To or from a butt joint: new joints with fresh ids in place of the old (the type can't be
 //     changed in place), a mortise and tenon linked to the tenon numbers there are (a stub to
 //     tenon_len only).
+//   - A tenon or double tenon goes through or stays blind as the rest of the door does.
 // New numbers come first, so undo takes them away after whatever follows them.
 export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: JointKind): Op[] {
   const rail = railOf(door, which)
@@ -101,7 +102,13 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
   const joints = railJoints(model, rail)
   if (joints.length === 0) return []
   const deep = DEEP.includes(kind)
-  const flags = { twin: kind === 'twin', stub: kind === 'stub', loose: kind === 'loose', haunch: haunchFor(which, kind) }
+  const flags = {
+    twin: kind === 'twin',
+    stub: kind === 'stub',
+    loose: kind === 'loose',
+    haunch: haunchFor(which, kind),
+    ...(kind === 'mt' || kind === 'twin' ? { through: doorThrough(door) } : {}),
+  }
   const numbers = tenonNumbers(model, door, rail, deep)
 
   if (kind === 'stub' && rail.kind !== 'butt') {
@@ -152,11 +159,19 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
   ]
 }
 
+// Through or blind is the whole door's: through when any tenon or double-tenon rail goes
+// through (throughOps sets them together). A door with no such rail is blind.
+export function doorThrough(door: Door): boolean {
+  return door.rails.some((r) => (r.kind === 'mt' || r.kind === 'twin') && r.through)
+}
+
 // Through or blind, for every tenon and double tenon on the door: a stub, a loose tenon and a
-// butt joint have no through form. Joints already that way are left out.
+// butt joint have no through form. Blind also clears the flag a stub or loose tenon kept from
+// when it was a through tenon (the engine ignores it there), so it can't come back with the
+// tenon. Joints already that way are left out.
 export function throughOps(model: Model, door: Door, on: boolean): Op[] {
   return door.rails
-    .filter((r) => r.kind === 'mt' || r.kind === 'twin')
+    .filter((r) => !on || r.kind === 'mt' || r.kind === 'twin')
     .flatMap((r) => railJoints(model, r))
     .filter((j) => j.type === 'mortise_tenon' && (j.params.through === true) !== on)
     .map((j) => ({ op: 'update_joint', id: j.id, patch: { params: { through: on } } }))

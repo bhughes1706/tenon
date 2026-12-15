@@ -6,6 +6,7 @@ import { railOf, readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import {
   addMiddleRailOps,
+  doorThrough,
   haunchDefault,
   haunchOps,
   haunchRefusal,
@@ -288,6 +289,70 @@ describe('throughOps', () => {
     const ids = ops.map((o) => (o.op === 'update_joint' ? o.id : ''))
     expect(ids).toEqual(['jnt_bottom_l', 'jnt_bottom_r', 'jnt_mid_l', 'jnt_mid_r'])
     expect(board(change(stub, ops), 'brd_rail_top').dims.l).toBe(33)
+  })
+})
+
+describe('through is the whole door’s', () => {
+  const m = starter('Three-panel door')
+  const lengths = (after: Model) => ['brd_rail_top', 'brd_rail_bottom', 'brd_rail_mid'].map((id) => board(after, id).dims.l)
+  // Each step accepted, and its undo giving back the door before it.
+  const step = (before: Model, ops: Op[]): Model => {
+    expectUndoRestores(before, ops)
+    return change(before, ops)
+  }
+
+  it('through, top rail to stub, blind, top rail back to a tenon: blind like the rest', () => {
+    const through = step(m, throughOps(m, doorOf(m), true))
+    expect(lengths(through)).toEqual([42, 42, 42])
+
+    const stub = step(through, jointKindOps(through, doorOf(through), 'top', 'stub'))
+    // A stub has no through form: it doesn't read as through, whatever its joints still say.
+    expect(railOf(doorOf(stub), 'top')?.through).toBe(false)
+    expect(doorThrough(doorOf(stub))).toBe(true)
+
+    const blindOps = throughOps(stub, doorOf(stub), false)
+    // The stub's leftover flag is cleared too, so it can't come back with the tenon.
+    expect(blindOps.map((o) => (o.op === 'update_joint' ? o.id : ''))).toEqual([
+      'jnt_top_l',
+      'jnt_top_r',
+      'jnt_bottom_l',
+      'jnt_bottom_r',
+      'jnt_mid_l',
+      'jnt_mid_r',
+    ])
+    const blind = step(stub, blindOps)
+    expect(doorThrough(doorOf(blind))).toBe(false)
+
+    const mt = step(blind, jointKindOps(blind, doorOf(blind), 'top', 'mt'))
+    expect(lengths(mt)).toEqual([38, 38, 38])
+    expect(doorOf(mt).rails.map((r) => r.through)).toEqual([false, false, false])
+    for (const j of mt.joints) if (j.type === 'mortise_tenon') expect(j.params.through).not.toBe(true)
+    for (const id of ['jnt_top_l', 'jnt_top_r']) expect(layout(mt, id).through).toBe(false)
+  })
+
+  it('a rail made a tenon on a through door goes through like the rest', () => {
+    const through = step(m, throughOps(m, doorOf(m), true))
+    const butt = step(through, jointKindOps(through, doorOf(through), 'top', 'butt'))
+    expect(board(butt, 'brd_rail_top').dims.l).toBe(32)
+    expect(doorThrough(doorOf(butt))).toBe(true)
+
+    const mt = step(butt, jointKindOps(butt, doorOf(butt), 'top', 'mt'))
+    expect(lengths(mt)).toEqual([42, 42, 42])
+    expect(railOf(doorOf(mt), 'top')?.through).toBe(true)
+    for (const j of railJoints(mt, 'brd_rail_top')) {
+      if (j.type === 'mortise_tenon') expect(j.params.through).toBe(true)
+    }
+
+    // And from a stub, the same.
+    const stub = step(through, jointKindOps(through, doorOf(through), 'top', 'stub'))
+    const twin = step(stub, jointKindOps(stub, doorOf(stub), 'top', 'twin'))
+    expect(lengths(twin)).toEqual([42, 42, 42])
+    expect(railOf(doorOf(twin), 'top')?.through).toBe(true)
+  })
+
+  it('blind until a tenon rail goes through; a door with no tenon rail is blind', () => {
+    expect(doorThrough(doorOf(starter('Shaker cabinet door')))).toBe(false)
+    expect(doorThrough(doorOf(m))).toBe(false)
   })
 })
 

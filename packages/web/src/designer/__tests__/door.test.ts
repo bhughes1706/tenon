@@ -161,6 +161,23 @@ describe('readDoor: the other starters', () => {
   })
 })
 
+describe('readDoor: through', () => {
+  it('only a tenon or double-tenon rail reads as through; a stub ignores a leftover flag', () => {
+    const ends = (rail: string, params: Record<string, unknown>) =>
+      ['l', 'r'].map((side) => ({ op: 'update_joint', id: `jnt_${rail}_${side}`, patch: { params } }))
+    const m = change(starter('Three-panel door'), [
+      ...ends('top', { through: true, stub: true }),
+      ...ends('bottom', { through: true }),
+    ])
+    const door = must(readDoor(m))
+    expect(door.rails.map((r) => [r.which, r.kind, r.through])).toEqual([
+      ['top', 'stub', false],
+      ['bottom', 'twin', true],
+      ['mid', 'mt', false],
+    ])
+  })
+})
+
 describe('readDoor: after a change', () => {
   it('removing the middle rail leaves no mid rail and one panel', () => {
     const door = must(readDoor(change(starter('Three-panel door'), REMOVE_MIDDLE_RAIL)))
