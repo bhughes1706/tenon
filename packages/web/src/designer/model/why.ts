@@ -1,0 +1,465 @@
+// Why a size follows: the arithmetic behind a white size on the designer screen, as the tokens
+// the why popover shows (digest §2.5): "38″ = [32″ between the stiles] + [3″ tenon] + [3″ tenon]",
+// each token yours (violet: click to change it), follows (white: click to see where it comes
+// from) or a constant. Pure: no React.
+//
+// Every value comes from the engine: the explain evaluateRules returns (keyed board → axis →
+// { rule, value, terms }), the evaluated boards, the piece's numbers, jointLayout and fitPanel.
+// This module only arranges and captions them; a tree's result is always the engine's.
+//
+// An anchor's coordinate is written out as the sizes it adds up from (edgeExpr): the right
+// stile's left edge is "door width − stile", the top rail's bottom edge "door height − top
+// rail". Only on a door: on any other model an anchor is one token, "{board} {edge}".
+
+import { alignedExtent, jointLayout, localAxisAlong } from '@tenon/core'
+import type { Anchor, AxisExplain, AxisRule, Board, Explain, ExplainTerm, FittedPanel, Model } from '@tenon/core'
+import { railOf } from './door.js'
+import type { Door, RailWhich } from './door.js'
+import { haunchDefault } from './doorOps.js'
+
+export type Unit = 'in' | 'n' | 'pct'
+export type Tok =
+  | {
+      t: 'num'
+      v: number
+      label: string
+      kind: 'yours' | 'follows' | 'const' | 'result'
+      unit: Unit
+      key?: string /* a number name or SizeKey */
+      why?: Why | null
+    }
+  | { t: 'op'; s: '+' | '−' | '×' | '÷' | '(' | ')' }
+export type NumTok = Extract<Tok, { t: 'num' }>
+export interface Why {
+  title: string
+  result: number
+  unit: Unit
+  tokens: Tok[]
+}
+
+type Axis = 0 | 1 | 2
+type AxisKey = 'x' | 'y' | 'z'
+type At = Anchor['at']
+type Term<K extends ExplainTerm['kind']> = Extract<ExplainTerm, { kind: K }>
+
+const AXES: readonly AxisKey[] = ['x', 'y', 'z']
+const DIM_KEYS = ['l', 'w', 't'] as const
+const OPPOSITE: Record<At, At> = { min: 'max', max: 'min', mid: 'mid' }
+
+// The engine's words for where on a board an anchor sits (core rules/anchors.ts).
+const EDGE_WORDS: Record<AxisKey, Record<At, string>> = {
+  x: { min: 'left edge', max: 'right edge', mid: 'middle' },
+  y: { min: 'bottom edge', max: 'top edge', mid: 'middle' },
+  z: { min: 'back face', max: 'front face', mid: 'middle' },
+}
+const SIZE_WORDS = ['door width', 'door height', 'door thickness']
+const RAIL_NAMES: Record<RailWhich, string> = { top: 'Top rail', bottom: 'Bottom rail', mid: 'Middle rail' }
+
+// Nesting a chain of anchors deeper than this is not a door; the rest is one token.
+const MAX_DEPTH = 16
+
+// ── Tokens ──────────────────────────────────────────────────────────────────
+
+const yours = (v: number, label: string, key: string, unit: Unit = 'in'): NumTok => ({
+  t: 'num',
+  v,
+  label,
+  kind: 'yours',
+  unit,
+  key,
+})
+const follows = (v: number, label: string, why: Why | null = null, unit: Unit = 'in'): NumTok => ({
+  t: 'num',
+  v,
+  label,
+  kind: 'follows',
+  unit,
+  why,
+})
+const konst = (v: number, label = '', unit: Unit = 'n'): NumTok => ({ t: 'num', v, label, kind: 'const', unit })
+const op = (s: Extract<Tok, { t: 'op' }>['s']): Tok => ({ t: 'op', s })
+
+// A sum as signed terms, written out "42 − 5 − 5". A negative value is written as its size
+// with the sign turned, so every token shows a length.
+type Signed = { sign: 1 | -1; tok: NumTok }
+const plus = (tok: NumTok): Signed => ({ sign: 1, tok })
+const minus = (tok: NumTok): Signed => ({ sign: -1, tok })
+const negate = (terms: Signed[]): Signed[] => terms.map((t) => ({ sign: t.sign === 1 ? -1 : 1, tok: t.tok }))
+const nonZero = (terms: Signed[]): Signed[] => terms.filter((t) => Math.abs(t.tok.v) > 1e-12)
+
+function sumTokens(terms: Signed[]): Tok[] {
+  const out: Tok[] = []
+  for (const { sign, tok } of terms) {
+    const s = tok.v < 0 ? -sign : sign
+    if (out.length > 0) out.push(op(s > 0 ? '+' : '−'))
+    else if (s < 0) out.push(op('−'))
+    out.push(tok.v < 0 ? { ...tok, v: -tok.v } : tok)
+  }
+  return out
+}
+
+// ── The model, read ─────────────────────────────────────────────────────────
+
+interface Ctx {
+  model: Model
+  explain: Explain
+  door: Door | null
+  byId: Map<string, Board>
+}
+
+const ctxOf = (model: Model, explain: Explain, door: Door | null): Ctx => ({
+  model,
+  explain,
+  door,
+  byId: new Map(model.boards.map((b) => [b.id, b])),
+})
+
+// The number a field follows, when the piece has it.
+function linkedName(ctx: Ctx, links: Record<string, string> | undefined, path: string): string | null {
+  const name = links?.[path]
+  return name !== undefined && ctx.model.piece?.numbers.some((n) => n.name === name) ? name : null
+}
+
+const numberLabel = (ctx: Ctx, name: string): string =>
+  (ctx.model.piece?.numbers.find((n) => n.name === name)?.label ?? name).toLowerCase()
+
+// The piece's size on an axis: always yours.
+const pieceSize = (ctx: Ctx, i: Axis): NumTok => yours(ctx.model.piece?.size[i] ?? 0, SIZE_WORDS[i], `size.${i}`)
+
+// What a part is called inside a sum: its role on the door, else its name.
+function roleWord(ctx: Ctx, b: Board): string {
+  const part = ctx.door?.partById[b.id]
+  switch (part?.role) {
+    case 'stile':
+      return 'stile'
+    case 'rail':
+      return RAIL_NAMES[part.which as RailWhich].toLowerCase()
+    case 'panel':
+      return 'panel'
+    default:
+      return b.name
+  }
+}
+
+// A board's own size along a world axis: yours when it follows a number, follows otherwise.
+function sizeTok(ctx: Ctx, b: Board, i: Axis): NumTok {
+  const dim = DIM_KEYS[localAxisAlong(b, i)]
+  const name = linkedName(ctx, b.links, `dims.${dim}`)
+  return name ? yours(b.dims[dim], roleWord(ctx, b), name) : follows(b.dims[dim], roleWord(ctx, b))
+}
+
+function edgeValue(b: Board, at: At, i: Axis): number {
+  const { min, max } = alignedExtent(b, i)
+  return at === 'min' ? min : at === 'max' ? max : (min + max) / 2
+}
+
+// The rule that places a board on an axis: its axes rule, or a filling panel's `across`.
+function placeRule(b: Board, axis: AxisKey): AxisRule | undefined {
+  const p = b.place
+  if (p?.kind === 'axes') return p[axis]
+  if (p?.kind === 'fills') return p.across
+  return undefined
+}
+
+// ── Anchors ─────────────────────────────────────────────────────────────────
+
+// An anchor's coordinate as signed tokens. The piece's min is nothing and its max its size.
+// On a door, a board's edge is worked out from that board's own explain on the axis:
+//   at     — its mine edge is its anchor plus its offset, the other edge that ± its size;
+//   mirror — the piece's size less the source's opposite edge (on the mirror's axis; on any
+//            other axis it sits where its source does);
+// anything else (span, repeat, fills, a middle, a board left as it was) is one follows token.
+function edgeExpr(ctx: Ctx, of: string, at: At, i: Axis, depth = 0): Signed[] {
+  if (of === 'piece') {
+    if (at === 'min') return []
+    const size = pieceSize(ctx, i)
+    return [plus(at === 'max' ? size : follows(size.v / 2, `door ${EDGE_WORDS[AXES[i]].mid}`))]
+  }
+  const b = ctx.byId.get(of)
+  if (!b) return []
+  const whole = [plus(follows(edgeValue(b, at, i), `${b.name} ${EDGE_WORDS[AXES[i]][at]}`))]
+  const own = ctx.explain[b.id]
+  if (!ctx.door || !own || depth >= MAX_DEPTH) return whole
+
+  const p = b.place
+  if (p?.kind === 'mirror') {
+    if (p.axis !== AXES[i]) return edgeExpr(ctx, p.of, at, i, depth + 1)
+    return [plus(pieceSize(ctx, i)), ...negate(edgeExpr(ctx, p.of, OPPOSITE[at], i, depth + 1))]
+  }
+  const rule = placeRule(b, AXES[i])
+  const ax = own[AXES[i]]
+  if (rule?.rule !== 'at' || ax?.rule !== 'at') return whole
+  const mine = [...edgeExpr(ctx, rule.to.of, rule.to.at, i, depth + 1), ...offsetTerms(ctx, rule, ax)]
+  if (at === rule.mine) return mine
+  if (rule.mine === 'min' && at === 'max') return [...mine, plus(sizeTok(ctx, b, i))]
+  if (rule.mine === 'max' && at === 'min') return [...mine, minus(sizeTok(ctx, b, i))]
+  return whole
+}
+
+// An `at` rule's offset: the number it follows (the explain names it), or its own offset.
+function offsetTerms(ctx: Ctx, rule: Extract<AxisRule, { rule: 'at' }>, ax: AxisExplain): Signed[] {
+  const n = ax.terms.find((t): t is Term<'number'> => t.kind === 'number')
+  if (n) return [plus(yours(n.value, numberLabel(ctx, n.name), n.name))]
+  return rule.offset ? [plus(konst(rule.offset, 'offset', 'in'))] : []
+}
+
+// An explain's anchor term (piece or board) as signed tokens.
+function termExpr(ctx: Ctx, t: ExplainTerm | undefined, i: Axis): Signed[] {
+  if (t?.kind === 'piece') return edgeExpr(ctx, 'piece', t.at, i)
+  if (t?.kind === 'anchor') return edgeExpr(ctx, t.board, t.at, i)
+  return []
+}
+
+// The clear distance between two anchors: the far one less the near one, zero terms dropped.
+const clearTerms = (ctx: Ctx, lo: ExplainTerm | undefined, hi: ExplainTerm | undefined, i: Axis): Signed[] =>
+  nonZero([...termExpr(ctx, hi, i), ...negate(termExpr(ctx, lo, i))])
+
+// ── Joints ──────────────────────────────────────────────────────────────────
+
+type EndKind = 'mt' | 'twin' | 'stub' | 'through' | 'loose' | 'butt' | 'housing' | 'other'
+
+const END_WORDS: Record<EndKind, string> = {
+  mt: 'tenon',
+  twin: 'double tenons',
+  stub: 'stub tenon, as deep as the groove',
+  through: 'through tenon, the stile width',
+  loose: 'loose tenon, square end',
+  butt: 'butt joint',
+  housing: 'housing',
+  other: 'joint',
+}
+
+// The kind of joint at a span's end, in the order the engine reads it (rules/hidden.ts).
+function endKind(ctx: Ctx, jointId: string): EndKind {
+  const j = ctx.model.joints.find((x) => x.id === jointId)
+  if (!j) return 'other'
+  if (j.type === 'butt') return 'butt'
+  if (j.type === 'housing') return 'housing'
+  if (j.type !== 'mortise_tenon') return 'other'
+  const p = j.params
+  if (p.loose) return 'loose'
+  if (p.stub) return 'stub'
+  if (p.through === true) return 'through'
+  return p.twin ? 'twin' : 'mt'
+}
+
+// What each end of a span hides in its mate: one token per engagement, captioned by the joint's
+// kind. A number right after an engagement is the number it follows. A mirrored anchor follows
+// its source's numbers (its dims and grooves are its source's), so the right stile's end takes
+// the left stile's stile_w or groove_d when the explain names it only there.
+function engagementTerms(ctx: Ctx, ax: AxisExplain): Signed[] {
+  const ends: { e: Term<'engagement'>; n: Term<'number'> | null }[] = []
+  ax.terms.forEach((t, k) => {
+    if (t.kind !== 'engagement') return
+    const next = ax.terms[k + 1]
+    ends.push({ e: t, n: next?.kind === 'number' ? next : null })
+  })
+  const anchorAt = (end: 'lo' | 'hi'): Board | undefined => {
+    const t = ax.terms[end === 'lo' ? 0 : 1]
+    return t?.kind === 'anchor' ? ctx.byId.get(t.board) : undefined
+  }
+  const mirrors = (a: Board | undefined, b: Board | undefined): boolean =>
+    !!a && !!b && ((a.place?.kind === 'mirror' && a.place.of === b.id) || (b.place?.kind === 'mirror' && b.place.of === a.id))
+  for (const end of ends) {
+    if (end.n) continue
+    const twin = ends.find(
+      (o) => o !== end && o.n && Math.abs(o.e.value - end.e.value) < 1e-9 && mirrors(anchorAt(end.e.end), anchorAt(o.e.end)),
+    )
+    if (twin) end.n = twin.n
+  }
+  return ends.map(({ e, n }) => plus(engagementTok(ctx, e, n)))
+}
+
+function engagementTok(ctx: Ctx, e: Term<'engagement'>, n: Term<'number'> | null): NumTok {
+  const kind = endKind(ctx, e.joint)
+  const label = END_WORDS[kind]
+  if (!n && Math.abs(e.value) < 1e-12) return konst(e.value, label, 'in') // a square end
+  if (kind === 'through') {
+    const why: Why | null = n
+      ? { title: 'Through tenon length', result: e.value, unit: 'in', tokens: [yours(e.value, 'stile width', n.name)] }
+      : null
+    return follows(e.value, label, why)
+  }
+  return n ? yours(e.value, label, n.name) : follows(e.value, label)
+}
+
+// ── Repeats ─────────────────────────────────────────────────────────────────
+
+// The board a repeat's gaps come from: the repeated board itself, or the one whose gaps a
+// filling panel's opening names.
+function repeatedBoard(ctx: Ctx, b: Board): Board | undefined {
+  const p = b.place
+  if (p?.kind === 'axes') return b
+  if (p?.kind !== 'fills') return undefined
+  const o = ctx.model.openings.find((x) => x.id === p.opening)
+  return o?.kind === 'repeat_gaps' ? ctx.byId.get(o.of) : undefined
+}
+
+// (to − from − copies) ÷ gaps. On a door's middle rails: "2 middle rails", which drills to
+// "Middle rails together", and "panels", which drills to "Panels".
+function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
+  const [lo, hi, copies, division] = ax.terms as [ExplainTerm, ExplainTerm, Term<'gap'>, Term<'gap'>]
+  const rb = repeatedBoard(ctx, b)
+  const part = rb && ctx.door?.partById[rb.id]
+  let copiesTok: NumTok
+  let gapsTok: NumTok
+  if (rb && part?.role === 'rail' && part.which === 'mid') {
+    const c = copies.count
+    const countKey = linkedName(ctx, rb.links, `place.${AXES[i]}.count`)
+    const count = countKey ? yours(c, 'middle rails', countKey, 'n') : konst(c, 'middle rails')
+    const dim = DIM_KEYS[localAxisAlong(rb, i)]
+    const widthKey = linkedName(ctx, rb.links, `dims.${dim}`)
+    const width = widthKey ? yours(rb.dims[dim], 'middle rail width', widthKey) : follows(rb.dims[dim], 'middle rail width')
+    copiesTok = follows(copies.value, `${c} middle rail${c === 1 ? '' : 's'}`, {
+      title: 'Middle rails together',
+      result: copies.value,
+      unit: 'in',
+      tokens: [count, op('×'), width],
+    })
+    const panels: Why = { title: 'Panels', result: division.count, unit: 'n', tokens: [count, op('+'), konst(1)] }
+    gapsTok = follows(division.count, 'panels', panels, 'n')
+  } else {
+    copiesTok = follows(copies.value, `${copies.count} × ${rb?.name ?? b.name}`)
+    gapsTok = follows(division.count, 'gaps', null, 'n')
+  }
+  return [op('('), ...sumTokens([...clearTerms(ctx, lo, hi, i), minus(copiesTok)]), op(')'), op('÷'), gapsTok]
+}
+
+// ── Trees ───────────────────────────────────────────────────────────────────
+
+// A board's explain on an axis. A mirror is explained on its mirror axis only; on the other
+// two it sits, and is sized, as its source is.
+function axisExplain(ctx: Ctx, b: Board, axis: AxisKey): AxisExplain | undefined {
+  const own = ctx.explain[b.id]
+  if (!own) return undefined
+  if (own[axis]) return own[axis]
+  const p = b.place
+  return p?.kind === 'mirror' && p.axis !== axis ? ctx.explain[p.of]?.[axis] : undefined
+}
+
+// Why a board has its size (span, repeat, fills) or place (at, mirror) on a world axis. Null
+// when the rules don't drive that axis: a free board, a v1 model, a panel's thickness.
+export function whyForAxis(
+  model: Model,
+  explain: Explain,
+  door: Door | null,
+  boardId: string,
+  axis: 'x' | 'y' | 'z',
+  title: string,
+): Why | null {
+  const ctx = ctxOf(model, explain, door)
+  const b = ctx.byId.get(boardId)
+  const ax = b && axisExplain(ctx, b, axis)
+  if (!b || !ax) return null
+  const i = AXES.indexOf(axis) as Axis
+  const why = (tokens: Tok[]): Why => ({ title, result: ax.value, unit: 'in', tokens })
+  const [first, second, third] = ax.terms
+
+  switch (ax.rule) {
+    case 'span':
+      return why(sumTokens([...clearTerms(ctx, first, second, i), ...engagementTerms(ctx, ax)]))
+    case 'repeat':
+    case 'fills':
+      return why(third?.kind === 'gap' ? gapTokens(ctx, ax, b, i) : sumTokens(clearTerms(ctx, first, second, i)))
+    case 'mirror':
+      return why(sumTokens(nonZero([plus(pieceSize(ctx, i)), ...negate(termExpr(ctx, first, i))])))
+    case 'at': {
+      const rule = placeRule(b, axis)
+      const terms = nonZero([...termExpr(ctx, first, i), ...(rule?.rule === 'at' ? offsetTerms(ctx, rule, ax) : [])])
+      if (terms.length > 0) return why(sumTokens(terms))
+      // at the piece's min: the edge itself, at 0
+      const where = first?.kind === 'anchor' ? (ctx.byId.get(first.board)?.name ?? first.board) : 'door'
+      const at = first?.kind === 'piece' || first?.kind === 'anchor' ? first.at : 'min'
+      return why([konst(ax.value, `${where} ${EDGE_WORDS[axis][at]}`, 'in')])
+    }
+  }
+}
+
+// A rail's length: the clear distance between the stiles (which drills to the door's width
+// less the stiles) plus what each end hides in its stile. A middle rail is always "Middle rail
+// length", a copy too.
+export function railLengthWhy(model: Model, explain: Explain, door: Door, railId: string): Why {
+  const ctx = ctxOf(model, explain, door)
+  const rail = door.rails.find((r) => r.ids.includes(railId))
+  const b = ctx.byId.get(railId)
+  const title = `${rail ? RAIL_NAMES[rail.which] : (b?.name ?? 'Rail')} length`
+  const ax = ctx.explain[railId]?.x
+  if (!ax || ax.rule !== 'span') return { title, result: b?.dims.l ?? 0, unit: 'in', tokens: [] }
+  const [lo, hi] = ax.terms
+  const between: Why = {
+    title: 'Between the stiles',
+    result: (hi?.value ?? 0) - (lo?.value ?? 0),
+    unit: 'in',
+    tokens: sumTokens(clearTerms(ctx, lo, hi, 0)),
+  }
+  return {
+    title,
+    result: ax.value,
+    unit: 'in',
+    tokens: sumTokens([plus(follows(between.result, 'between the stiles', between)), ...engagementTerms(ctx, ax)]),
+  }
+}
+
+// The haunch's width while it follows (no width of your own): a quarter of the rail inside its
+// far shoulder, "(rail width − groove depth) ÷ 4". The result is the engine's (haunchDefault, from
+// jointLayout); so is the shoulder, which is the rail's groove depth unless a wider width
+// shoulder is set.
+export function haunchWhy(model: Model, door: Door, which: 'top' | 'bottom'): Why {
+  const ctx = ctxOf(model, {}, door)
+  const result = haunchDefault(model, door, which)
+  const empty: Why = { title: 'Haunch width', result, unit: 'in', tokens: [] }
+  const rail = railOf(door, which)
+  const b = rail && ctx.byId.get(rail.ids[0])
+  const j = rail && model.joints.find((x) => x.id === rail.joints.left)
+  const stile = j && ctx.byId.get(j.a)
+  if (!b || !j || j.type !== 'mortise_tenon' || !stile) return empty
+  const lay = jointLayout(stile, b, j.params)
+  if (!lay?.haunchBand || lay.tenonBands.length === 0) return empty
+
+  const dim = DIM_KEYS[localAxisAlong(b, 1)] // the rail's width runs up the door
+  const widthKey = linkedName(ctx, b.links, `dims.${dim}`)
+  const widthLabel = `${RAIL_NAMES[which].toLowerCase()} width`
+  const width = widthKey ? yours(b.dims[dim], widthLabel, widthKey) : follows(b.dims[dim], widthLabel)
+
+  // the shoulder away from the haunch
+  const last = lay.tenonBands[lay.tenonBands.length - 1][1]
+  const far = lay.haunchBand[0] >= last - 1e-6 ? lay.shoulders.lo : lay.shoulders.hi
+  const g = b.edge_grooves.findIndex((x) => Math.abs(x.depth - far) < 1e-9)
+  const grooveKey = g === -1 ? null : linkedName(ctx, b.links, `edge_grooves.${g}.depth`)
+  let shoulder = follows(far, 'shoulder') // a width shoulder wider than the groove
+  if (g !== -1) shoulder = grooveKey ? yours(far, 'groove depth', grooveKey) : follows(far, 'groove depth')
+
+  return { ...empty, tokens: [op('('), width, op('−'), shoulder, op(')'), op('÷'), konst(4)] }
+}
+
+// How far the panel sits in its groove at its driest: the groove depth less half the movement
+// (fitPanel's bearing). The movement drills to the shrinkage sum, rounded up to 1/16″: the
+// opening across the grain × the species' shrinkage ÷ 30 (fibre saturation) × the seasonal swing.
+export function bearingWhy(fitted: FittedPanel, opening: number, shrinkPct: number, swing: number): Why {
+  const movement: Why = {
+    title: 'Movement, rounded up to 1/16″',
+    result: fitted.movement,
+    unit: 'in',
+    tokens: [
+      follows(opening, 'across the grain'),
+      op('×'),
+      konst(shrinkPct, 'shrinkage', 'pct'),
+      op('÷'),
+      konst(30),
+      op('×'),
+      konst(swing, 'swing', 'pct'),
+    ],
+  }
+  return {
+    title: 'In the groove at its driest',
+    result: fitted.bearing,
+    unit: 'in',
+    tokens: [
+      yours(fitted.grooveDepth, 'groove depth', 'groove_d'),
+      op('−'),
+      follows(fitted.movement, 'movement', movement),
+      op('÷'),
+      konst(2),
+    ],
+  }
+}

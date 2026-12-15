@@ -1,0 +1,430 @@
+import { describe, it, expect } from 'vitest'
+import { evaluateRules, fitPanel, makeEmptyModel } from '@tenon/core'
+import type { Board, CutlistSpecies, Model } from '@tenon/core'
+import { readDoor } from '../model/door.js'
+import type { Door } from '../model/door.js'
+import { jointKindOps, numberOps, removeMiddleRailOps, throughOps } from '../model/doorOps.js'
+import { r32 } from '../model/inches.js'
+import { bearingWhy, haunchWhy, railLengthWhy, whyForAxis } from '../model/why.js'
+import type { Tok, Why } from '../model/why.js'
+import { change, starter } from './fixtures.js'
+
+// The why trees (digest §2.5): the arithmetic behind a size that follows, built from the
+// engine's explain, on the three-panel door (42 × 80 × 1 3/4, stiles 5, top rail 5, bottom
+// rail 10, two 5″ middle rails, tenons 3″, groove 1/2″).
+
+const OAK: CutlistSpecies = { kind: 'solid', cost_bf: 6.5, common_name: 'White Oak', shrink_tan_pct: 10.5, shrink_rad_pct: 5.6 }
+
+const must = <T>(v: T | null | undefined): T => {
+  if (v == null) throw new Error('expected a value')
+  return v
+}
+const board = (m: Model, id: string): Board => must(m.boards.find((b) => b.id === id))
+
+// A model with what the screen holds for it: the evaluated model, its explain and its door.
+const read = (m: Model): { model: Model; explain: ReturnType<typeof evaluateRules>['explain']; door: Door } => ({
+  model: m,
+  explain: evaluateRules(m).explain,
+  door: must(readDoor(m)),
+})
+
+// Tokens in a form a test can spell out: a number as { v, kind, label, key?, unit }, an operator
+// as its sign.
+type Brief = string | { v: number; kind: string; label: string; key?: string; unit: string }
+const brief = (toks: Tok[]): Brief[] =>
+  toks.map((t) =>
+    t.t === 'op' ? t.s : { v: t.v, kind: t.kind, label: t.label, ...(t.key !== undefined ? { key: t.key } : {}), unit: t.unit },
+  )
+const Y = (v: number, label: string, key: string, unit = 'in'): Brief => ({ v, kind: 'yours', label, key, unit })
+const F = (v: number, label: string, unit = 'in'): Brief => ({ v, kind: 'follows', label, unit })
+const C = (v: number, label = '', unit = 'n'): Brief => ({ v, kind: 'const', label, unit })
+
+// The k-th number token of a tree.
+const numTok = (w: Why, k: number): Extract<Tok, { t: 'num' }> => {
+  const nums = w.tokens.filter((t): t is Extract<Tok, { t: 'num' }> => t.t === 'num')
+  return must(nums[k])
+}
+const drill = (w: Why, k: number): Why => must(numTok(w, k).why)
+
+// The tokens worked out with the usual precedence (× and ÷ before + and −), for checking a
+// tree against its result.
+function evaluate(tokens: Tok[]): number {
+  let i = 0
+  const factor = (): number => {
+    const t = tokens[i++]
+    if (t.t === 'op' && t.s === '(') {
+      const v = sum()
+      i++ // ')'
+      return v
+    }
+    if (t.t === 'op' && t.s === '−') return -factor()
+    return t.t === 'num' ? t.v : NaN
+  }
+  const product = (): number => {
+    let v = factor()
+    for (let t = tokens[i]; t && t.t === 'op' && (t.s === '×' || t.s === '÷'); t = tokens[i]) {
+      i++
+      const r = factor()
+      v = t.s === '×' ? v * r : v / r
+    }
+    return v
+  }
+  const sum = (): number => {
+    let v = product()
+    for (let t = tokens[i]; t && t.t === 'op' && (t.s === '+' || t.s === '−'); t = tokens[i]) {
+      i++
+      const r = product()
+      v = t.s === '+' ? v + r : v - r
+    }
+    return v
+  }
+  return sum()
+}
+
+// A tree of only + and −, each term rounded to 1/32″ as the screen shows it; null otherwise.
+function shownSum(tokens: Tok[]): number | null {
+  let total = 0
+  let sign = 1
+  for (const t of tokens) {
+    if (t.t === 'op') {
+      if (t.s !== '+' && t.s !== '−') return null
+      sign = t.s === '+' ? 1 : -1
+    } else {
+      total += sign * r32(t.v)
+      sign = 1
+    }
+  }
+  return total
+}
+
+const STUB = 'stub tenon, as deep as the groove'
+const THROUGH = 'through tenon, the stile width'
+
+describe('railLengthWhy', () => {
+  const m = starter('Three-panel door')
+  const { model, explain, door } = read(m)
+  const between = [Y(42, 'door width', 'size.0'), '−', Y(5, 'stile', 'stile_w'), '−', Y(5, 'stile', 'stile_w')]
+
+  it('the top rail: between the stiles, and a tenon at each end', () => {
+    const w = railLengthWhy(model, explain, door, 'brd_rail_top')
+    expect(w.title).toBe('Top rail length')
+    expect(w.result).toBe(38)
+    expect(w.unit).toBe('in')
+    expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', Y(3, 'tenon', 'tenon_len'), '+', Y(3, 'tenon', 'tenon_len')])
+    const b = drill(w, 0)
+    expect(b.title).toBe('Between the stiles')
+    expect(b.result).toBe(32)
+    expect(brief(b.tokens)).toEqual(between)
+  })
+
+  it('the bottom rail has double tenons', () => {
+    const w = railLengthWhy(model, explain, door, 'brd_rail_bottom')
+    expect(w.title).toBe('Bottom rail length')
+    expect(w.result).toBe(38)
+    expect(brief(w.tokens)).toEqual([
+      F(32, 'between the stiles'),
+      '+',
+      Y(3, 'double tenons', 'tenon_len'),
+      '+',
+      Y(3, 'double tenons', 'tenon_len'),
+    ])
+  })
+
+  it('every middle rail is titled "Middle rail length", a copy too', () => {
+    for (const id of ['brd_rail_mid', 'brd_rail_mid__1']) {
+      const w = railLengthWhy(model, explain, door, id)
+      expect(w.title).toBe('Middle rail length')
+      expect(w.result).toBe(38)
+      expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', Y(3, 'tenon', 'tenon_len'), '+', Y(3, 'tenon', 'tenon_len')])
+      expect(brief(drill(w, 0).tokens)).toEqual(between)
+    }
+  })
+
+  it('a stub tenon is as deep as the groove, at both ends', () => {
+    const stubbed = read(change(m, jointKindOps(m, door, 'top', 'stub')))
+    const w = railLengthWhy(stubbed.model, stubbed.explain, stubbed.door, 'brd_rail_top')
+    expect(w.result).toBe(33)
+    expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', Y(0.5, STUB, 'groove_d'), '+', Y(0.5, STUB, 'groove_d')])
+  })
+
+  it('a through tenon is the stile width, and drills to it', () => {
+    const through = read(change(m, throughOps(m, door, true)))
+    for (const id of ['brd_rail_top', 'brd_rail_bottom']) {
+      const w = railLengthWhy(through.model, through.explain, through.door, id)
+      expect(w.result).toBe(42)
+      expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', F(5, THROUGH), '+', F(5, THROUGH)])
+      for (const k of [1, 2]) {
+        const t = drill(w, k)
+        expect(t.title).toBe('Through tenon length')
+        expect(t.result).toBe(5)
+        expect(brief(t.tokens)).toEqual([Y(5, 'stile width', 'stile_w')])
+      }
+    }
+  })
+
+  it('a loose tenon and a butt joint add nothing: square ends', () => {
+    const loose = read(change(m, jointKindOps(m, door, 'top', 'loose')))
+    const lw = railLengthWhy(loose.model, loose.explain, loose.door, 'brd_rail_top')
+    expect(lw.result).toBe(32)
+    expect(brief(lw.tokens)).toEqual([
+      F(32, 'between the stiles'),
+      '+',
+      C(0, 'loose tenon, square end', 'in'),
+      '+',
+      C(0, 'loose tenon, square end', 'in'),
+    ])
+    const butt = read(change(m, jointKindOps(m, door, 'top', 'butt')))
+    const bw = railLengthWhy(butt.model, butt.explain, butt.door, 'brd_rail_top')
+    expect(bw.result).toBe(32)
+    expect(brief(bw.tokens)).toEqual([F(32, 'between the stiles'), '+', C(0, 'butt joint', 'in'), '+', C(0, 'butt joint', 'in')])
+  })
+})
+
+describe('whyForAxis on the door', () => {
+  const m = starter('Three-panel door')
+  const { model, explain, door } = read(m)
+  const height = [Y(80, 'door height', 'size.1'), '−', Y(5, 'top rail', 'top_rail_w'), '−', Y(10, 'bottom rail', 'bottom_rail_w')]
+
+  it("the panel's height, between the middle rails", () => {
+    const w = must(whyForAxis(model, explain, door, 'brd_panel', 'y', 'Opening height'))
+    expect(w.title).toBe('Opening height')
+    expect(w.result).toBeCloseTo(55 / 3, 12)
+    expect(w.unit).toBe('in')
+    expect(brief(w.tokens)).toEqual(['(', ...height, '−', F(10, '2 middle rails'), ')', '÷', F(3, 'panels', 'n')])
+    expect(evaluate(w.tokens)).toBeCloseTo(w.result, 12)
+
+    const together = drill(w, 3)
+    expect(together.title).toBe('Middle rails together')
+    expect(together.result).toBe(10)
+    expect(together.unit).toBe('in')
+    expect(brief(together.tokens)).toEqual([Y(2, 'middle rails', 'mid_rails', 'n'), '×', Y(5, 'middle rail width', 'mid_rail_w')])
+    expect(evaluate(together.tokens)).toBe(10)
+
+    const panels = drill(w, 4)
+    expect(panels.title).toBe('Panels')
+    expect(panels.result).toBe(3)
+    expect(panels.unit).toBe('n')
+    expect(brief(panels.tokens)).toEqual([Y(2, 'middle rails', 'mid_rails', 'n'), '+', C(1)])
+  })
+
+  it('every panel, and the middle rail itself, give the same gap', () => {
+    const panel = must(whyForAxis(model, explain, door, 'brd_panel', 'y', 'Opening height'))
+    for (const id of ['brd_panel__1', 'brd_panel__2', 'brd_rail_mid']) {
+      const w = must(whyForAxis(model, explain, door, id, 'y', 'Opening height'))
+      expect(brief(w.tokens)).toEqual(brief(panel.tokens))
+      expect(w.result).toBeCloseTo(panel.result, 12)
+    }
+  })
+
+  it('one middle rail is "1 middle rail"', () => {
+    const one = read(change(m, numberOps(m, 'mid_rails', 1)))
+    const w = must(whyForAxis(one.model, one.explain, one.door, 'brd_panel', 'y', 'Opening height'))
+    expect(w.result).toBe(30)
+    expect(brief(w.tokens)).toEqual(['(', ...height, '−', F(5, '1 middle rail'), ')', '÷', F(2, 'panels', 'n')])
+  })
+
+  it('with no middle rail, the opening is the frame less its rails: no division', () => {
+    const none = read(change(m, removeMiddleRailOps(m, door)))
+    const w = must(whyForAxis(none.model, none.explain, none.door, 'brd_panel', 'y', 'Opening height'))
+    expect(w.result).toBe(65)
+    expect(brief(w.tokens)).toEqual(height)
+  })
+
+  it("the panel's width is the door's less both stiles", () => {
+    const w = must(whyForAxis(model, explain, door, 'brd_panel', 'x', 'Opening width'))
+    expect(w.title).toBe('Opening width')
+    expect(w.result).toBe(32)
+    expect(brief(w.tokens)).toEqual([Y(42, 'door width', 'size.0'), '−', Y(5, 'stile', 'stile_w'), '−', Y(5, 'stile', 'stile_w')])
+  })
+
+  it("a stile's length and thickness are the door's; the mirrored stile's too", () => {
+    for (const id of ['brd_stile_l', 'brd_stile_r']) {
+      const len = must(whyForAxis(model, explain, door, id, 'y', 'Stile length'))
+      expect(len.title).toBe('Stile length')
+      expect(len.result).toBe(80)
+      expect(brief(len.tokens)).toEqual([Y(80, 'door height', 'size.1')])
+      const thick = must(whyForAxis(model, explain, door, id, 'z', 'Stile thickness'))
+      expect(thick.result).toBe(1.75)
+      expect(brief(thick.tokens)).toEqual([Y(1.75, 'door thickness', 'size.2')])
+    }
+  })
+
+  it("an axis the rules don't size has no why: the panel's thickness", () => {
+    expect(whyForAxis(model, explain, door, 'brd_panel', 'z', 'Panel thickness')).toBeNull()
+  })
+})
+
+describe('haunchWhy', () => {
+  const { model, door } = read(starter('Three-panel door'))
+
+  it('a quarter of the rail inside its groove: top', () => {
+    const w = haunchWhy(model, door, 'top')
+    expect(w.title).toBe('Haunch width')
+    expect(w.result).toBe(1.125)
+    expect(w.unit).toBe('in')
+    expect(brief(w.tokens)).toEqual(['(', Y(5, 'top rail width', 'top_rail_w'), '−', Y(0.5, 'groove depth', 'groove_d'), ')', '÷', C(4)])
+    expect(evaluate(w.tokens)).toBe(w.result)
+  })
+
+  it('and bottom', () => {
+    const w = haunchWhy(model, door, 'bottom')
+    expect(w.result).toBe(2.375)
+    expect(brief(w.tokens)).toEqual(['(', Y(10, 'bottom rail width', 'bottom_rail_w'), '−', Y(0.5, 'groove depth', 'groove_d'), ')', '÷', C(4)])
+    expect(evaluate(w.tokens)).toBe(w.result)
+  })
+})
+
+describe('bearingWhy', () => {
+  const { model } = read(starter('Three-panel door'))
+  const panel = board(model, 'brd_panel')
+  const fitted = fitPanel(panel, OAK, 4)
+
+  it('the groove depth less half the movement', () => {
+    const w = bearingWhy(fitted, panel.dims.w, 10.5, 4)
+    expect(w.title).toBe('In the groove at its driest')
+    expect(w.result).toBe(11 / 32)
+    expect(brief(w.tokens)).toEqual([Y(0.5, 'groove depth', 'groove_d'), '−', F(5 / 16, 'movement'), '÷', C(2)])
+    expect(evaluate(w.tokens)).toBe(w.result)
+  })
+
+  it('the movement drills to the shrinkage sum; across the grain drills no further', () => {
+    const mv = drill(bearingWhy(fitted, panel.dims.w, 10.5, 4), 1)
+    expect(mv.title).toBe('Movement, rounded up to 1/16″')
+    expect(mv.result).toBe(5 / 16)
+    expect(brief(mv.tokens)).toEqual([
+      F(panel.dims.w, 'across the grain'),
+      '×',
+      C(10.5, 'shrinkage', 'pct'),
+      '÷',
+      C(30),
+      '×',
+      C(4, 'swing', 'pct'),
+    ])
+    expect(r32(numTok(mv, 0).v)).toBe(18 + 11 / 32)
+    expect(numTok(mv, 0).why ?? null).toBeNull()
+  })
+})
+
+describe('exact sums', () => {
+  it('every + and − tree adds up, to 1/32″, to its result', () => {
+    const m = starter('Three-panel door')
+    const base = read(m)
+    const variants = [
+      base,
+      read(change(m, jointKindOps(m, base.door, 'top', 'stub'))),
+      read(change(m, throughOps(m, base.door, true))),
+      read(change(m, jointKindOps(m, base.door, 'top', 'loose'))),
+      read(change(m, jointKindOps(m, base.door, 'top', 'butt'))),
+      read(change(m, removeMiddleRailOps(m, base.door))),
+      read(change(m, numberOps(m, 'size.0', 36.4375))),
+    ]
+    const trees: Why[] = []
+    for (const { model, explain, door } of variants) {
+      for (const r of door.rails) for (const id of r.ids) trees.push(railLengthWhy(model, explain, door, id))
+      for (const id of door.panels) {
+        trees.push(must(whyForAxis(model, explain, door, id, 'x', 'Opening width')))
+        trees.push(must(whyForAxis(model, explain, door, id, 'y', 'Opening height')))
+      }
+      for (const id of [door.stileL, door.stileR].map(must)) {
+        trees.push(must(whyForAxis(model, explain, door, id, 'y', 'Stile length')))
+        trees.push(must(whyForAxis(model, explain, door, id, 'z', 'Stile thickness')))
+      }
+    }
+    // the trees and every tree they drill to
+    const all: Why[] = []
+    const visit = (w: Why): void => {
+      all.push(w)
+      for (const t of w.tokens) if (t.t === 'num' && t.why) visit(t.why)
+    }
+    trees.forEach(visit)
+    const sums = all.filter((w) => shownSum(w.tokens) !== null && w.unit === 'in')
+    expect(sums.length).toBeGreaterThan(60)
+    for (const w of sums) expect([w.title, shownSum(w.tokens)]).toEqual([w.title, r32(w.result)])
+    // and the rest, worked out in full, come to their results
+    for (const w of all) expect(evaluate(w.tokens)).toBeCloseTo(w.result, 9)
+  })
+})
+
+describe('whyForAxis on a model that is not a door', () => {
+  it('a v1 model of one free board has no why', () => {
+    const model = change(makeEmptyModel('mdl_v1', 'A plank'), [
+      {
+        op: 'add_board',
+        board: {
+          id: 'brd_plank',
+          name: 'Plank',
+          dims: { l: 24, w: 5.5, t: 0.75 },
+          species: 'spc_white_oak',
+          transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
+        },
+      },
+    ])
+    expect(readDoor(model)).toBeNull()
+    const { explain } = evaluateRules(model)
+    for (const axis of ['x', 'y', 'z'] as const) expect(whyForAxis(model, explain, null, 'brd_plank', axis, 'Length')).toBeNull()
+  })
+
+  it("a placed board: the explain's terms, anchors named by their board and edge", () => {
+    const piece = { of: 'piece', at: 'min' } as const
+    const top = { of: 'piece', at: 'max' } as const
+    const side = {
+      kind: 'axes',
+      x: { rule: 'at', mine: 'min', to: piece },
+      y: { rule: 'span', from: piece, to: top },
+      z: { rule: 'span', from: piece, to: top },
+    }
+    const mirrored = { kind: 'mirror', of: 'brd_side_l', axis: 'x' }
+    const oak = { species: 'spc_white_oak', transform: { pos: [0, 0, 0], rot: [0, 0, 0] } }
+    const sideDims = { l: 0.75, w: 30, t: 12 }
+    const model = change(makeEmptyModel('mdl_box', 'A box'), [
+      { op: 'set_piece_size', size: [24, 30, 12] },
+      { op: 'add_board', board: { ...oak, id: 'brd_side_l', name: 'Left side', dims: sideDims, place: side } },
+      { op: 'add_board', board: { ...oak, id: 'brd_side_r', name: 'Right side', dims: sideDims, place: mirrored } },
+      {
+        op: 'add_board',
+        board: {
+          ...oak,
+          id: 'brd_shelf',
+          name: 'Shelf',
+          dims: { l: 1, w: 0.75, t: 1 },
+          place: {
+            kind: 'axes',
+            x: { rule: 'span', from: { of: 'brd_side_l', at: 'max' }, to: { of: 'brd_side_r', at: 'min' } },
+            y: { rule: 'at', mine: 'min', to: piece, offset: 10 },
+            z: { rule: 'span', from: { of: 'brd_side_l', at: 'min' }, to: { of: 'brd_side_l', at: 'max' } },
+          },
+        },
+      },
+      {
+        op: 'add_board',
+        board: {
+          ...oak,
+          id: 'brd_divider',
+          name: 'Divider',
+          dims: { l: 0.75, w: 1, t: 12 },
+          place: {
+            ...side,
+            x: { rule: 'at', mine: 'mid', to: { of: 'piece', at: 'mid' } },
+            y: { rule: 'span', from: { of: 'brd_shelf', at: 'max' }, to: top },
+          },
+        },
+      },
+    ])
+    const { explain, errors } = evaluateRules(model)
+    expect(errors).toEqual([])
+    expect(readDoor(model)).toBeNull()
+
+    const shelf = must(whyForAxis(model, explain, null, 'brd_shelf', 'x', 'Shelf length'))
+    expect(shelf.result).toBe(22.5)
+    expect(brief(shelf.tokens)).toEqual([F(23.25, 'Right side left edge'), '−', F(0.75, 'Left side right edge')])
+
+    // the back face is at 0, so it drops out
+    const deep = must(whyForAxis(model, explain, null, 'brd_shelf', 'z', 'Shelf depth'))
+    expect(deep.result).toBe(12)
+    expect(brief(deep.tokens)).toEqual([F(12, 'Left side front face')])
+
+    const divider = must(whyForAxis(model, explain, null, 'brd_divider', 'y', 'Divider length'))
+    expect(divider.result).toBe(19.25)
+    expect(brief(divider.tokens)).toEqual([Y(30, 'door height', 'size.1'), '−', F(10.75, 'Shelf top edge')])
+  })
+})
