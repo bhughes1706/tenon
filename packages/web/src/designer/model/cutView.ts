@@ -30,7 +30,7 @@ export interface CutRowView {
 export interface CutView {
   sub: string // the line under the heading: the wood and the stock
   rows: CutRowView[]
-  bfLine: string // "About 42.0 board feet of white oak, before waste."
+  bfLine: string // "About 42 board feet of white oak, before waste." (at most one decimal: "About 27.8 …")
   swingLine: string
 }
 
@@ -100,7 +100,8 @@ function subLine(ctx: Ctx, door: Door | null, rows: CutRowView[]): string {
 function boardFeetLine(ctx: Ctx): string {
   const solid = ctx.cut.materials.filter((m) => m.kind === 'solid')
   if (solid.length === 0) return ''
-  const feet = solid.reduce((sum, m) => sum + m.netBoardFeet, 0).toFixed(1)
+  // One decimal at most, and none when it would be ".0": 42 reads "42", 27.84 reads "27.8".
+  const feet = String(Number(solid.reduce((sum, m) => sum + m.netBoardFeet, 0).toFixed(1)))
   const of = solid.length === 1 ? ` of ${lower(solid[0].speciesName)}` : ''
   return `About ${feet} board feet${of}, before waste.`
 }

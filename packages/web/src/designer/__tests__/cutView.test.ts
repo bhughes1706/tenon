@@ -101,9 +101,20 @@ describe('cutView: the three-panel door', () => {
   it('says what the wood is and what it comes to', () => {
     expect(view.sub).toBe('White oak. Frame from 1 3/4″ stock, panels 1/2″ thick.')
     const oak = must(cutOf(model).materials.find((m) => m.species === 'spc_white_oak'))
-    expect(view.bfLine).toBe(`About ${oak.netBoardFeet.toFixed(1)} board feet of white oak, before waste.`)
-    expect(view.bfLine).toMatch(/^About \d+\.\d board feet of white oak, before waste\.$/)
+    expect(oak.netBoardFeet).toBe(42) // the engine counts whole board feet a row
+    expect(view.bfLine).toBe('About 42 board feet of white oak, before waste.')
     expect(view.swingLine).toBe("Panels allow for a 4% seasonal swing in the wood's moisture. Change it in Settings.")
+  })
+
+  it('writes a fractional board-foot figure to one decimal, and drops a trailing .0', () => {
+    const cut = cutOf(model)
+    const feet = (netBoardFeet: number): string =>
+      cutView(model, readDoor(model), { ...cut, materials: cut.materials.map((m) => ({ ...m, netBoardFeet })) }, SPECIES, SWING).bfLine
+    expect(feet(27.84)).toBe('About 27.8 board feet of white oak, before waste.')
+    expect(feet(27.8)).toBe('About 27.8 board feet of white oak, before waste.')
+    expect(feet(27.96)).toBe('About 28 board feet of white oak, before waste.')
+    expect(feet(27.04)).toBe('About 27 board feet of white oak, before waste.')
+    expect(feet(42)).toBe('About 42 board feet of white oak, before waste.')
   })
 
   it('follows the settings’ swing', () => {
@@ -293,7 +304,7 @@ describe('cutView: the slab door', () => {
 
   it('says the wood and the thickness', () => {
     expect(view.sub).toBe('Black cherry, 3/4″ thick.')
-    expect(view.bfLine).toMatch(/^About \d+\.\d board feet of black cherry, before waste\.$/)
+    expect(view.bfLine).toBe('About 4 board feet of black cherry, before waste.')
   })
 })
 
@@ -316,7 +327,7 @@ describe('cutView: a model that is not a door', () => {
     const model = starter('Three-panel door')
     const view = cutView(model, null, cutOf(model), SPECIES, SWING)
     expect(view.sub).toBe('White oak.')
-    expect(view.bfLine).toMatch(/^About \d+\.\d board feet of white oak, before waste\.$/)
+    expect(view.bfLine).toBe('About 42 board feet of white oak, before waste.')
   })
 
   it('shows the panel warning in the digest’s words here too', () => {
