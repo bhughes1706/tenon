@@ -1,0 +1,352 @@
+// The whole door as shapes for the stage (digest §2.6, §2.7, §7.3), ported from the scene block
+// of the approved mockup (Main.dc.html, the whole-door branch; the joint close-up is
+// jointScene's). Every box comes from the engine: each part's box from readDoor (worldAABB), the
+// tenons from jointLayout's bands, hardware from hardwareBox. Pure: no React. The stage sorts the
+// shapes for its camera (sortShapes) and draws them.
+//
+// What the screen decides, and only that:
+//   - A rail's box runs into the stiles as far as its tenons go; it is drawn between the stiles'
+//     faces, and its tenons as their own boxes (stuck out when pulled apart, dashed when hidden).
+//   - Pulled apart, the stiles move out along x by 2 1/2″ past the tips of the deepest tenon, the
+//     panels forward by the door's thickness and 2 1/2″; the rails stay. Hardware moves with its
+//     part.
+//   - Colours and outlines: the wood's colour (the panels 0.96 of it), lilac when picked, mixed
+//     toward lilac when lit, a dark outline when hovered.
+
+import { hardwareBox, worldOBB } from '@tenon/core'
+import type { Board, Model, Vec3 } from '@tenon/core'
+import { speciesColor } from '../../lib/speciesColors.js'
+import type { Door, DoorPart } from '../model/door.js'
+import { haunchDepth, railEnd } from '../model/joinery.js'
+import type { RailEnd } from '../model/joinery.js'
+import { boxEdges, boxFaces, mix, nearestAxis, prismFaces, shade } from './projection.js'
+import type { Face, RGB, Shape } from './projection.js'
+
+export const PICK_RGB: RGB = [204, 192, 247]
+export const METAL_RGB: RGB = [112, 118, 126]
+export const LOOSE_RGB: RGB = [236, 226, 204]
+const VIOLET = '#5B3FD1' // the picked part's outline
+const LIT = '#6A50DA' // a lit part's outline
+const HOVER = '#20252B' // the hovered part's outline
+const DROP_FILL = 'rgb(176,160,240)' // the face hardware would drop on
+const PANEL_TONE = 0.96 // a panel is this much of its wood's colour
+const DECAL_TONE = 0.62 // grooves and glue lines
+const APART_GAP = 2.5 // in — between parts pulled apart
+const ROUND = new Set(['flush_pull', 'knob']) // hardware drawn as a 20-sided prism
+
+// How the stage draws `hidden` (digest §7.3): never violet.
+export const HIDDEN_LINE = { stroke: '#56606B', width: 1.4, dash: '5 4' } as const
+
+export interface DoorDrawOpts {
+  apart: boolean
+  pick: { part?: string; hw?: string } | null
+  hoverPart: string | null // a face's part: a board id, or hwPart(id) for hardware
+  lit: Set<string> // the parts a hovered number or cut row lights
+  dropFace: { part: string; axis: number; sign: number } | null
+}
+
+// - shapes: unsorted; the stage sorts them for its camera.
+// - hidden: segments the stage draws dashed (a picked rail's tenons inside the stiles).
+// - decals: drawn on a part's face right after that face, so later shapes cover them: each
+//   decal's faces name the part (the shape with that id), axis and sign of the face it lies on.
+//   A groove is one filled face, shaded like the face (`rgb` is already darkened); a face's
+//   glue lines are one decal of two-point faces, stroked in `stroke`.
+// - badges: "Shaped later" marks, at the centre of a part's front face.
+export interface DoorDrawing {
+  shapes: Shape[]
+  hidden: [Vec3, Vec3][]
+  decals: Shape[]
+  badges: { part: string; at: Vec3; text: string }[]
+}
+
+type Box = { min: Vec3; max: Vec3 }
+type Look = Pick<Shape, 'rgb' | 'stroke' | 'strokeW'>
+
+const ZERO: Vec3 = [0, 0, 0]
+const moved = (b: Box, d: Vec3): Box => ({
+  min: [b.min[0] + d[0], b.min[1] + d[1], b.min[2] + d[2]],
+  max: [b.max[0] + d[0], b.max[1] + d[1], b.max[2] + d[2]],
+})
+
+// The face part id a piece of hardware's faces carry.
+export const hwPart = (id: string): string => `hw:${id}`
+
+// ── Colour ──────────────────────────────────────────────────────────────────
+
+// A CSS colour as speciesColor writes it (#rrggbb, #rgb or hsl()), as rgb.
+function cssRgb(css: string): RGB {
+  const s = css.trim()
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s)
+  if (hex) {
+    const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1]
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB
+  }
+  const hsl = /^hsl\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)$/i.exec(s)
+  if (hsl) {
+    const [H, S, L] = [Number(hsl[1]), Number(hsl[2]) / 100, Number(hsl[3]) / 100]
+    const a = S * Math.min(L, 1 - L)
+    const f = (n: number): number => {
+      const k = (n + H / 30) % 12
+      return Math.round(255 * (L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+    }
+    return [f(0), f(8), f(4)]
+  }
+  return [214, 193, 147] // never met: speciesColor writes one of the two
+}
+
+// A wood's colour (its frame parts; a panel is PANEL_TONE of it).
+export function woodRgb(species: string): RGB {
+  return cssRgb(speciesColor(species))
+}
+
+const panelRgb = (species: string): RGB => woodRgb(species).map((c) => c * PANEL_TONE) as RGB
+
+// How a shape is drawn: picked, lit, hovered or plain (digest §7.3).
+export function paint(base: RGB, who: { part: string } | { hw: string }, o: DoorDrawOpts): Look {
+  const part = 'part' in who ? who.part : null
+  const hw = 'hw' in who ? who.hw : null
+  const picked = (part !== null && o.pick?.part === part) || (hw !== null && o.pick?.hw === hw)
+  if (picked) return { rgb: [...PICK_RGB], stroke: VIOLET, strokeW: 1.7 }
+  if (part !== null && o.lit.has(part)) return { rgb: mix(base, PICK_RGB, 0.55), stroke: LIT, strokeW: 1.4 }
+  if (o.hoverPart !== null && o.hoverPart === (hw !== null ? hwPart(hw) : part)) return { rgb: base, stroke: HOVER, strokeW: 1.5 }
+  return { rgb: base, stroke: shade(base, 0.48), strokeW: 0.8 }
+}
+
+// Fills the face hardware would drop on.
+export function markDrop(faces: Face[], drop: DoorDrawOpts['dropFace']): Face[] {
+  if (drop) for (const f of faces) if (f.part === drop.part && f.axis === drop.axis && f.sign === drop.sign) f.fill = DROP_FILL
+  return faces
+}
+
+// ── Hardware ────────────────────────────────────────────────────────────────
+
+// Every piece of hardware at the engine's box, moved as the board it sits on was moved. One the
+// engine can't place (its board is gone) is left out.
+export function hardwareShapes(model: Model, o: DoorDrawOpts, offsetOf: (boardId: string) => Vec3): Shape[] {
+  const out: Shape[] = []
+  for (const p of model.hardware ?? []) {
+    let hb: ReturnType<typeof hardwareBox>
+    try {
+      hb = hardwareBox(model, p)
+    } catch {
+      continue
+    }
+    const d = offsetOf(p.on)
+    const c: Vec3 = [hb.center[0] + d[0], hb.center[1] + d[1], hb.center[2] + d[2]]
+    const { axis } = nearestAxis(hb.normal)
+    const across = ([0, 1, 2] as const).filter((i) => i !== axis)[0]
+    const part = hwPart(p.id)
+    const faces = ROUND.has(p.type.kind)
+      ? prismFaces(c, axis, hb.size[across] / 2, hb.size[axis], 20, part)
+      : boxFaces(
+          [c[0] - hb.size[0] / 2, c[1] - hb.size[1] / 2, c[2] - hb.size[2] / 2],
+          [c[0] + hb.size[0] / 2, c[1] + hb.size[1] / 2, c[2] + hb.size[2] / 2],
+          part,
+        )
+    out.push({ id: p.id, kind: 'hw', faces, ...paint(METAL_RGB, { hw: p.id }, o) })
+  }
+  return out
+}
+
+// ── Parts ───────────────────────────────────────────────────────────────────
+
+const overlaps = (a: Box, b: Box): boolean =>
+  [0, 1, 2].every((i) => a.min[i] < b.max[i] - 1e-9 && b.min[i] < a.max[i] - 1e-9)
+
+// What shows of each part: its box, but a rail's only as far as the stiles' faces.
+function bodies(door: Door): Map<string, Box> {
+  const stiles = door.parts.filter((p) => p.role === 'stile')
+  const out = new Map<string, Box>()
+  for (const p of door.parts) {
+    const min: Vec3 = [...p.box.min]
+    const max: Vec3 = [...p.box.max]
+    if (p.role === 'rail') {
+      for (const s of stiles) {
+        if (!overlaps(p.box, s.box)) continue
+        if (s.box.min[0] + s.box.max[0] < p.box.min[0] + p.box.max[0]) min[0] = Math.max(min[0], s.box.max[0])
+        else max[0] = Math.min(max[0], s.box.min[0])
+      }
+    }
+    out.set(p.id, { min, max })
+  }
+  return out
+}
+
+// How far each part moves when the door is pulled apart (digest §2.7).
+function apartOffsets(model: Model, door: Door, apart: boolean): (p: DoorPart) => Vec3 {
+  if (!apart || door.kind !== 'frame') return () => ZERO
+  const deepest = Math.max(0, ...door.rails.map((r) => railEnd(model, door, r)?.lay.depth ?? 0))
+  const dx = deepest + APART_GAP
+  const dz = door.size[2] + APART_GAP
+  return (p) => {
+    if (p.role === 'stile') return p.which === 'left' ? [-dx, 0, 0] : [dx, 0, 0]
+    if (p.role === 'panel') return [0, 0, dz]
+    return ZERO
+  }
+}
+
+const rect = (axis: 0 | 1 | 2, at: number, range: Record<number, [number, number]>): Vec3[] => {
+  const j = (axis + 1) % 3
+  const k = (axis + 2) % 3
+  return [
+    [range[j][0], range[k][0]],
+    [range[j][1], range[k][0]],
+    [range[j][1], range[k][1]],
+    [range[j][0], range[k][1]],
+  ].map(([pj, pk]) => {
+    const p: Vec3 = [0, 0, 0]
+    p[axis] = at
+    p[j] = pj
+    p[k] = pk
+    return p
+  })
+}
+
+// The board's edge grooves, as darker strips on the faces they are cut in: as wide as the
+// groove, where it sits across the thickness, the length of what shows.
+function grooveDecals(part: string, board: Board, b: Box, rgb: RGB): Shape[] {
+  const { axes } = worldOBB(board)
+  const thick = nearestAxis(axes[2]).axis
+  const out: Shape[] = []
+  board.edge_grooves.forEach((g, i) => {
+    const local = g.edge === 'left' || g.edge === 'right' ? 0 : 1
+    const outward = g.edge === 'right' || g.edge === 'top' ? 1 : -1
+    const { axis, sign } = nearestAxis([axes[local][0] * outward, axes[local][1] * outward, axes[local][2] * outward])
+    if (axis === thick) return
+    const along = 3 - axis - thick
+    const mid = (b.min[thick] + b.max[thick]) / 2 + g.offset * axes[2][thick]
+    const range: Record<number, [number, number]> = {
+      [along]: [b.min[along], b.max[along]],
+      [thick]: [mid - g.width / 2, mid + g.width / 2],
+    }
+    const n: Vec3 = [0, 0, 0]
+    n[axis] = sign
+    out.push({
+      id: `${part}:groove:${i}`,
+      kind: 'part',
+      faces: [{ pts: rect(axis, sign > 0 ? b.max[axis] : b.min[axis], range), n, part, axis, sign }],
+      rgb: rgb.map((c) => c * DECAL_TONE) as RGB,
+      stroke: 'none',
+      strokeW: 0,
+    })
+  })
+  return out
+}
+
+// A glued-up board's joints between its strips, along the grain, on its two faces.
+function glueDecals(part: string, board: Board, b: Box, rgb: RGB): Shape[] {
+  const strips = board.glue_up?.strips ?? 1
+  if (!(strips > 1)) return []
+  const { axes } = worldOBB(board)
+  const thick = nearestAxis(axes[2]).axis
+  const grain = nearestAxis(axes[board.grain === 'x' ? 0 : 1]).axis
+  if (grain === thick) return []
+  const across = 3 - thick - grain
+  return ([1, -1] as const).map((sign) => {
+    const at = sign > 0 ? b.max[thick] : b.min[thick]
+    const n: Vec3 = [0, 0, 0]
+    n[thick] = sign
+    const faces: Face[] = []
+    for (let s = 1; s < strips; s++) {
+      const p0: Vec3 = [0, 0, 0]
+      p0[thick] = at
+      p0[across] = b.min[across] + ((b.max[across] - b.min[across]) * s) / strips
+      p0[grain] = b.min[grain]
+      const p1: Vec3 = [...p0]
+      p1[grain] = b.max[grain]
+      faces.push({ pts: [p0, p1], n, part, axis: thick, sign })
+    }
+    return { id: `${part}:glue:${sign}`, kind: 'part' as const, faces, rgb, stroke: shade(rgb, DECAL_TONE), strokeW: 0.9 }
+  })
+}
+
+// ── Tenons ──────────────────────────────────────────────────────────────────
+
+// The boxes a rail's ends carry, from the engine's layout of the rail (the right end is the
+// left's mirror): each tenon band as deep as the mortise, the haunch (and the stub between
+// double tenons) as long as the model says the haunch runs, all as thick as the tenon, centred
+// where rail and stile overlap. `b` is the rail as drawn: its ends are the shoulders. A loose
+// tenon runs as far back into the rail, unless pulled apart (it is glued into the rail first).
+function tenonBoxes(door: Door, end: RailEnd, b: Box, apart: boolean): (Box & { loose: boolean })[] {
+  const { lay } = end
+  const rail = door.partById[end.board.id]?.box ?? b
+  const stile = door.partById[end.stile.id]?.box ?? rail
+  const mid = (Math.max(rail.min[2], stile.min[2]) + Math.min(rail.max[2], stile.max[2])) / 2
+  const z: [number, number] = [mid - lay.tenonThk / 2, mid + lay.tenonThk / 2]
+  const bands = lay.tenonBands.map((y) => ({ y, len: lay.depth }))
+  const hd = haunchDepth(end)
+  if (lay.haunchBand && hd !== null) {
+    bands.push({ y: lay.haunchBand, len: hd })
+    if (lay.gapBand) bands.push({ y: lay.gapBand, len: hd })
+  }
+  return bands.flatMap(({ y, len }) => {
+    const back = lay.loose && !apart ? len : 0
+    return [
+      { min: [b.min[0] - len, y[0], z[0]] as Vec3, max: [b.min[0] + back, y[1], z[1]] as Vec3, loose: lay.loose },
+      { min: [b.max[0] - back, y[0], z[0]] as Vec3, max: [b.max[0] + len, y[1], z[1]] as Vec3, loose: lay.loose },
+    ]
+  })
+}
+
+// The picked rail's tenons, hidden in the stiles: every edge of each, for the stage to dash.
+function hiddenTenons(model: Model, door: Door, o: DoorDrawOpts, drawn: Map<string, Box>): [Vec3, Vec3][] {
+  const id = o.pick?.part
+  if (o.apart || !id || door.partById[id]?.role !== 'rail') return []
+  const rail = door.rails.find((r) => r.ids.includes(id))
+  const end = rail && railEnd(model, door, rail, id)
+  const b = drawn.get(id)
+  if (!end || !b) return []
+  return tenonBoxes(door, end, b, false).flatMap((t) => boxEdges(t.min, t.max))
+}
+
+// ── The door ────────────────────────────────────────────────────────────────
+
+export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing {
+  const body = bodies(door)
+  const offset = apartOffsets(model, door, o.apart)
+  const drawn = new Map<string, Box>()
+  const shapes: Shape[] = []
+  const decals: Shape[] = []
+
+  for (const p of door.parts) {
+    const b = moved(body.get(p.id) ?? p.box, offset(p))
+    drawn.set(p.id, b)
+    const look = paint(p.role === 'panel' ? panelRgb(p.board.species) : woodRgb(p.board.species), { part: p.id }, o)
+    shapes.push({ id: p.id, kind: 'part', faces: markDrop(boxFaces(b.min, b.max, p.id), o.dropFace), ...look })
+    decals.push(...grooveDecals(p.id, p.board, b, look.rgb), ...glueDecals(p.id, p.board, b, look.rgb))
+  }
+
+  if (o.apart && door.kind === 'frame') {
+    for (const rail of door.rails) {
+      for (const id of rail.ids) {
+        const end = railEnd(model, door, rail, id)
+        const b = drawn.get(id)
+        if (!end || !b) continue
+        const wood = woodRgb(door.partById[id].board.species)
+        tenonBoxes(door, end, b, true).forEach((t, i) => {
+          shapes.push({
+            id: `${id}:t${i}`,
+            kind: t.loose ? 'loose' : 'tenon',
+            faces: boxFaces(t.min, t.max, id),
+            ...paint(t.loose ? LOOSE_RGB : wood, { part: id }, o),
+          })
+        })
+      }
+    }
+  }
+
+  shapes.push(...hardwareShapes(model, o, (boardId) => {
+    const p = door.partById[boardId]
+    return p ? offset(p) : ZERO
+  }))
+
+  const badges: DoorDrawing['badges'] = []
+  for (const p of door.parts) {
+    const note = (door.partById[p.source] ?? p).board.shape_note // a copy or mirror shows its source's
+    const b = drawn.get(p.id)
+    if (!note || !b) continue
+    badges.push({ part: p.id, at: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.max[2]], text: `Shaped later: ${note}` })
+  }
+
+  return { shapes, hidden: hiddenTenons(model, door, o, drawn), decals, badges }
+}
