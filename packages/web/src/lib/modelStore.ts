@@ -276,8 +276,15 @@ export const useModelStore = create<ModelState>((set, get) => {
       return false
     }
 
-    // Not an OpResult: the route's 404 body, { error: 'not found' } — the piece was deleted.
+    // Not an OpResult. The route's 404 body, { error: 'not found' }: the piece was deleted.
+    // Anything else (the server's 500 handler answers { error: message }) left the batch
+    // unapplied on a piece that is still there: take the server's model, with its words.
     if (!Array.isArray(result.errors)) {
+      const { error } = result as unknown as { error?: unknown }
+      if (error !== 'not found') {
+        await resync(modelId, before, { error: typeof error === 'string' ? error : 'request failed' })
+        return false
+      }
       generations.set(modelId, generation(modelId) + 1)
       set((s) => ({ histories: without(s.histories, modelId) }))
       if (get().modelId === modelId) set({ error: 'This piece was deleted.' })

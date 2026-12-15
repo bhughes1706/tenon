@@ -221,6 +221,26 @@ describe('when the server turns a post down', () => {
     expect(store().saving).toBe(false)
   })
 
+  it('any other body that is not an OpResult (a 500): reloads the server model with the server’s words', async () => {
+    const model = starter('Three-panel door')
+    const server = clone(model)
+    post.mockResolvedValue({ error: 'FOREIGN KEY constraint failed' } as unknown as OpResult)
+    refetch.mockResolvedValue(server)
+    useModelStore.setState({ modelId: 'mdl_a', model, undoStack: [entry(4.75, 5)], redoStack: [entry(5, 5.5)] })
+
+    const ok = await store().dispatch(setStile(5.25))
+
+    expect(ok).toBe(false)
+    expect(refetch).toHaveBeenCalledWith('mdl_a')
+    expect(store().model).toBe(server)
+    expect(store().error).toBe('FOREIGN KEY constraint failed')
+    expect(store().error).not.toBe('This piece was deleted.')
+    expect(store().undoStack).toEqual([])
+    expect(store().redoStack).toEqual([])
+    expect(store().commit.kind).toBe('remote')
+    expect(store().saving).toBe(false)
+  })
+
   it('a network failure: reloads the server model, says why, clears history', async () => {
     const model = starter('Three-panel door')
     const server = clone(model)
