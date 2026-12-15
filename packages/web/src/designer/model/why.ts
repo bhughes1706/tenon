@@ -243,10 +243,16 @@ function endKind(ctx: Ctx, jointId: string): EndKind {
   return p.twin ? 'twin' : 'mt'
 }
 
+// The ends whose number the engine reads from the anchor's links (rules/hidden.ts): a stub's
+// groove depth and a through tenon's anchor width. A tenon's length is read from each joint's
+// own links, so it is never borrowed.
+const ANCHOR_NUMBERED: readonly EndKind[] = ['stub', 'through']
+
 // What each end of a span hides in its mate: one token per engagement, captioned by the joint's
-// kind. A number right after an engagement is the number it follows. A mirrored anchor follows
-// its source's numbers (its dims and grooves are its source's), so the right stile's end takes
-// the left stile's stile_w or groove_d when the explain names it only there.
+// kind. A number right after an engagement is the number it follows. For a stub or a through
+// tenon, a mirrored anchor follows its source's numbers (its dims and grooves are its source's),
+// so the right stile's end takes the left stile's stile_w or groove_d when the explain names it
+// only there.
 function engagementTerms(ctx: Ctx, ax: AxisExplain): Signed[] {
   const ends: { e: Term<'engagement'>; n: Term<'number'> | null }[] = []
   ax.terms.forEach((t, k) => {
@@ -261,9 +267,15 @@ function engagementTerms(ctx: Ctx, ax: AxisExplain): Signed[] {
   const mirrors = (a: Board | undefined, b: Board | undefined): boolean =>
     !!a && !!b && ((a.place?.kind === 'mirror' && a.place.of === b.id) || (b.place?.kind === 'mirror' && b.place.of === a.id))
   for (const end of ends) {
-    if (end.n) continue
+    const kind = endKind(ctx, end.e.joint)
+    if (end.n || !ANCHOR_NUMBERED.includes(kind)) continue
     const twin = ends.find(
-      (o) => o !== end && o.n && Math.abs(o.e.value - end.e.value) < 1e-9 && mirrors(anchorAt(end.e.end), anchorAt(o.e.end)),
+      (o) =>
+        o !== end &&
+        o.n &&
+        endKind(ctx, o.e.joint) === kind &&
+        Math.abs(o.e.value - end.e.value) < 1e-9 &&
+        mirrors(anchorAt(end.e.end), anchorAt(o.e.end)),
     )
     if (twin) end.n = twin.n
   }
@@ -435,7 +447,17 @@ export function haunchWhy(model: Model, door: Door, which: 'top' | 'bottom'): Wh
 // How far the panel sits in its groove at its driest: the groove depth less half the movement
 // (fitPanel's bearing). The movement drills to the shrinkage sum, rounded up to 1/16″: the
 // opening across the grain × the species' shrinkage ÷ 30 (fibre saturation) × the seasonal swing.
-export function bearingWhy(fitted: FittedPanel, opening: number, shrinkPct: number, swing: number): Why {
+// `grooveKey` is the number the stile groove's depth follows (groove_d), or null when it follows
+// none: then the groove depth is a follows token.
+export function bearingWhy(
+  fitted: FittedPanel,
+  opening: number,
+  shrinkPct: number,
+  swing: number,
+  grooveKey: string | null,
+): Why {
+  const depth = fitted.grooveDepth
+  const groove = grooveKey === null ? follows(depth, 'groove depth') : yours(depth, 'groove depth', grooveKey)
   const movement: Why = {
     title: 'Movement, rounded up to 1/16″',
     result: fitted.movement,
@@ -455,7 +477,7 @@ export function bearingWhy(fitted: FittedPanel, opening: number, shrinkPct: numb
     result: fitted.bearing,
     unit: 'in',
     tokens: [
-      yours(fitted.grooveDepth, 'groove depth', 'groove_d'),
+      groove,
       op('−'),
       follows(fitted.movement, 'movement', movement),
       op('÷'),

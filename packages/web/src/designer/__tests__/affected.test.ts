@@ -25,6 +25,10 @@ describe('partsUsing', () => {
     expect(parts).not.toContain('brd_stile_l')
   })
 
+  it("the door's thickness: stiles, rails, and the panels, which move to stay centred", () => {
+    expect(sorted(partsUsing(m, 'size.2'))).toEqual(sorted([...STILES, ...RAILS, ...PANELS]))
+  })
+
   it('the stile width: stiles, rails and panels', () => {
     expect(sorted(partsUsing(m, 'stile_w'))).toEqual(sorted([...STILES, ...RAILS, ...PANELS]))
   })

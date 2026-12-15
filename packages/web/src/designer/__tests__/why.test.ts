@@ -178,6 +178,16 @@ describe('railLengthWhy', () => {
     expect(bw.result).toBe(32)
     expect(brief(bw.tokens)).toEqual([F(32, 'between the stiles'), '+', C(0, 'butt joint', 'in'), '+', C(0, 'butt joint', 'in')])
   })
+
+  it("a tenon's length is each joint's own: an unlinked right end is not tenon_len's", () => {
+    // the right joint keeps its 3″ depth but no longer follows tenon_len
+    const unlinked = read(change(m, [{ op: 'set_links', target: 'jnt_top_r', links: { 'params.depth': null } }]))
+    expect(unlinked.model.joints.find((j) => j.id === 'jnt_top_r')?.links['params.depth']).toBeUndefined()
+    const w = railLengthWhy(unlinked.model, unlinked.explain, unlinked.door, 'brd_rail_top')
+    expect(w.result).toBe(38)
+    expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', Y(3, 'tenon', 'tenon_len'), '+', F(3, 'tenon')])
+    expect(numTok(w, 2).key).toBeUndefined()
+  })
 })
 
 describe('whyForAxis on the door', () => {
@@ -280,15 +290,23 @@ describe('bearingWhy', () => {
   const fitted = fitPanel(panel, OAK, 4)
 
   it('the groove depth less half the movement', () => {
-    const w = bearingWhy(fitted, panel.dims.w, 10.5, 4)
+    const w = bearingWhy(fitted, panel.dims.w, 10.5, 4, 'groove_d')
     expect(w.title).toBe('In the groove at its driest')
     expect(w.result).toBe(11 / 32)
     expect(brief(w.tokens)).toEqual([Y(0.5, 'groove depth', 'groove_d'), '−', F(5 / 16, 'movement'), '÷', C(2)])
     expect(evaluate(w.tokens)).toBe(w.result)
   })
 
+  it('a groove depth that follows no number is a follows token, with no key', () => {
+    const w = bearingWhy(fitted, panel.dims.w, 10.5, 4, null)
+    expect(w.result).toBe(11 / 32)
+    expect(brief(w.tokens)).toEqual([F(0.5, 'groove depth'), '−', F(5 / 16, 'movement'), '÷', C(2)])
+    expect(numTok(w, 0).key).toBeUndefined()
+    expect(numTok(w, 0).why ?? null).toBeNull()
+  })
+
   it('the movement drills to the shrinkage sum; across the grain drills no further', () => {
-    const mv = drill(bearingWhy(fitted, panel.dims.w, 10.5, 4), 1)
+    const mv = drill(bearingWhy(fitted, panel.dims.w, 10.5, 4, 'groove_d'), 1)
     expect(mv.title).toBe('Movement, rounded up to 1/16″')
     expect(mv.result).toBe(5 / 16)
     expect(brief(mv.tokens)).toEqual([
