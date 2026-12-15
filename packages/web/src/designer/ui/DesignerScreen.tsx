@@ -11,6 +11,8 @@ import { useModelStore } from '../../lib/modelStore.js'
 import { boardDimKey } from '../drawing/dims.js'
 import { useScreenStore } from '../screenStore.js'
 import { Card } from './Card.js'
+import { ChangeStrip } from './ChangeStrip.js'
+import { CutPanel } from './CutPanel.js'
 import { NumbersColumn, rowKeys } from './NumbersColumn.js'
 import { dismissRefusals } from './Refusal.js'
 import { Stage } from './Stage.js'
@@ -45,6 +47,8 @@ export function DesignerScreen() {
         <Stage />
         <aside className="side" aria-label="The picked part and the cut list">
           <Card />
+          <CutPanel />
+          <ChangeStrip />
         </aside>
       </div>
       <footer className="tray" aria-label="Hardware to place" />
