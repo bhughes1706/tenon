@@ -1,0 +1,51 @@
+// How the screen moves between the whole door, a picked part and a joint up close (digest §2.4,
+// §3.1, §2.15): each move's state in one place, so every way in and out does the same.
+//   - Picking (on the drawing, from the cut list, from the hardware list) and going back to the
+//     whole piece close the close-up, the why popover, the note editor and any input.
+//   - Opening a joint up close turns it to the corner and closes the why popover, any input, the
+//     armed hardware and any refusal. How it is shown (apart, together, cut in half) stays from
+//     last time.
+//   - Leaving the close-up ("Whole door", the card's link, Escape, reaching for hardware) keeps
+//     the pick.
+// None of these is an undo step: they change only the screen's own state.
+
+import { useModelStore } from '../../lib/modelStore.js'
+import type { RailWhich } from '../model/door.js'
+import { useScreenStore } from '../screenStore.js'
+import type { ScreenState } from '../screenStore.js'
+
+// How a close-up opens (digest §3.1): turned to the corner, a little from above.
+export const CLOSE_UP_VIEW = { yaw: -32, pitch: 22 } as const
+
+const screen = () => useScreenStore.getState()
+
+// OK, and Escape: both refusals go (the screen's and the engine's), and the row loses its mark.
+export function dismissRefusals(): void {
+  screen().set({ localRefusal: null, refusalKey: null })
+  const store = useModelStore.getState()
+  if (store.refusal) store.dismissRefusal()
+}
+
+// `which` rail's joint up close, from the corner. The caller knows the door has that rail.
+export function openJoint(which: RailWhich): void {
+  dismissRefusals()
+  screen().set({ joint: { which, ...CLOSE_UP_VIEW }, why: null, editing: null, armed: null })
+}
+
+// Back to the whole door, the pick kept. The hardware tray calls this when an item is reached for.
+export function leaveCloseUp(): void {
+  screen().set({ joint: null, why: null, editing: null })
+}
+
+function pick(p: ScreenState['pick']): void {
+  screen().set({ pick: p, why: null, noteEdit: false, editing: null, joint: null })
+}
+
+export const pickPart = (id: string): void => pick({ part: id })
+export const pickHardware = (id: string): void => pick({ hw: id })
+// Nothing picked: the whole piece.
+export const unpick = (): void => pick(null)
+
+// A person who asked for less motion gets no flash and no easing.
+export const reducedMotion = (): boolean =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches

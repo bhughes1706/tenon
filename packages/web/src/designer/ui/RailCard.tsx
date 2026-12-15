@@ -1,7 +1,8 @@
 // What a picked rail's card holds (digest §4.3): how both ends are joined, as five buttons that say
 // what each adds to the rail, "See this joint up close", and for a middle rail how many there are.
 // Choosing a joint is one commit (the rules copy it to every rail of the kind), and then the joint
-// opens up close. The sizes shown are the door's own numbers; the engine works out every length.
+// opens up close (useChooseJoint, which the close-up's card shares). The sizes shown are the
+// door's own numbers; the engine works out every length.
 
 import type { Model } from '@tenon/core'
 import { grooveOf } from '../model/joinery.js'
@@ -10,16 +11,17 @@ import type { Door, JointKind, RailWhich } from '../model/door.js'
 import { doorThrough, jointKindOps, stepMiddleRailsOps, tenonLen } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
-import { CLOSE_UP_VIEW, MID_RAILS_EDIT, stileWidth, useNumberActions } from './NumbersColumn.js'
-import { dismissRefusals } from './Refusal.js'
+import { MID_RAILS_EDIT, stileWidth, useNumberActions } from './NumbersColumn.js'
+import { openJoint } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
 
-export const JOINT_KINDS: readonly { key: JointKind; label: string }[] = [
-  { key: 'mt', label: 'Tenon' },
-  { key: 'twin', label: 'Double tenons' },
-  { key: 'stub', label: 'Stub tenon' },
-  { key: 'loose', label: 'Loose tenon' },
-  { key: 'butt', label: 'Butt joint' },
+// The joints a rail can have: the rail card's labels, and the close-up's short ones.
+export const JOINT_KINDS: readonly { key: JointKind; label: string; short: string }[] = [
+  { key: 'mt', label: 'Tenon', short: 'Tenon' },
+  { key: 'twin', label: 'Double tenons', short: 'Double' },
+  { key: 'stub', label: 'Stub tenon', short: 'Stub' },
+  { key: 'loose', label: 'Loose tenon', short: 'Loose' },
+  { key: 'butt', label: 'Butt joint', short: 'Butt' },
 ]
 
 // A refusal of a tenon kind is about the tenon length; the other kinds have no number to blame.
@@ -68,10 +70,17 @@ export function JointIcon({ kind }: { kind: JointKind }) {
   )
 }
 
-// The joint up close, from the corner (digest §3.1): anything typed, any refusal and the why go.
-export function openJoint(which: RailWhich): void {
-  dismissRefusals()
-  useScreenStore.getState().set({ joint: { which, ...CLOSE_UP_VIEW }, why: null, editing: null, armed: null })
+// Choosing a rail's joint (digest §2.17, §3.1): the kind it has sends nothing; another is one
+// commit, its refusal about the tenon length for a tenon kind. Then the joint opens up close, if
+// the engine took it and no close-up is open: a choice made in the close-up leaves its view as
+// you turned it.
+export function useChooseJoint(): (which: RailWhich, current: JointKind, kind: JointKind) => void {
+  const edit = useDoorEdit()
+  return (which, current, kind) => {
+    const key = TENON_KINDS.includes(kind) ? 'tenon_len' : undefined
+    const took = current === kind || edit((m, d) => jointKindOps(m, d, which, kind), { key })
+    if (took && !useScreenStore.getState().joint) openJoint(which)
+  }
 }
 
 function MiddleRails({ count }: { count: number }) {
@@ -97,22 +106,16 @@ function MiddleRails({ count }: { count: number }) {
 }
 
 export function RailCard({ model, door, which }: { model: Model; door: Door; which: RailWhich }) {
-  const edit = useDoorEdit()
+  const choose = useChooseJoint()
   const rail = railOf(door, which)
   if (!rail) return null
-
-  // A joint the door already has only opens it; a new one opens it if the engine took it.
-  const choose = (kind: JointKind) => {
-    const key = TENON_KINDS.includes(kind) ? 'tenon_len' : undefined
-    if (rail.kind === kind || edit((m, d) => jointKindOps(m, d, which, kind), { key })) openJoint(which)
-  }
 
   return (
     <>
       <h3 className="ch">{which === 'mid' ? 'Both ends of every middle rail' : 'Both ends'}</h3>
       <div className="joints">
         {JOINT_KINDS.map(({ key, label }) => (
-          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(key)}>
+          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(which, rail.kind, key)}>
             <JointIcon kind={key} />
             <span>
               <span className="jl">{label}</span> <span className="ja">{jointAdds(model, door, key)}</span>

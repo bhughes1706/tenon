@@ -14,10 +14,10 @@ import { Card } from './Card.js'
 import { ChangeStrip } from './ChangeStrip.js'
 import { CutPanel } from './CutPanel.js'
 import { NumbersColumn, rowKeys } from './NumbersColumn.js'
-import { dismissRefusals } from './Refusal.js'
 import { Stage } from './Stage.js'
 import { Toast } from './Toast.js'
 import { TopBar } from './TopBar.js'
+import { dismissRefusals, leaveCloseUp } from './transitions.js'
 import { usePieceChanges } from './useCommit.js'
 import { designerData, useCutlistOpts } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
@@ -70,7 +70,7 @@ function escapeOne(): boolean {
   else if (s.shelfOpen) s.set({ shelfOpen: false })
   else if (s.armed) s.set({ armed: null })
   else if (s.noteEdit) s.set({ noteEdit: false })
-  else if (s.joint) s.set({ joint: null })
+  else if (s.joint) leaveCloseUp()
   else return false
   return true
 }

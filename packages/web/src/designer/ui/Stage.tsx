@@ -1,15 +1,18 @@
-// The middle of the screen (digest §1.3, §2.3–2.7, §2.13): the drawing of the piece with the stage
-// bar, the sizes on it, "shaped later" badges, the pins at a picked rail's ends and the hint, and
-// the refusal and the why popover over them. Ported from the approved mockup (M:283-340,
-// M:397-404, its pointer handlers and the whole-door part of renderVals).
+// The middle of the screen (digest §1.3, §2.3–2.7, §2.13, §3): the drawing of the piece with the
+// stage bar, the sizes on it, "shaped later" badges, the pins at a picked rail's ends and the hint,
+// and the refusal and the why popover over them; or, while a joint is up close, that joint with
+// the joint bar and its steppers. Ported from the approved mockup (M:283-371, M:397-404, its
+// pointer handlers and renderVals).
 //   - The drawing: a door through doorScene, any other model as plain boards (genericScene), each
-//     face a path that says its part, axis and sign; painted by stagePaths, sized by dims.ts.
-//   - Dragging turns it; a click on a part picks it, on the background unpicks. Hovering a number
-//     lights the parts it moves (partsUsing), hovering a cut row the row's boards.
+//     face a path that says its part, axis and sign; painted by stagePaths, sized by dims.ts. Up
+//     close: jointScene's solids, cut and hatched in half when asked, sized by jointDims.
+//   - Dragging turns it (up close, the close-up's own view); a click on a part picks it, on the
+//     background unpicks; up close a click only closes the why popover. Hovering a number lights
+//     the parts it moves (partsUsing), hovering a cut row the row's boards; up close nothing lights.
 //   - It fits the stage as D§2.6 says, measured by a ResizeObserver (772 × 756 while it measures
 //     nothing), and keeps its scale while a number is typed.
 //   - After an edit it eases from what it drew to the new drawing over 320 ms (tween), but not
-//     under reduced motion, nor from a door to something else.
+//     under reduced motion, nor from one kind of drawing to another.
 // A piece with no boards shows what to do instead. The stage has no Escape of its own: an input
 // on it cancels itself, and DesignerScreen has the screen's one Escape.
 
@@ -17,23 +20,29 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
-import { doorDims, placeLabels } from '../drawing/dims.js'
+import { doorDims, jointDims, placeLabels } from '../drawing/dims.js'
 import { HIDDEN_LINE, drawDoor } from '../drawing/doorScene.js'
 import type { DoorDrawOpts } from '../drawing/doorScene.js'
 import { drawGeneric } from '../drawing/genericScene.js'
-import { DOOR_PAD, boundsOf, cam, fitView, project, sortShapes } from '../drawing/projection.js'
-import type { Cam, Projected, Shape } from '../drawing/projection.js'
+import { jointScene } from '../drawing/jointScene.js'
+import type { JointMode } from '../drawing/jointScene.js'
+import { DOOR_PAD, JOINT_PAD, boundsOf, cam, fitView, project, sortShapes } from '../drawing/projection.js'
+import type { Cam, Pad, Projected, Shape } from '../drawing/projection.js'
 import { segPath, stagePaths } from '../drawing/stagePaths.js'
 import { TWEEN_MS, easeOut, tweenFrame } from '../drawing/tween.js'
 import type { Frame } from '../drawing/tween.js'
 import { partsUsing } from '../model/affected.js'
 import type { CutRowView } from '../model/cutView.js'
+import { railOf } from '../model/door.js'
 import type { Door, RailWhich } from '../model/door.js'
 import { useScreenStore } from '../screenStore.js'
-import { CLOSE_UP_VIEW } from './NumbersColumn.js'
-import { dismissRefusals, Refusal } from './Refusal.js'
+import type { ScreenState } from '../screenStore.js'
+import { JointBar } from './JointBar.js'
+import { closeUpTitle } from './JointCard.js'
+import { Refusal } from './Refusal.js'
 import { StageBar } from './StageBar.js'
 import { DimLines, StageLabels } from './StageLabels.js'
+import { openJoint, pickHardware, pickPart, reducedMotion, unpick } from './transitions.js'
 import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
 import { WhyPopover } from './WhyPopover.js'
@@ -43,19 +52,32 @@ const BG = '#E3E7EB'
 const CLICK_PX = 4 // a press that moves less than this is a click
 const YAW_PER_PX = 0.45 // degrees
 const PITCH_PER_PX = 0.35
-const PITCH = { min: -12, max: 88 }
+const PITCH = { door: { min: -12, max: 88 }, joint: { min: -70, max: 88 } }
 const HINT = {
   door: 'Drag to turn the door. Click a part to see its sizes, or the magnifier beside a joint size to see a joint up close.',
   rail: 'Drag to turn the door. The round buttons at the ends of the rail show its joint up close.',
+  joint: 'Drag to turn the joint. Dashed lines are hidden edges.',
 }
 const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', mid: 'middle rail' }
 
-type Drag = { x0: number; y0: number; yaw: number; pitch: number; moved: boolean; part: string | null }
+type Drag = {
+  x0: number
+  y0: number
+  yaw: number
+  pitch: number
+  moved: boolean
+  part: string | null
+  joint: RailWhich | null // the rail whose close-up the drag turns; null: the whole door
+}
 type Anim = { from: Frame; t0: number }
 
-const kindOf = (d: DesignerData): string => d.door?.kind ?? 'boards'
-const reducedMotion = (): boolean =>
-  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// The close-up on screen: the joint asked for, on a frame door that has its rail.
+const closeUpOf = (d: DesignerData, joint: ScreenState['joint']): ScreenState['joint'] =>
+  joint && d.door?.kind === 'frame' && railOf(d.door, joint.which) ? joint : null
+
+// What kind of drawing the piece makes: an edit eases only between two of a kind.
+const kindOf = (d: DesignerData, joint: ScreenState['joint']): string =>
+  `${d.door?.kind ?? 'boards'}|${closeUpOf(d, joint)?.which ?? ''}`
 
 // ── What is drawn ───────────────────────────────────────────────────────────
 
@@ -72,6 +94,15 @@ function frameOf(d: DesignerData, o: DoorDrawOpts): Frame | null {
   if (!model || !result) return null
   const drawing = door ? drawDoor(model, door, o) : drawGeneric(model, o)
   return { ...drawing, dims: doorDims(model, door, result.explain, o.pick, o.apart) }
+}
+
+// A rail's joint up close: its solids and hidden lines, and the close-up's sizes and steppers.
+function jointFrameOf(d: DesignerData, which: RailWhich, mode: JointMode, c: Cam): Frame | null {
+  const { model, door } = d
+  if (!model || !door) return null
+  const scene = jointScene(model, door, which, mode, d.species, d.swing, c)
+  const dims = jointDims(model, door, which, mode, scene, d.species, d.swing)
+  return { shapes: scene.shapes, hidden: scene.dashed, decals: [], badges: [], dims }
 }
 
 // The round buttons at a picked rail's two ends, on its front face, half way up.
@@ -112,11 +143,11 @@ function useStageSize(ref: RefObject<HTMLElement>): { w: number; h: number } {
 
 // Where the drawing sits (D§2.6): its scale is kept from one drawing to the next, so typing a
 // number doesn't make it jump, unless it no longer fits or could grow 1.8× (fitView). A new
-// `epoch` fits it afresh.
-function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch: string): Projected {
+// `epoch` fits it afresh. `pad`: the room kept round the whole door, or round a close-up.
+function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch: string, pad: Pad): Projected {
   const kept = useRef<{ s: number; epoch: string } | null>(null)
   const prev = kept.current?.epoch === epoch ? kept.current.s : undefined
-  const pr = fitView(ordered, c, stage, DOOR_PAD, prev)
+  const pr = fitView(ordered, c, stage, pad, prev)
   useLayoutEffect(() => {
     kept.current = { s: pr.s, epoch }
   })
@@ -160,10 +191,11 @@ export function Stage() {
       useModelStore.subscribe((s, prev) => {
         if (s.commit.n === prev.commit.n || s.model === prev.model) return
         const was = drawn.current
+        const kind = kindOf(designerData(s.model, optsRef.current), useScreenStore.getState().joint)
         if (s.commit.kind !== 'edit') {
           setAnim(null)
           setRefits((n) => n + 1)
-        } else if (!was || reducedMotion() || was.kind !== kindOf(designerData(s.model, optsRef.current))) {
+        } else if (!was || reducedMotion() || was.kind !== kind) {
           setAnim(null)
         } else {
           const t0 = performance.now()
@@ -186,23 +218,28 @@ export function Stage() {
     return () => cancelAnimationFrame(id)
   }, [anim])
 
-  const c = useMemo(() => cam(view.yaw, view.pitch), [view])
+  const closeUp = closeUpOf(data, joint)
+  const which = closeUp?.which ?? null
+  const turn = closeUp ?? view
+  const c = useMemo(() => cam(turn.yaw, turn.pitch), [turn.yaw, turn.pitch])
   const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? []), [model, hoverNum, hoverRow, data.cutRows])
-  const target = useMemo(
-    () => frameOf(data, { apart, pick, hoverPart, lit, dropFace: null, cam: c }),
-    [data, apart, pick, hoverPart, lit, c],
+  const jointFrame = useMemo(() => (which ? jointFrameOf(data, which, jointMode, c) : null), [data, which, jointMode, c])
+  const doorFrame = useMemo(
+    () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace: null, cam: c })),
+    [data, which, apart, pick, hoverPart, lit, c],
   )
+  const target = jointFrame ?? doorFrame
   const e = anim ? easeOut((now - anim.t0) / TWEEN_MS) : 1
   const frame = target && anim && e < 1 ? tweenFrame(anim.from, target, e) : target
   const ordered = useMemo(() => (frame ? sortShapes(frame.shapes, c) : []), [frame, c])
-  const pr = useFit(ordered, c, stage, `${refits}|${stage.w}x${stage.h}|${joint?.which ?? ''}|${jointMode}`)
+  const pr = useFit(ordered, c, stage, `${refits}|${stage.w}x${stage.h}|${which ?? ''}|${jointMode}`, which ? JOINT_PAD : DOOR_PAD)
   useLayoutEffect(() => {
-    drawn.current = frame ? { frame, kind: kindOf(data) } : null
+    drawn.current = frame ? { frame, kind: kindOf(data, joint) } : null
   })
 
   const typing = editing && 'key' in editing && editing.src === 'draw' ? (editing.lid ?? null) : null
-  const placed = frame ? placeLabels(frame.dims, ordered, c, pr, stage, { editing: typing }) : []
-  const pins = frame ? pinsOf(door, frame, pick, joint !== null, c, pr) : []
+  const placed = frame ? placeLabels(frame.dims, ordered, c, pr, stage, { joint: which !== null, editing: typing }) : []
+  const pins = frame ? pinsOf(door, frame, pick, which !== null, c, pr) : []
   const screen = () => useScreenStore.getState()
 
   // ── Turning and picking (the mockup's onStage* handlers) ──
@@ -217,8 +254,8 @@ export function Stage() {
         // a pointer that is already gone
       }
     }
-    const { yaw, pitch } = screen().view
-    drag.current = { x0: ev.clientX, y0: ev.clientY, yaw, pitch, moved: false, part: partOf(ev.target) }
+    const { yaw, pitch } = turn
+    drag.current = { x0: ev.clientX, y0: ev.clientY, yaw, pitch, moved: false, part: partOf(ev.target), joint: which }
   }
   const onMove = (ev: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current
@@ -229,10 +266,14 @@ export function Stage() {
       const first = !d.moved
       d.moved = true
       if (first) setDragging(true)
-      const pitch = Math.max(PITCH.min, Math.min(PITCH.max, d.pitch + dy * PITCH_PER_PX))
-      screen().set({ view: { yaw: d.yaw + dx * YAW_PER_PX, pitch }, ...(first ? { why: null } : {}) })
+      const held = d.joint ? PITCH.joint : PITCH.door
+      const to = { yaw: d.yaw + dx * YAW_PER_PX, pitch: Math.max(held.min, Math.min(held.max, d.pitch + dy * PITCH_PER_PX)) }
+      const why = first ? { why: null } : {}
+      if (!d.joint) screen().set({ view: to, ...why })
+      else if (screen().joint?.which === d.joint) screen().set({ joint: { which: d.joint, ...to }, ...why })
       return
     }
+    if (which) return // up close, parts don't light
     const part = partOf(ev.target)
     if (part !== screen().hoverPart) screen().set({ hoverPart: part })
   }
@@ -244,9 +285,11 @@ export function Stage() {
       setDragging(false)
       return
     }
-    if (d.part?.startsWith('hw:')) screen().set({ pick: { hw: d.part.slice(3) }, why: null, editing: null })
-    else if (d.part) screen().set({ pick: { part: d.part }, why: null, noteEdit: false, editing: null, joint: null })
-    else screen().set({ pick: null, why: null, editing: null })
+    if (d.joint) {
+      if (screen().why) screen().set({ why: null }) // up close a click picks nothing
+    } else if (d.part?.startsWith('hw:')) pickHardware(d.part.slice(3))
+    else if (d.part) pickPart(d.part)
+    else unpick()
   }
   const onLeave = () => {
     if (screen().hoverPart !== null) screen().set({ hoverPart: null })
@@ -255,12 +298,6 @@ export function Stage() {
     drag.current = null
     setDragging(false)
   }
-  // A pin: the rail's joint up close, from the corner (digest §3.1).
-  const openJoint = (which: RailWhich) => {
-    dismissRefusals()
-    screen().set({ joint: { which, ...CLOSE_UP_VIEW }, why: null, editing: null, armed: null })
-  }
-
   const empty = !loading && model !== null && model.boards.length === 0
   const draws = frame !== null && !empty
   return (
@@ -273,7 +310,11 @@ export function Stage() {
             height={stage.h}
             viewBox={`0 0 ${stage.w} ${stage.h}`}
             role="img"
-            aria-label={`Drawing of the ${model.name.toLowerCase()}. Drag to turn it; click a part to pick it.`}
+            aria-label={
+              which
+                ? `Close-up of the ${closeUpTitle(which).toLowerCase()}. Drag to turn it.`
+                : `Drawing of the ${model.name.toLowerCase()}. Drag to turn it; click a part to pick it.`
+            }
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}
@@ -325,9 +366,9 @@ export function Stage() {
               </button>
             )
           })}
-          <StageBar onRefit={refit} />
+          {which && door ? <JointBar door={door} which={which} onRefit={refit} /> : <StageBar onRefit={refit} />}
           <div className="hint">
-            <span>{pins.length > 0 ? HINT.rail : HINT.door}</span>
+            <span>{which ? HINT.joint : pins.length > 0 ? HINT.rail : HINT.door}</span>
           </div>
         </>
       )}

@@ -1,7 +1,8 @@
 // "What you'll cut" (digest §1.5, §5), under the card in the side column: the cut list as a table,
 // the board feet, the stile's story stick, the hardware on the door and the seasonal swing the
 // panels were sized for. The rows are model/cutView's, from the engine's cut list; this only draws
-// them and takes clicks. A row's name picks its part; hovering a row lights its boards on the
+// them and takes clicks. A row's name picks its part as a click on the drawing does (the close-up,
+// the why popover, the note editor and any input close); hovering a row lights its boards on the
 // drawing (the stage reads hoverRow). A row that just changed flashes: useCommit sets and clears
 // `flash`, and a person who asked for less motion gets no flash at all.
 
@@ -13,6 +14,7 @@ import { frac } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { Inches } from './Inches.js'
 import { StoryStick } from './StoryStick.js'
+import { pickHardware, pickPart, reducedMotion } from './transitions.js'
 import { useDesignerData } from './useDesignerData.js'
 
 const COLUMNS = [
@@ -30,15 +32,6 @@ const HARDWARE_COLUMNS = [
 const NO_HARDWARE = 'Nothing on the door yet. Drag hardware from the bottom of the screen onto a face.'
 const SETTINGS = 'Settings'
 
-const reducedMotion = (): boolean =>
-  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-// Picking from the cut list does what picking on the drawing does: it closes the close-up, the
-// why popover, the note editor and any input.
-const pickPart = (id: string): void =>
-  useScreenStore.getState().set({ pick: { part: id }, why: null, noteEdit: false, editing: null, joint: null })
-const pickHardware = (id: string): void =>
-  useScreenStore.getState().set({ pick: { hw: id }, why: null, noteEdit: false, editing: null, joint: null })
 
 function Heads({ columns }: { columns: readonly (readonly [string, string, boolean])[] }) {
   return (

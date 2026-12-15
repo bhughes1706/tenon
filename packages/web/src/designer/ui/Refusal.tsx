@@ -9,15 +9,9 @@ import type { Refusal as StoreRefusal } from '../../lib/modelStore.js'
 import { fixFor } from '../model/fixes.js'
 import { useScreenStore } from '../screenStore.js'
 import { removalToast } from './NumbersColumn.js'
+import { dismissRefusals } from './transitions.js'
 import { useCommit } from './useCommit.js'
 import { useDesignerData } from './useDesignerData.js'
-
-// OK, and Escape: both refusals go, and the row loses its mark.
-export function dismissRefusals(): void {
-  useScreenStore.getState().set({ localRefusal: null, refusalKey: null })
-  const store = useModelStore.getState()
-  if (store.refusal) store.dismissRefusal()
-}
 
 // The rule refusal the first error string is (`${code}: ${msg}`), if it is one.
 function firstRule(r: StoreRefusal) {

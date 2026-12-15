@@ -6,8 +6,9 @@
 // has a tenon, and notes say what through, stub and butt joints add. Hovering a row makes its
 // number the hot one; the row a refusal is about is marked.
 //
-// useNumberActions is how anything on the screen types a number: the column, the why popover's
-// violet tokens, and the drawing's labels. Every change goes through useCommit.
+// useNumberActions is how anything on the screen types or steps a number: the column, the why
+// popover's violet tokens, the drawing's labels and the close-up's steppers. Every change goes
+// through useCommit.
 
 import { useMemo } from 'react'
 import type { Model, Op } from '@tenon/core'
@@ -16,20 +17,19 @@ import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
 import { railOf } from '../model/door.js'
 import type { Door, JointKind, RailWhich } from '../model/door.js'
-import { addMiddleRailOps, doorThrough, numberOps, stepMiddleRailsOps } from '../model/doorOps.js'
+import { addMiddleRailOps, doorThrough, haunchOps, haunchRefusal, numberOps, stepMiddleRailsOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
+import { railEnd } from '../model/joinery.js'
 import { useScreenStore } from '../screenStore.js'
 import type { ScreenState } from '../screenStore.js'
 import { Inches } from './Inches.js'
 import { InlineInch } from './InlineInch.js'
+import { dismissRefusals, openJoint } from './transitions.js'
 import { useCommit, useDoorEdit } from './useCommit.js'
 import type { DoorEditOpts } from './useCommit.js'
 import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 
 export const REMOVED_MID_TOAST = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
-
-// How a close-up opens (digest §3.1): turned to the corner, a little from above.
-export const CLOSE_UP_VIEW = { yaw: -32, pitch: 22 } as const
 
 const SIZE_KEYS = ['size.0', 'size.1', 'size.2']
 const SIZE_LABELS = ['Width', 'Height', 'Thickness']
@@ -38,6 +38,8 @@ const GROUP_TITLES: Record<string, string> = { Joints: 'Joints, the same on ever
 const THROUGH = (stile: number) => `Through tenons: they run the full ${inT(stile)} stile width.`
 const STUB_NOTE = 'Stub tenons are as long as the groove is deep, and as thick as it is wide.'
 const BUTT_NOTE = 'Butt joints add no hidden length.'
+const STEP = 1 / 16 // in — a close-up stepper's step (digest §2.2)
+const HAUNCH = /^haunch:(top|bottom)$/ // a rail's haunch width, typed or stepped in the close-up
 
 // The sizes a joint close-up shows: typing one from the column opens it, and they have magnifiers.
 const JOINT_SIZES: ReadonlySet<string> = new Set(['panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t'])
@@ -151,8 +153,13 @@ export interface NumberActions {
   look(key: string): void
   // A typed value, committed as one validated batch; a refusal is shown against `key`. A size
   // that must be more than 0 typed as 0 or less is refused here, in the digest's words. `key` is a
-  // number, one of the piece's sizes, or a board's own size (boardDimKey, typed on the drawing).
+  // number, one of the piece's sizes, a board's own size (boardDimKey, typed on the drawing) or
+  // 'haunch:{top|bottom}': a haunch width the screen checks first (haunchRefusal), then sets on
+  // both of that rail's joints.
   commit(key: string, v: number): void
+  // A close-up stepper (digest §2.2): the number, or the haunch's width as the engine lays it
+  // out, 1/16″ smaller or bigger on the 1/16″ grid, from the piece as it is now, then commit.
+  step(key: string, dir: -1 | 1): void
   // A typed value that doesn't read: a refusal in the screen's words, against `key`.
   refuse(key: string | null, msg: string): void
   cancel(): void
@@ -176,44 +183,68 @@ export function useNumberActions(): NumberActions {
   return useMemo(() => {
     const screen = () => useScreenStore.getState()
     const latest = () => designerData(useModelStore.getState().model, opts)
-    // What starting something new clears: the why popover and any refusal on screen.
-    const fresh = (): Partial<ScreenState> => {
-      const store = useModelStore.getState()
-      if (store.refusal) store.dismissRefusal()
-      return { why: null, localRefusal: null, refusalKey: null }
-    }
     const inCloseUp = (door: Door | null): boolean => {
       const joint = screen().joint
       return !!joint && !!door && !!railOf(door, joint.which)
     }
-    // Opening the close-up for a joint size, on a frame door that has the rail (digest §3.1).
-    const closeUp = (door: Door | null, key: string): Partial<ScreenState> | null => {
+    // The rail whose joint a joint size opens up close, on a frame door that has it (digest §3.1).
+    const closeUpFor = (door: Door | null, key: string): RailWhich | null => {
       if (door?.kind !== 'frame') return null
       const which = whichFor(door, screen().pick, key)
-      return railOf(door, which) ? { joint: { which, ...CLOSE_UP_VIEW }, armed: null } : null
+      return railOf(door, which) ? which : null
     }
     const refuse = (key: string | null, msg: string) =>
       screen().set({ editing: null, localRefusal: { msg, key }, refusalKey: null })
 
+    const commitValue = (key: string, v: number): void => {
+      const { model, door } = latest()
+      if (!model) return
+      const haunch = HAUNCH.exec(key)
+      if (haunch && door) {
+        const which = haunch[1] as 'top' | 'bottom'
+        const no = haunchRefusal(model, door, which, v)
+        if (no) refuse(key, no)
+        else {
+          screen().set({ editing: null })
+          void commit(haunchOps(door, which, v), { key })
+        }
+        return
+      }
+      if ((POSITIVE.has(key) || boardDimOf(model, key)) && v <= 0) {
+        refuse(key, `${labelOf(model, key)} has to be more than 0.`)
+        return
+      }
+      screen().set({ editing: null })
+      void commit(boardDimOps(model, key, v) ?? numberOps(model, key, v), { key })
+    }
+
+    // What a stepper steps from: the number, or the haunch the engine lays out.
+    const current = (key: string): number | undefined => {
+      const { model, door } = latest()
+      const haunch = HAUNCH.exec(key)
+      if (!haunch) return door?.nums[key]
+      const rail = door && railOf(door, haunch[1] as RailWhich)
+      const band = model && door && rail ? railEnd(model, door, rail)?.lay.haunchBand : null
+      return band ? band[1] - band[0] : undefined
+    }
+
     return {
+      // Starting to type closes the why popover and any refusal on screen.
       start(key, src, lid) {
         const { door } = latest()
-        const patch: Partial<ScreenState> = { ...fresh(), editing: lid ? { key, src, lid } : { key, src } }
-        if (src === 'col' && JOINT_SIZES.has(key) && !inCloseUp(door)) Object.assign(patch, closeUp(door, key))
-        screen().set(patch)
+        const which = src === 'col' && JOINT_SIZES.has(key) && !inCloseUp(door) ? closeUpFor(door, key) : null
+        if (which) openJoint(which)
+        dismissRefusals()
+        screen().set({ why: null, editing: lid ? { key, src, lid } : { key, src } })
       },
       look(key) {
-        const open = closeUp(latest().door, key)
-        if (open) screen().set({ ...fresh(), ...open, editing: null })
+        const which = closeUpFor(latest().door, key)
+        if (which) openJoint(which)
       },
-      commit(key, v) {
-        const { model } = latest()
-        if (model && (POSITIVE.has(key) || boardDimOf(model, key)) && v <= 0) {
-          refuse(key, `${labelOf(model, key)} has to be more than 0.`)
-          return
-        }
-        screen().set({ editing: null })
-        if (model) void commit(boardDimOps(model, key, v) ?? numberOps(model, key, v), { key })
+      commit: commitValue,
+      step(key, dir) {
+        const v = current(key)
+        if (v !== undefined) commitValue(key, Math.round((v + dir * STEP) * 16) / 16)
       },
       refuse,
       cancel() {

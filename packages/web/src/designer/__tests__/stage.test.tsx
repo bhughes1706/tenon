@@ -180,12 +180,11 @@ describe('the drawing', () => {
 describe('picking and the sizes on the drawing', () => {
   it('a click on the top rail picks it: its five sizes, two pins, its hidden tenons and the rail hint', async () => {
     const { user } = await open()
-    act(() => screenState().set({ why: { x: 10, y: 10, stack: [] }, joint: { which: 'mid', yaw: -32, pitch: 22 } }))
+    act(() => screenState().set({ why: { x: 10, y: 10, stack: [] } }))
     await user.click(faces('brd_rail_top')[0])
 
     expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
     expect(screenState().why).toBeNull()
-    expect(screenState().joint).toBeNull()
     expect(chips().map((c) => c.getAttribute('aria-label'))).toEqual([
       'Tenon length, 3″. Click to change.',
       'Tenon length, 3″. Click to change.',
@@ -234,8 +233,12 @@ describe('picking and the sizes on the drawing', () => {
         },
       },
     ])
+    act(() => screenState().set({ noteEdit: true, why: { x: 1, y: 1, stack: [] } }))
     await user.click(faces('hw:hwp_cup')[0])
     expect(screenState().pick).toEqual({ hw: 'hwp_cup' })
+    // picking closes the note editor and the why popover, as any pick does (digest §2.4)
+    expect(screenState().noteEdit).toBe(false)
+    expect(screenState().why).toBeNull()
   })
 
   it('a white size opens where it comes from: the 38 opens “Top rail length”', async () => {

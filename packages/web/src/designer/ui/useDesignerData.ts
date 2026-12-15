@@ -70,6 +70,9 @@ export function designerData(model: Model | null, opts: CutlistOpts): DesignerDa
   return data
 }
 
+// A wood as the species table names it ("White Oak"), else the id the board carries.
+export const woodOf = (data: DesignerData, id: string): string => data.species[id]?.common_name ?? id
+
 export function useDesignerData(): DesignerData {
   const model = useModelStore((s) => s.model)
   const opts = useCutlistOpts()

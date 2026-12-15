@@ -2,13 +2,15 @@
 // it ("1 3/4", a count as "2"), all selected. Enter or leaving the input commits; Escape cancels
 // and keeps the key to itself, so the screen's own Escape (DesignerScreen) doesn't also close the
 // next thing. Text that doesn't read as inches (or a count) is a parse error, in the digest's
-// words; the same number as before just closes the input.
+// words (`parseError`: the words for what is typed, where they differ, as a haunch's do); the
+// same number as before just closes the input.
 
 import { useRef, useState } from 'react'
 import { frac, parseIn, parseNum } from '../model/inches.js'
 
 export const INCHES_PARSE_ERROR = 'Tenon reads inches, like 41 1/2, 41-1/2 or 41.5.'
 export const COUNT_PARSE_ERROR = 'Type a whole number, like 2.'
+export const HAUNCH_PARSE_ERROR = 'Tenon reads inches, like 1 1/8, 1-1/8 or 1.125.'
 
 export function InlineInch(p: {
   value: number
@@ -16,6 +18,7 @@ export function InlineInch(p: {
   labelledBy?: string
   count?: boolean
   small?: boolean
+  parseError?: string
   onCommit(v: number): void
   onCancel(): void
   onParseError(msg: string): void
@@ -28,7 +31,7 @@ export function InlineInch(p: {
     if (done.current) return
     done.current = true
     const v = p.count ? parseNum(text) : parseIn(text)
-    if (Number.isNaN(v)) p.onParseError(p.count ? COUNT_PARSE_ERROR : INCHES_PARSE_ERROR)
+    if (Number.isNaN(v)) p.onParseError(p.parseError ?? (p.count ? COUNT_PARSE_ERROR : INCHES_PARSE_ERROR))
     else if (text.trim() === draft || v === p.value) p.onCancel()
     else p.onCommit(v)
   }

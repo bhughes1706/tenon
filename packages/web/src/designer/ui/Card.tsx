@@ -2,8 +2,8 @@
 // when nothing is picked, else the part. A part's card is its title, its wood, where it sits, and
 // what can be chosen about it: a rail's joints, a panel's stock and fit, the slab's strips, and a
 // "shaped later" note for any of them. Every choice is one commit. A model that is not a door
-// gets a plain card (its name, or the board's). A hardware pick is the hardware card's (Task 15),
-// and the joint up close has its own card, which replaces this one while it is open (Task 14).
+// gets a plain card (its name, or the board's). A hardware pick is the hardware card's (Task 15).
+// While a joint is up close its own card (JointCard) stands in place of all of these.
 
 import type { Model } from '@tenon/core'
 import { Select } from '../../ui/kit.js'
@@ -14,11 +14,13 @@ import type { Door, DoorPart, RailWhich } from '../model/door.js'
 import { speciesOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
+import { JointCard } from './JointCard.js'
 import { NoteEditor } from './NoteEditor.js'
 import { PanelCard, Strips } from './PanelCard.js'
 import { RailCard } from './RailCard.js'
+import { unpick } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
-import { useDesignerData } from './useDesignerData.js'
+import { useDesignerData, woodOf } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
 
 const HINT = 'Click a part on the drawing, or a row below, to see its sizes and choices.'
@@ -32,12 +34,6 @@ const PLACES = {
   panel: 'Fills the space between the rails and sits in the grooves.',
   slab: 'One glued-up board the size of the whole door.',
 } as const
-
-// The wood as the species table names it ("White Oak"), else the id the board carries.
-const woodOf = (data: DesignerData, id: string): string => data.species[id]?.common_name ?? id
-
-// Back to the whole piece: nothing picked, nothing open on it.
-const unpick = (): void => useScreenStore.getState().set({ pick: null, why: null, noteEdit: false, editing: null })
 
 function Head({ title, link }: { title: string; link?: string }) {
   return (
@@ -134,7 +130,7 @@ function DoorCard({ data, model, door }: { data: DesignerData; model: Model; doo
   )
 }
 
-// Any other model: its name, or the board picked.
+// Any other model: its name and how to pick a board, or the board picked.
 function PlainCard({ data, model, id }: { data: DesignerData; model: Model; id: string | null }) {
   const board = model.boards.find((b) => b.id === id)
   const { l, w, t } = board?.dims ?? { l: 0, w: 0, t: 0 }
@@ -142,7 +138,7 @@ function PlainCard({ data, model, id }: { data: DesignerData; model: Model; id: 
     <section className="card">
       <Head title={board?.name ?? model.name} link={board ? WHOLE_PIECE : undefined} />
       {board && <p className="sub">{`${sentence(woodOf(data, board.species))}, ${inT(l)} × ${inT(w)} × ${inT(t)}`}</p>}
-      {model.boards.length > 0 && <p className="place">{HINT}</p>}
+      {!board && model.boards.length > 0 && <p className="place">{HINT}</p>}
     </section>
   )
 }
@@ -150,9 +146,11 @@ function PlainCard({ data, model, id }: { data: DesignerData; model: Model; id: 
 export function Card() {
   const data = useDesignerData()
   const pick = useScreenStore((s) => s.pick)
+  const joint = useScreenStore((s) => s.joint)
   const { model, door } = data
   if (!model) return null
 
+  if (door && joint && railOf(door, joint.which)) return <JointCard data={data} model={model} door={door} which={joint.which} />
   const id = pick && 'part' in pick ? pick.part : null
   const part = id && door ? door.partById[id] : undefined
   if (door && part) return <PartCard data={data} model={model} door={door} part={part} />

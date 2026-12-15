@@ -194,7 +194,9 @@ describe('a rail', () => {
     expect(screenState().changed!.items).toContain('Top rail: 33″ long (was 38″)')
     expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
     expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
-    expect(joint('Stub tenon').getAttribute('aria-pressed')).toBe('true')
+    // the close-up's card stands in for the rail's while it is open
+    expect(title()).toBe('Top rail into the left stile')
+    expect(pressed('Joint')).toEqual(['Stub'])
     await settled()
   })
 
@@ -242,7 +244,9 @@ describe('a rail', () => {
     expect(jointGrid()[2]).toBe('Stub tenon Adds 3/8″, the groove depth')
     await user.click(joint('Tenon'))
     expect(door().nums.tenon_len).toBe(1.3125)
-    expect(jointGrid()[0]).toBe('Tenon Adds 1 5/16″ at each end')
+    // the joint opened up close: its card's Tenon says the same
+    const tenon = within(within(card()).getByRole('group', { name: 'Joint' })).getByRole('button', { name: 'Tenon' })
+    expect(tenon.getAttribute('title')).toBe('Adds 1 5/16″ at each end')
     noNaN()
     await settled()
   })
@@ -685,9 +689,11 @@ describe('a model that is not a door (Review Focus 1)', () => {
     const { user } = await open(planks(), 'Two planks')
     expect(title()).toBe('Two planks')
     expect(heads()).toEqual([])
+    expect(place()).toBe('Click a part on the drawing, or a row below, to see its sizes and choices.')
     await pick('brd_a')
     expect(title()).toBe('Plank A')
     expect(sub()).toBe('White oak, 24″ × 5 1/2″ × 3/4″')
+    expect(place()).toBeUndefined() // a board is picked: no hint to pick one
     expect(within(card()).queryByRole('button', { name: 'See this joint up close' })).toBeNull()
     expect(within(card()).queryByRole('button', { name: ADD_NOTE })).toBeNull() // notes are a door's
     await user.click(within(card()).getByRole('button', { name: 'Show the whole piece' }))
