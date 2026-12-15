@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { evaluateRules, makeEmptyModel } from '@tenon/core'
+import { evaluateRules, makeEmptyModel, STARTER_HARDWARE } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
@@ -42,6 +42,8 @@ const cutRow = (key: string) => {
   return cutView(m, readDoor(m), cutOf(m), SPECIES, SWING).rows.find((r) => r.key === key)
 }
 const noNaN = () => expect(document.body.innerHTML).not.toMatch(/NaN|Infinity/)
+// The tray's flush cup pull, armed to place.
+const CUP = { key: 'starter:1', type: STARTER_HARDWARE[1] }
 
 async function open(m: Model = pocket(), heading = 'Pocket door') {
   const harness = renderScreen(m)
@@ -502,7 +504,7 @@ describe('Escape (digest §2.14)', () => {
         refusalKey: 'stile_w',
         saveOpen: true,
         shelfOpen: true,
-        armed: 'cup',
+        armed: CUP,
         noteEdit: true,
         joint: { which: 'top', yaw: -32, pitch: 22 },
       }),
@@ -545,7 +547,7 @@ describe('Escape (digest §2.14)', () => {
 
   it('while typing, Escape only cancels the input: the close-up typing opened stays for the next one', async () => {
     const { user } = await open()
-    act(() => screenState().set({ armed: 'cup' }))
+    act(() => screenState().set({ armed: CUP }))
     await user.click(chip('Tenon length'))
     expect(screenState().joint).not.toBeNull()
     expect(screenState().armed).toBeNull() // opening a close-up disarms the tray (digest §3.1)

@@ -184,6 +184,7 @@
 .dz .hwb:hover{border-color:var(--dz-text)}
 .dz .hwb[aria-pressed="true"]{border-color:var(--dz-violet);box-shadow:inset 0 0 0 1.5px var(--dz-violet)}
 .dz .hwb svg{width:38px;height:38px;flex:0 0 auto}
+.dz .hwb svg path{fill:var(--dz-hw-icon);stroke:var(--dz-ink);stroke-width:1.2;fill-rule:evenodd;stroke-linejoin:round}
 .dz .hwn{display:block;font-size:13.5px;font-weight:600;line-height:1.2;white-space:nowrap}
 .dz .hws{display:block;font-size:12px;color:var(--dz-muted);line-height:1.2}
 .dz .ghost{position:fixed;z-index:40;pointer-events:none;transform:translate(14px,10px);background:var(--dz-violet);color:var(--dz-white);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600;white-space:nowrap}

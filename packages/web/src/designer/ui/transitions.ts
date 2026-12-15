@@ -7,12 +7,14 @@
 //     last time.
 //   - Leaving the close-up ("Whole door", the card's link, Escape, reaching for hardware) keeps
 //     the pick.
+//   - Arming a tray item (a click or Enter on it) leaves the close-up too; arming it again, or
+//     Cancel, or Escape, disarms it.
 // None of these is an undo step: they change only the screen's own state.
 
 import { useModelStore } from '../../lib/modelStore.js'
 import type { RailWhich } from '../model/door.js'
 import { useScreenStore } from '../screenStore.js'
-import type { ScreenState } from '../screenStore.js'
+import type { Armed, ScreenState } from '../screenStore.js'
 
 // How a close-up opens (digest §3.1): turned to the corner, a little from above.
 export const CLOSE_UP_VIEW = { yaw: -32, pitch: 22 } as const
@@ -45,6 +47,15 @@ export const pickPart = (id: string): void => pick({ part: id })
 export const pickHardware = (id: string): void => pick({ hw: id })
 // Nothing picked: the whole piece.
 export const unpick = (): void => pick(null)
+
+// A tray item to place with a click on a face of the door (digest §2.12), or none when it was the
+// one armed already. Arming one item disarms another.
+export function arm(item: Armed): void {
+  if (screen().joint) leaveCloseUp()
+  screen().set({ armed: screen().armed?.key === item.key ? null : item })
+}
+
+export const disarm = (): void => screen().set({ armed: null })
 
 // A person who asked for less motion gets no flash and no easing.
 export const reducedMotion = (): boolean =>

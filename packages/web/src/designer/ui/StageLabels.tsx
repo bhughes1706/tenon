@@ -2,7 +2,8 @@
 // drawing, and its label over it, where drawing/dims.ts placed it. Ported from M:292-294 and
 // M:300-320.
 //   - A violet label is yours: a click types the size in place (useNumberActions, as the column
-//     does), the input standing where the chip was.
+//     does), the input standing where the chip was. A picked item's distances from the door's
+//     edges are violet too: typed, they move the item (useHardwareDistance).
 //   - A white label follows, an orange one is a panel's hold that is short: a click opens where
 //     it comes from (the why popover, placed by the label).
 //   - In the joint close-up a joint size is a stepper: its name over − chip +, each press 1/16″
@@ -14,6 +15,7 @@ import { Fragment, useEffect } from 'react'
 import type { Dim, LabelKind, PlacedLabel } from '../drawing/dims.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
+import { DISTANCE_PARSE_ERROR, useHardwareDistance } from './HardwareCard.js'
 import { Inches } from './Inches.js'
 import { HAUNCH_PARSE_ERROR, InlineInch } from './InlineInch.js'
 import { useNumberActions } from './NumbersColumn.js'
@@ -22,11 +24,10 @@ const LINE: Record<LabelKind, string> = { yours: '#5B3FD1', follows: '#3B434C', 
 const LINE_W = 1.2
 const LEADER_W = 0.9
 
-// What a label says to a screen reader, and in its tooltip. A hardware distance can't be typed
-// here yet (placing hardware is a later part of the build), so it doesn't say to click it.
+// What a label says to a screen reader, and in its tooltip.
 function ariaOf(dim: Dim): string {
   const says =
-    dim.kind === 'yours' ? (dim.key ? '. Click to change.' : '') : dim.why ? '. Click to see where it comes from.' : ''
+    dim.kind === 'yours' ? (dim.key || dim.editHw ? '. Click to change.' : '') : dim.why ? '. Click to see where it comes from.' : ''
   return `${dim.title}, ${inT(dim.value)}${says}`
 }
 
@@ -62,12 +63,17 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
   const editing = useScreenStore((s) => s.editing)
   const hoverNum = useScreenStore((s) => s.hoverNum)
   const act = useNumberActions()
+  const hw = useHardwareDistance()
   const typing = editing && 'key' in editing && editing.src === 'draw' ? editing : null
+  const typingHw = editing && 'hw' in editing ? editing : null
+  const isTypingHw = (dim: Dim) => typingHw !== null && dim.editHw?.id === typingHw.hw && dim.editHw.axis === typingHw.axis
 
   // A size being typed whose label has left the drawing (unpicked, turned edge on, the piece
   // changed) takes its input with it: nothing is left typing that can't be seen, and the screen's
   // Escape, which waits while something is typed, works again.
-  const gone = typing !== null && !placed.some((l) => l.dim.key === typing.key && (typing.lid === undefined || l.dim.id === typing.lid))
+  const gone =
+    (typing !== null && !placed.some((l) => l.dim.key === typing.key && (typing.lid === undefined || l.dim.id === typing.lid))) ||
+    (typingHw !== null && !placed.some((l) => isTypingHw(l.dim)))
   useEffect(() => {
     if (gone) useScreenStore.getState().set({ editing: null })
   }, [gone])
@@ -84,8 +90,10 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
       {placed.map(({ dim, x, y }) => {
         const { key } = dim
         const aria = ariaOf(dim)
+        const { editHw } = dim
         let click: (() => void) | undefined
-        if (dim.kind === 'yours' && key) click = () => act.start(key, 'draw', dim.id)
+        if (editHw) click = () => hw.start(editHw)
+        else if (dim.kind === 'yours' && key) click = () => act.start(key, 'draw', dim.id)
         else if (dim.kind !== 'yours' && dim.why) {
           const why = dim.why
           click = () => screen().set({ why: { x, y, stack: [why] }, editing: null })
@@ -99,7 +107,19 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
           </button>
         )
         let shown: JSX.Element
-        if (typingThis && key) {
+        if (editHw && isTypingHw(dim)) {
+          shown = (
+            <InlineInch
+              small
+              value={dim.value}
+              ariaLabel={aria}
+              parseError={DISTANCE_PARSE_ERROR}
+              onCommit={(v) => hw.commit(editHw, v)}
+              onCancel={hw.cancel}
+              onParseError={hw.refuse}
+            />
+          )
+        } else if (typingThis && key) {
           shown = (
             <InlineInch
               small

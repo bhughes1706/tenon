@@ -7,7 +7,9 @@
 //     face a path that says its part, axis and sign; painted by stagePaths, sized by dims.ts. Up
 //     close: jointScene's solids, cut and hatched in half when asked, sized by jointDims.
 //   - Dragging turns it (up close, the close-up's own view); a click on a part picks it, on the
-//     background unpicks; up close a click only closes the why popover. Hovering a number lights
+//     background unpicks; up close a click only closes the why popover. With a tray item armed, a
+//     click on a part's face places the item there instead, and anywhere else does nothing; the
+//     tray's drop asks the stage where on a face it landed (`hitAt`). Hovering a number lights
 //     the parts it moves (partsUsing), hovering a cut row the row's boards; up close nothing lights.
 //   - It fits the stage as D§2.6 says, measured by a ResizeObserver (772 × 756 while it measures
 //     nothing), and keeps its scale while a number is typed.
@@ -17,7 +19,7 @@
 // on it cancels itself, and DesignerScreen has the screen's one Escape.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { MutableRefObject, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { doorDims, jointDims, placeLabels } from '../drawing/dims.js'
@@ -35,14 +37,17 @@ import { partsUsing } from '../model/affected.js'
 import type { CutRowView } from '../model/cutView.js'
 import { railOf } from '../model/door.js'
 import type { Door, RailWhich } from '../model/door.js'
+import { faceOf, hitOnFace } from '../model/hardwarePlace.js'
+import type { HitAt, HitFace } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
 import type { ScreenState } from '../screenStore.js'
+import { armedHint, usePlaceHardware } from './HardwareTray.js'
 import { JointBar } from './JointBar.js'
 import { closeUpTitle } from './JointCard.js'
 import { Refusal } from './Refusal.js'
 import { StageBar } from './StageBar.js'
 import { DimLines, StageLabels } from './StageLabels.js'
-import { openJoint, pickHardware, pickPart, reducedMotion, unpick } from './transitions.js'
+import { disarm, openJoint, pickHardware, pickPart, reducedMotion, unpick } from './transitions.js'
 import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
 import { WhyPopover } from './WhyPopover.js'
@@ -67,6 +72,7 @@ type Drag = {
   pitch: number
   moved: boolean
   part: string | null
+  face: HitFace | null // the face pressed on, for an armed item
   joint: RailWhich | null // the rail whose close-up the drag turns; null: the whole door
 }
 type Anim = { from: Frame; t0: number }
@@ -156,7 +162,8 @@ function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch
 
 // ── The stage ───────────────────────────────────────────────────────────────
 
-export function Stage() {
+// `hitAt`: set to where on a face a point of the screen lies, for the tray's drop.
+export function Stage({ hitAt }: { hitAt?: MutableRefObject<HitAt | null> }) {
   const data = useDesignerData()
   const { model, door } = data
   const loading = useModelStore((s) => s.loading)
@@ -171,6 +178,8 @@ export function Stage() {
   const joint = useScreenStore((s) => s.joint)
   const jointMode = useScreenStore((s) => s.jointMode)
   const armed = useScreenStore((s) => s.armed)
+  const dropFace = useScreenStore((s) => s.dropFace)
+  const place = usePlaceHardware()
   const opts = useCutlistOpts()
   const ref = useRef<HTMLElement>(null)
   const stage = useStageSize(ref)
@@ -225,8 +234,8 @@ export function Stage() {
   const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? []), [model, hoverNum, hoverRow, data.cutRows])
   const jointFrame = useMemo(() => (which ? jointFrameOf(data, which, jointMode, c) : null), [data, which, jointMode, c])
   const doorFrame = useMemo(
-    () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace: null, cam: c })),
-    [data, which, apart, pick, hoverPart, lit, c],
+    () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace, cam: c })),
+    [data, which, apart, pick, hoverPart, lit, dropFace, c],
   )
   const target = jointFrame ?? doorFrame
   const e = anim ? easeOut((now - anim.t0) / TWEEN_MS) : 1
@@ -237,10 +246,24 @@ export function Stage() {
     drawn.current = frame ? { frame, kind: kindOf(data, joint) } : null
   })
 
-  const typing = editing && 'key' in editing && editing.src === 'draw' ? (editing.lid ?? null) : null
+  const typing = editing && 'hw' in editing ? `hw-${editing.axis}` : editing?.src === 'draw' ? (editing.lid ?? null) : null
   const placed = frame ? placeLabels(frame.dims, ordered, c, pr, stage, { joint: which !== null, editing: typing }) : []
   const pins = frame ? pinsOf(door, frame, pick, which !== null, c, pr) : []
   const screen = () => useScreenStore.getState()
+
+  // Where on a face of the whole door a point of the screen lies (none up close).
+  const hit: HitAt = (face, x, y) => {
+    const box = ref.current?.getBoundingClientRect()
+    if (!box || !frame || !model || which) return null
+    return hitOnFace(frame.shapes, model, door, apart, face, [x - box.left, y - box.top], c, pr)
+  }
+  useLayoutEffect(() => {
+    if (!hitAt) return
+    hitAt.current = hit
+    return () => {
+      hitAt.current = null
+    }
+  })
 
   // ── Turning and picking (the mockup's onStage* handlers) ──
   const partOf = (t: EventTarget): string | null => (t instanceof Element ? t.getAttribute('data-part') : null)
@@ -255,7 +278,8 @@ export function Stage() {
       }
     }
     const { yaw, pitch } = turn
-    drag.current = { x0: ev.clientX, y0: ev.clientY, yaw, pitch, moved: false, part: partOf(ev.target), joint: which }
+    const face = faceOf(ev.target instanceof Element ? ev.target : null)
+    drag.current = { x0: ev.clientX, y0: ev.clientY, yaw, pitch, moved: false, part: partOf(ev.target), face, joint: which }
   }
   const onMove = (ev: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current
@@ -277,7 +301,7 @@ export function Stage() {
     const part = partOf(ev.target)
     if (part !== screen().hoverPart) screen().set({ hoverPart: part })
   }
-  const onUp = () => {
+  const onUp = (ev: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current
     drag.current = null
     if (!d) return
@@ -285,8 +309,12 @@ export function Stage() {
       setDragging(false)
       return
     }
+    const item = screen().armed
     if (d.joint) {
       if (screen().why) screen().set({ why: null }) // up close a click picks nothing
+    } else if (item) {
+      const at = d.face && hit(d.face, ev.clientX, ev.clientY) // armed: a click on a face places, else nothing
+      if (at) place(item.type, at)
     } else if (d.part?.startsWith('hw:')) pickHardware(d.part.slice(3))
     else if (d.part) pickPart(d.part)
     else unpick()
@@ -367,8 +395,13 @@ export function Stage() {
             )
           })}
           {which && door ? <JointBar door={door} which={which} onRefit={refit} /> : <StageBar onRefit={refit} />}
-          <div className="hint">
-            <span>{which ? HINT.joint : pins.length > 0 ? HINT.rail : HINT.door}</span>
+          <div className={armed && !which ? 'hint armed' : 'hint'}>
+            <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail : HINT.door}</span>
+            {armed && !which && (
+              <button className="btn" onClick={disarm}>
+                Cancel
+              </button>
+            )}
           </div>
         </>
       )}

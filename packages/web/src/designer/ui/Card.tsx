@@ -2,8 +2,9 @@
 // when nothing is picked, else the part. A part's card is its title, its wood, where it sits, and
 // what can be chosen about it: a rail's joints, a panel's stock and fit, the slab's strips, and a
 // "shaped later" note for any of them. Every choice is one commit. A model that is not a door
-// gets a plain card (its name, or the board's). A hardware pick is the hardware card's (Task 15).
-// While a joint is up close its own card (JointCard) stands in place of all of these.
+// gets a plain card (its name, or the board's). Hardware picked on a door has its own card
+// (HardwareCard). While a joint is up close its own card (JointCard) stands in place of all of
+// these.
 
 import type { Model } from '@tenon/core'
 import { Select } from '../../ui/kit.js'
@@ -14,6 +15,7 @@ import type { Door, DoorPart, RailWhich } from '../model/door.js'
 import { speciesOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
+import { HardwareCard } from './HardwareCard.js'
 import { JointCard } from './JointCard.js'
 import { NoteEditor } from './NoteEditor.js'
 import { PanelCard, Strips } from './PanelCard.js'
@@ -151,6 +153,8 @@ export function Card() {
   if (!model) return null
 
   if (door && joint && railOf(door, joint.which)) return <JointCard data={data} model={model} door={door} which={joint.which} />
+  const hw = pick && 'hw' in pick ? pick.hw : null
+  if (door && hw && model.hardware.some((h) => h.id === hw)) return <HardwareCard model={model} door={door} id={hw} />
   const id = pick && 'part' in pick ? pick.part : null
   const part = id && door ? door.partById[id] : undefined
   if (door && part) return <PartCard data={data} model={model} door={door} part={part} />

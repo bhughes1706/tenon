@@ -6,10 +6,10 @@
 // drawing (the stage reads hoverRow). A row that just changed flashes: useCommit sets and clears
 // `flash`, and a person who asked for less motion gets no flash at all.
 
-import { hardwareBox } from '@tenon/core'
 import type { HardwarePlacement, Model } from '@tenon/core'
 import { Link } from 'react-router-dom'
 import type { CutRowView } from '../model/cutView.js'
+import { hardwareFacing } from '../model/hardwarePlace.js'
 import { frac } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { Inches } from './Inches.js'
@@ -104,12 +104,8 @@ interface HardwareRow {
 // Front or back, for a piece of hardware that faces the door's thickness: the engine's box says
 // which way it looks. Any other face (an edge) is not worded.
 function faceWord(model: Model, p: HardwarePlacement): string | null {
-  try {
-    const z = hardwareBox(model, p).normal[2]
-    return z > 0 ? 'front' : z < 0 ? 'back' : null
-  } catch {
-    return null // the board it sat on is gone
-  }
+  const f = hardwareFacing(model, p) // null: the board it sat on is gone
+  return f?.axis !== 2 ? null : f.sign > 0 ? 'front' : 'back'
 }
 
 // One row for each kind of item the drawing places, in the order they were first placed: how many,

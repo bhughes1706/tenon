@@ -1,9 +1,11 @@
 // What the designer screen shows that is not the piece itself (digest §8.2): the pick, hovers, the
 // input being typed, the why popover, refusals the screen makes, the view, the close-up, the
-// tray's armed item, the shelf and save popovers, the toast and the cut list's change marks. The
-// piece, its history and the engine's refusals live in modelStore; nothing here is an op.
+// tray's armed item and the face a dragged one would drop on, the shelf and save popovers, the
+// toast and the cut list's change marks. The piece, its history and the engine's refusals live
+// in modelStore; nothing here is an op.
 
 import { create } from 'zustand'
+import type { HardwareType } from '@tenon/core'
 import type { RailWhich } from './model/door.js'
 import type { Why } from './model/why.js'
 import type { JointMode } from './drawing/jointScene.js'
@@ -21,7 +23,8 @@ export interface ScreenState {
   apart: boolean
   joint: { which: RailWhich; yaw: number; pitch: number } | null
   jointMode: JointMode
-  armed: string | null
+  armed: Armed | null // the tray item a click on a face places
+  dropFace: { part: string; axis: number; sign: number } | null // the face a dragged item is over
   shelfOpen: boolean
   saveOpen: boolean
   noteEdit: boolean
@@ -31,6 +34,12 @@ export interface ScreenState {
   set(p: Partial<ScreenState>): void
   reset(): void // on piece change
   showToast(msg: string): void
+}
+
+// A tray item armed to place: which item (the tray's key for it) and what it places.
+export interface Armed {
+  key: string
+  type: HardwareType
 }
 
 export const TOAST_MS = 2800
@@ -48,6 +57,7 @@ const PIECE_STATE = {
   refusalKey: null,
   joint: null,
   armed: null,
+  dropFace: null,
   noteEdit: false,
   flash: null,
   changed: null,
