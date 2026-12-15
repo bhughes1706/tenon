@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import {
   createBrowserRouter, RouterProvider, Navigate, Outlet,
-  useLocation, useNavigate,
+  useLocation, useNavigate, type RouteObject,
 } from 'react-router-dom'
 import { AppContextProvider, useAppCtx } from './lib/AppContext.js'
 import { CommandPalette } from './ui/CommandPalette.js'
@@ -127,7 +127,21 @@ function Root() {
   )
 }
 
-const router = createBrowserRouter([
+// The designer, drawing-first or classic, from its lazy chunk.
+function designer(classic: boolean) {
+  return (
+    <Suspense fallback={
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: 'var(--text-faint)', fontSize: 'var(--text-sm)', background: 'var(--vp-bg)' }}>
+        Loading designer…
+      </div>
+    }>
+      <DesignerPage classic={classic} />
+    </Suspense>
+  )
+}
+
+// Exported for the designer's test harness, which runs them in a memory router.
+export const routes: RouteObject[] = [
   {
     element: <AppContextProvider />,
     children: [
@@ -139,18 +153,8 @@ const router = createBrowserRouter([
           { path: '/jobs/:id',          element: <JobDetail /> },
           { path: '/models',            element: <ModelsPage /> },
           { path: '/settings',          element: <SettingsPage /> },
-          {
-            path: '/designer/:modelId',
-            element: (
-              <Suspense fallback={
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: 'var(--text-faint)', fontSize: 'var(--text-sm)', background: 'var(--vp-bg)' }}>
-                  Loading designer…
-                </div>
-              }>
-                <DesignerPage />
-              </Suspense>
-            ),
-          },
+          { path: '/designer/:modelId',         element: designer(false) },
+          { path: '/designer/:modelId/classic', element: designer(true) },
           // Phone-only capture tab stub
           { path: '/capture',           element: (
             <div style={{ padding: 'var(--sp-8)', textAlign: 'center', color: 'var(--text-faint)', fontSize: 'var(--text-sm)' }}>
@@ -161,7 +165,9 @@ const router = createBrowserRouter([
       },
     ],
   },
-])
+]
+
+const router = createBrowserRouter(routes)
 
 export function App() {
   return <RouterProvider router={router} />

@@ -1,0 +1,136 @@
+// One edit = one batch = one undo step. Every change on the designer screen goes through useCommit:
+// the batch goes to modelStore.dispatch, which checks it with the engine and applies it at once,
+// and the screen does what the mockup's commitDoc did (digest §2.15). usePieceChanges does the
+// screen's part when the piece changes any other way: undo, redo (§2.8), or another writer.
+
+import { useCallback, useEffect, useRef } from 'react'
+import type { Model, Op } from '@tenon/core'
+import { useModelStore } from '../../lib/modelStore.js'
+import { describeChanges } from '../model/changes.js'
+import type { CutRowView } from '../model/cutView.js'
+import { railOf } from '../model/door.js'
+import type { Door } from '../model/door.js'
+import { useScreenStore } from '../screenStore.js'
+import type { ScreenState } from '../screenStore.js'
+import { designerData, useCutlistOpts } from './useDesignerData.js'
+
+export const REMOTE_TOAST = 'Claude or another window changed this piece.'
+const FLASH_MS = 1300 // a changed cut row's flash
+const STRIP_MS = 7000 // "What changed in the cut list"
+
+let marks = 0 // numbers each commit's flash and strip, so only its own timers clear them
+
+// After the model changed: drops the pick if its part or hardware is gone, and the close-up if
+// its rail is.
+function stillThere(s: ScreenState, model: Model | null, door: Door | null): Partial<ScreenState> {
+  const out: Partial<ScreenState> = {}
+  const { pick, joint } = s
+  if (pick) {
+    const there = 'part' in pick
+      ? model?.boards.some((b) => b.id === pick.part)
+      : model?.hardware.some((h) => h.id === pick.hw)
+    if (!there) Object.assign(out, { pick: null, noteEdit: false })
+  }
+  if (joint && !(door && railOf(door, joint.which))) out.joint = null
+  return out
+}
+
+// The cut rows a commit changed: new ones, and those whose count or size moved at 1/64″, the
+// test describeChanges uses.
+function changedKeys(oldRows: CutRowView[], newRows: CutRowView[]): string[] {
+  const sig = (r: CutRowView) => [r.qty, r.l, r.w, r.t].map((x) => Math.round(x * 64)).join(',')
+  const old = new Map(oldRows.map((r) => [r.key, sig(r)]))
+  return newRows.filter((r) => old.get(r.key) !== sig(r)).map((r) => r.key)
+}
+
+// Commits `ops` as one undo step. `key` is the number (or row) the edit is about: a refusal is
+// shown against it. `toast` is said once the server has taken the batch. Resolves with the
+// server's answer; the screen changes as soon as the engine on this side accepts or refuses.
+export function useCommit(): (ops: Op[], opts?: { key?: string; toast?: string }) => Promise<boolean> {
+  const cutOpts = useCutlistOpts()
+  return useCallback(
+    async (ops, { key, toast } = {}) => {
+      const was = useModelStore.getState()
+      const sent = was.dispatch(ops) // checked and applied (or refused) before it returns
+      const now = useModelStore.getState()
+      const screen = useScreenStore.getState()
+      const refused = () => screen.set({ refusalKey: key ?? null, editing: null, localRefusal: null })
+
+      if (now.commit.n !== was.commit.n && now.commit.kind === 'edit' && was.model) {
+        const old = designerData(was.model, cutOpts)
+        const next = designerData(now.model, cutOpts)
+        const oldRows = old.cutRows?.rows ?? []
+        const newRows = next.cutRows?.rows ?? []
+        const items = describeChanges(oldRows, newRows)
+        const mark = ++marks
+        screen.set({
+          ...stillThere(screen, next.model, next.door),
+          why: null,
+          editing: null,
+          noteEdit: false,
+          localRefusal: null,
+          refusalKey: null,
+          flash: { keys: changedKeys(oldRows, newRows), n: mark },
+          changed: items.length > 0 ? { items, n: mark } : screen.changed,
+        })
+        setTimeout(() => {
+          if (useScreenStore.getState().flash?.n === mark) useScreenStore.getState().set({ flash: null })
+        }, FLASH_MS)
+        if (items.length > 0) {
+          setTimeout(() => {
+            if (useScreenStore.getState().changed?.n === mark) useScreenStore.getState().set({ changed: null })
+          }, STRIP_MS)
+        }
+      } else if (now.refusal && now.refusal !== was.refusal) {
+        refused()
+      }
+
+      const ok = await sent
+      const after = useModelStore.getState()
+      // The server turned down what this side took: the model it sent back came with its refusal.
+      if (!ok && after.refusal && after.refusal !== now.refusal) refused()
+      if (ok && toast) useScreenStore.getState().showToast(toast)
+      return ok
+    },
+    [cutOpts],
+  )
+}
+
+// Undo and redo swap the piece: the pick, why, refusals, input and strip go, with no flash; the
+// close-up stays if its rail is still there (§2.8). Another writer's change (and every resync to
+// the server's model) keeps what still points somewhere, closes why and the input, drops the
+// strip, and says the piece changed. A resync that brought a refusal or an error says nothing
+// more: the refusal or the "Not saved" line already does. The toast is the screen's own words,
+// in place of the store's (written for the classic designer); a refresh that found the piece at
+// the same rev keeps the store's ("Reconnected — model refreshed").
+export function usePieceChanges(): void {
+  const cutOpts = useCutlistOpts()
+  const optsRef = useRef(cutOpts)
+  optsRef.current = cutOpts
+
+  useEffect(
+    () =>
+      useModelStore.subscribe((s, prev) => {
+        if (s.commit.n === prev.commit.n) return
+        const { kind } = s.commit
+        if (kind !== 'undo' && kind !== 'redo' && kind !== 'remote') return
+        const screen = useScreenStore.getState()
+        const data = designerData(s.model, optsRef.current)
+        const there = stillThere(screen, data.model, data.door)
+        const swapped = { why: null, editing: null, changed: null, flash: null }
+
+        if (kind !== 'remote') {
+          screen.set({ ...swapped, ...there, pick: null, noteEdit: false, localRefusal: null, refusalKey: null })
+          return
+        }
+        screen.set({ ...swapped, ...there })
+        const storeToast = s.toast !== null && s.toast !== prev.toast ? s.toast : null
+        if (storeToast) s.dismissToast()
+        const explained = (s.refusal !== null && s.refusal !== prev.refusal) || (s.error !== null && s.error !== prev.error)
+        if (explained) return
+        if (s.model?.rev !== prev.model?.rev) screen.showToast(REMOTE_TOAST)
+        else if (storeToast) screen.showToast(storeToast)
+      }),
+    [],
+  )
+}

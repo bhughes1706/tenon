@@ -25,7 +25,8 @@ export default defineConfig({
         ]
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm}'],
+        // woff2: the designer screen's bundled font, so it draws offline too.
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,woff2}'],
         runtimeCaching: [
           {
             // workbox matches urlPattern against the FULL URL (e.g. "https://host/api/x"),
