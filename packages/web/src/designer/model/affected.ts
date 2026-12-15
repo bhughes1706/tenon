@@ -53,8 +53,8 @@ function valueOf(model: Model, key: string): number | undefined {
   return model.piece?.numbers.find((n) => n.name === key)?.value
 }
 
-// A count (a repeat's) steps by one; a length by 1/16″.
-const isCount = (model: Model, key: string): boolean =>
+// A count (a repeat's) steps by one; a length by 1/16″. The numbers column writes a count plain.
+export const isCount = (model: Model, key: string): boolean =>
   model.boards.some((b) => Object.entries(b.links ?? {}).some(([path, name]) => name === key && /^place\.[xyz]\.count$/.test(path)))
 
 // The boards whose box moves when the number steps up, or down when the engine refuses up.

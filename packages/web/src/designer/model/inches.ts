@@ -70,10 +70,12 @@ export function parseIn(s: string): number {
 }
 
 // Reads a count typed as a plain number: -?digits with an optional decimal part, nothing else;
-// NaN when refused. A decimal (1.5) passes through, for the rule check to refuse.
+// NaN when refused. A decimal (1.5) passes through, for the rule check to refuse; a number too
+// long to be finite (400 nines) is refused here, as parseIn refuses it.
 export function parseNum(s: string): number {
   const text = String(s ?? '')
     .trim()
     .replace(/−/g, '-')
-  return /^-?\d+(\.\d+)?$/.test(text) ? parseFloat(text) : NaN
+  const v = /^-?\d+(\.\d+)?$/.test(text) ? parseFloat(text) : NaN
+  return Number.isFinite(v) ? v : NaN
 }

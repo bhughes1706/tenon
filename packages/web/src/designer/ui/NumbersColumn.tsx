@@ -1,0 +1,326 @@
+// "Your numbers" (digest §1.2): the numbers every other size on the piece follows, in groups,
+// each a violet chip that types in place when clicked (§2.1). The piece's three sizes come first,
+// then its named numbers under the group each carries (Frame, Panels, Joints, then any other).
+// On a frame door the column follows the door: the middle rails are a stepper (or "None" and "Add
+// one"), the middle rail's width shows only while it has one, the tenon numbers only while a rail
+// has a tenon, and notes say what through, stub and butt joints add. Hovering a row makes its
+// number the hot one; the row a refusal is about is marked.
+//
+// useNumberActions is how anything on the screen types a number: the column, the why popover's
+// violet tokens, and the drawing's labels. Every change goes through useCommit.
+
+import { useMemo } from 'react'
+import type { Model, Op } from '@tenon/core'
+import { useModelStore } from '../../lib/modelStore.js'
+import { isCount } from '../model/affected.js'
+import { railOf } from '../model/door.js'
+import type { Door, JointKind, RailWhich } from '../model/door.js'
+import { addMiddleRailOps, doorThrough, numberOps, stepMiddleRailsOps } from '../model/doorOps.js'
+import { inT } from '../model/inches.js'
+import { useScreenStore } from '../screenStore.js'
+import type { ScreenState } from '../screenStore.js'
+import { Inches } from './Inches.js'
+import { InlineInch } from './InlineInch.js'
+import { useCommit } from './useCommit.js'
+import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
+
+export const REMOVED_MID_TOAST = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
+
+// How a close-up opens (digest §3.1): turned to the corner, a little from above.
+export const CLOSE_UP_VIEW = { yaw: -32, pitch: 22 } as const
+
+const SIZE_LABELS = ['Width', 'Height', 'Thickness']
+const GROUP_ORDER = ['Size', 'Frame', 'Panels', 'Joints']
+const GROUP_TITLES: Record<string, string> = { Joints: 'Joints, the same on every rail' }
+const THROUGH = (stile: number) => `Through tenons: they run the full ${inT(stile)} stile width.`
+const STUB_NOTE = 'Stub tenons are as long as the groove is deep, and as thick as it is wide.'
+const BUTT_NOTE = 'Butt joints add no hidden length.'
+
+// The sizes a joint close-up shows: typing one from the column opens it, and they have magnifiers.
+const JOINT_SIZES: ReadonlySet<string> = new Set(['panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t'])
+const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
+
+// A batch that takes a board away here is the middle rail's removal; it says so once it is saved.
+export const removalToast = (ops: Op[]): string | undefined =>
+  ops.some((o) => o.op === 'remove_board') ? REMOVED_MID_TOAST : undefined
+
+// ── The rows ────────────────────────────────────────────────────────────────
+
+type Row =
+  | { kind: 'note'; text: string }
+  | { kind: 'number'; key: string; label: string; value: number; count: boolean }
+  | { kind: 'mids'; key: 'mid_rails'; label: string; count: number | null } // null: the door has none
+
+interface Group {
+  name: string
+  rows: Row[]
+}
+
+// The stile width a through tenon runs: the number, or the left stile across the door.
+function stileWidth(door: Door): number {
+  const box = door.stileL ? door.partById[door.stileL]?.box : undefined
+  return door.nums.stile_w ?? (box ? box.max[0] - box.min[0] : NaN)
+}
+
+function columnGroups(model: Model, door: Door | null): Group[] {
+  const piece = model.piece
+  if (!piece) return []
+  const groups = new Map<string, Row[]>()
+  const add = (group: string, row: Row) => groups.set(group, [...(groups.get(group) ?? []), row])
+
+  piece.size.forEach((value, i) => add('Size', { kind: 'number', key: `size.${i}`, label: SIZE_LABELS[i], value, count: false }))
+
+  const frame = door?.kind === 'frame' ? door : null
+  const uses = (kinds: readonly JointKind[]) => frame?.rails.some((r) => kinds.includes(r.kind)) ?? false
+  const mid = frame && railOf(frame, 'mid')
+  const tenons = uses(TENON_KINDS)
+  const stubs = uses(['stub'])
+  const mids = (label: string): Row => ({
+    kind: 'mids',
+    key: 'mid_rails',
+    label,
+    count: frame && mid ? (frame.nums.mid_rails ?? mid.ids.length) : null,
+  })
+
+  for (const n of piece.numbers) {
+    const group = n.group ?? ''
+    if (frame) {
+      if (n.name === 'mid_rails') {
+        add(group, mids(n.label))
+        continue
+      }
+      if (n.name === 'mid_rail_w' && !mid) continue
+      if ((n.name === 'tenon_len' || n.name === 'tenon_t') && !tenons) continue
+      if (n.name === 'tenon_len' && doorThrough(frame) && !uses(['loose'])) {
+        add(group, { kind: 'note', text: THROUGH(stileWidth(frame)) })
+        continue
+      }
+    }
+    add(group, { kind: 'number', key: n.name, label: n.label, value: n.value, count: isCount(model, n.name) })
+  }
+
+  if (frame) {
+    if (!piece.numbers.some((n) => n.name === 'mid_rails')) add('Frame', mids('Middle rails'))
+    if (stubs) add('Joints', { kind: 'note', text: STUB_NOTE })
+    if (!tenons && !stubs) add('Joints', { kind: 'note', text: BUTT_NOTE })
+  }
+
+  const known = GROUP_ORDER.filter((g) => groups.has(g))
+  const others = [...groups.keys()].filter((g) => !GROUP_ORDER.includes(g))
+  return [...known, ...others].map((g) => ({ name: g, rows: groups.get(g)! }))
+}
+
+// ── Typing a number ─────────────────────────────────────────────────────────
+
+export interface NumberActions {
+  // Types the number `key` (digest §2.1): from the column, or a why token ('col'), or a label on
+  // the drawing ('draw', `lid` naming the label). A joint size typed from the column while no
+  // close-up is open opens the close-up too, for whichFor(key).
+  start(key: string, src: 'col' | 'draw', lid?: string): void
+  // The magnifier: the joint close-up for whichFor(key), no typing.
+  look(key: string): void
+  // A typed value, committed as one validated batch; a refusal is shown against `key`.
+  commit(key: string, v: number): void
+  // A typed value that doesn't read: a refusal in the screen's words, against `key`.
+  refuse(key: string | null, msg: string): void
+  cancel(): void
+}
+
+// The rail a joint size is looked at on (the mockup's whichFor): the picked rail; for the tenon
+// sizes, the first rail with a tenon; else the top rail.
+function whichFor(door: Door, pick: ScreenState['pick'], key: string): RailWhich {
+  const part = pick && 'part' in pick ? door.partById[pick.part] : undefined
+  if (part?.role === 'rail') return part.which as RailWhich
+  if (key === 'tenon_len' || key === 'tenon_t') {
+    const rail = door.rails.find((r) => TENON_KINDS.includes(r.kind))
+    if (rail) return rail.which
+  }
+  return 'top'
+}
+
+export function useNumberActions(): NumberActions {
+  const commit = useCommit()
+  const opts = useCutlistOpts()
+  return useMemo(() => {
+    const screen = () => useScreenStore.getState()
+    const latest = () => designerData(useModelStore.getState().model, opts)
+    // What starting something new clears: the why popover and any refusal on screen.
+    const fresh = (): Partial<ScreenState> => {
+      const store = useModelStore.getState()
+      if (store.refusal) store.dismissRefusal()
+      return { why: null, localRefusal: null, refusalKey: null }
+    }
+    const inCloseUp = (door: Door | null): boolean => {
+      const joint = screen().joint
+      return !!joint && !!door && !!railOf(door, joint.which)
+    }
+    // Opening the close-up for a joint size, on a frame door that has the rail (digest §3.1).
+    const closeUp = (door: Door | null, key: string): Partial<ScreenState> | null => {
+      if (door?.kind !== 'frame') return null
+      const which = whichFor(door, screen().pick, key)
+      return railOf(door, which) ? { joint: { which, ...CLOSE_UP_VIEW }, armed: null } : null
+    }
+
+    return {
+      start(key, src, lid) {
+        const { door } = latest()
+        const patch: Partial<ScreenState> = { ...fresh(), editing: lid ? { key, src, lid } : { key, src } }
+        if (src === 'col' && JOINT_SIZES.has(key) && !inCloseUp(door)) Object.assign(patch, closeUp(door, key))
+        screen().set(patch)
+      },
+      look(key) {
+        const open = closeUp(latest().door, key)
+        if (open) screen().set({ ...fresh(), ...open, editing: null })
+      },
+      commit(key, v) {
+        const { model } = latest()
+        screen().set({ editing: null })
+        if (model) void commit(numberOps(model, key, v), { key })
+      },
+      refuse(key, msg) {
+        screen().set({ editing: null, localRefusal: { msg, key }, refusalKey: null })
+      },
+      cancel() {
+        screen().set({ editing: null })
+      },
+    }
+  }, [commit, opts])
+}
+
+// ── The column ──────────────────────────────────────────────────────────────
+
+function Magnifier() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M12.6 12.6 17 17" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function NumbersColumn() {
+  const { model, door } = useDesignerData()
+  const editing = useScreenStore((s) => s.editing)
+  const hoverNum = useScreenStore((s) => s.hoverNum)
+  const joint = useScreenStore((s) => s.joint)
+  const local = useScreenStore((s) => s.localRefusal)
+  const refusalKey = useScreenStore((s) => s.refusalKey)
+  const refused = useModelStore((s) => s.refusal !== null)
+  const act = useNumberActions()
+  const commit = useCommit()
+  const opts = useCutlistOpts()
+
+  const groups = useMemo(() => (model ? columnGroups(model, door) : []), [model, door])
+  const badKey = local ? local.key : refused ? refusalKey : null
+  const typing = editing && 'key' in editing && editing.src === 'col' ? editing.key : null
+  const looks = door?.kind === 'frame' && !(joint && railOf(door, joint.which))
+
+  const screen = () => useScreenStore.getState()
+  const hover = (key: string) => {
+    if (screen().hoverNum !== key) screen().set({ hoverNum: key })
+  }
+  const unhover = (key: string) => {
+    if (screen().hoverNum === key) screen().set({ hoverNum: null })
+  }
+
+  // The middle rails' − and + and "Add one", on the door as it is now.
+  const midsEdit = (build: (model: Model, door: Door) => Op[]) => {
+    const now = designerData(useModelStore.getState().model, opts)
+    if (!now.model || !now.door) return
+    const ops = build(now.model, now.door)
+    if (ops.length > 0) void commit(ops, { key: 'mid_rails', toast: removalToast(ops) })
+  }
+
+  const field = (row: Exclude<Row, { kind: 'note' }>) => {
+    const { key, label } = row
+    const labId = `lab-${key}`
+    const value = row.kind === 'number' ? row.value : row.count
+    const count = row.kind === 'mids' || row.count
+    const aria = (says: string | number) => `${label}, ${says}. Click to change.`
+    const edit = () => act.start(key, 'col')
+    let shown: JSX.Element
+    if (typing === key && value !== null) {
+      shown = (
+        <InlineInch
+          value={value}
+          labelledBy={labId}
+          count={count}
+          onCommit={(v) => act.commit(key, v)}
+          onCancel={act.cancel}
+          onParseError={(msg) => act.refuse(key, msg)}
+        />
+      )
+    } else if (row.kind === 'number') {
+      shown = (
+        <button className="chip yours" aria-label={aria(count ? row.value : inT(row.value))} onClick={edit}>
+          {count ? row.value : <Inches v={row.value} mark />}
+        </button>
+      )
+    } else if (row.count !== null) {
+      shown = (
+        <div className="step">
+          <button className="sb" aria-label="One fewer middle rail" onClick={() => midsEdit((m, d) => stepMiddleRailsOps(m, d, -1))}>
+            −
+          </button>
+          <button className="chip yours" aria-label={aria(row.count)} onClick={edit}>
+            {row.count}
+          </button>
+          <button className="sb" aria-label="One more middle rail" onClick={() => midsEdit((m, d) => stepMiddleRailsOps(m, d, 1))}>
+            +
+          </button>
+        </div>
+      )
+    } else {
+      shown = (
+        <>
+          <span className="none">None</span>
+          <button className="lnk" onClick={() => midsEdit(addMiddleRailOps)}>
+            Add one
+          </button>
+        </>
+      )
+    }
+    const look = `See the ${label.toLowerCase()} on a joint up close`
+    return (
+      <div
+        key={key}
+        className={badKey === key ? 'nrow bad' : hoverNum === key ? 'nrow hot' : 'nrow'}
+        onMouseEnter={() => hover(key)}
+        onMouseLeave={() => unhover(key)}
+      >
+        <span className="nlab" id={labId}>
+          {label}
+        </span>
+        <div className="nright">
+          {shown}
+          {looks && typing !== key && JOINT_SIZES.has(key) && (
+            <button className="look" aria-label={look} title={look} onClick={() => act.look(key)}>
+              <Magnifier />
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <aside className="nums" aria-label="Your numbers">
+      <h2>Your numbers</h2>
+      {model?.piece && <p className="lede">Every other size on the door follows from these.</p>}
+      {groups.map((g) => (
+        <section className="grp" key={g.name}>
+          {g.name && <h3>{GROUP_TITLES[g.name] ?? g.name}</h3>}
+          {g.rows.map((row) =>
+            row.kind === 'note' ? (
+              <div key={row.text} className="nrow">
+                <p className="nnote">{row.text}</p>
+              </div>
+            ) : (
+              field(row)
+            ),
+          )}
+        </section>
+      ))}
+    </aside>
+  )
+}

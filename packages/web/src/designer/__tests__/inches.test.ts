@@ -151,3 +151,18 @@ describe('parseNum', () => {
     }
   })
 })
+
+describe('a number too long to be finite', () => {
+  // 400 digits is past the largest double: parseFloat gives Infinity, which no model may hold.
+  const huge = '9'.repeat(400)
+
+  it('parseNum refuses it, as it refuses other nonsense', () => {
+    for (const bad of [huge, `-${huge}`, `${huge}.5`]) expect(parseNum(bad), bad.slice(0, 8)).toBeNaN()
+  })
+
+  it('parseIn refuses it too, whole, decimal or mixed', () => {
+    for (const bad of [huge, `-${huge}`, `${huge}.5`, `${huge} 1/2`, `${huge}/${huge}`]) {
+      expect(parseIn(bad), bad.slice(0, 8)).toBeNaN()
+    }
+  })
+})
