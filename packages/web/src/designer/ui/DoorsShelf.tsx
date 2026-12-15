@@ -57,19 +57,22 @@ function inShelfOrder(items: ShelfItem[]): ShelfItem[] {
   return [...items].sort((a, b) => rank(a) - rank(b))
 }
 
-// The doors shelf's items, each with its document, read when the shelf opens.
+// The doors shelf's items, each with its document, read when the shelf opens. An item that can't
+// be read (deleted since the listing, a bad row) is left off and the toast says why; the rest stay.
 function useShelfItems(): ShelfItem[] {
   const [items, setItems] = useState<ShelfItem[]>([])
   useEffect(() => {
     let live = true
-    listLibrary('doors')
-      .then((rows) => Promise.all(rows.map((r) => getLibraryItem(r.id))))
-      .then((full) => {
-        if (live) setItems(inShelfOrder(full.map((i) => ({ id: i.id, name: i.name, doc: i.doc as Model }))))
-      })
-      .catch((e) => {
-        if (live) useScreenStore.getState().showToast(messageOf(e))
-      })
+    async function read() {
+      const got = await Promise.allSettled((await listLibrary('doors')).map((r) => getLibraryItem(r.id)))
+      if (!live) return
+      setItems(inShelfOrder(got.flatMap((r) => (r.status === 'fulfilled' ? [{ id: r.value.id, name: r.value.name, doc: r.value.doc as Model }] : []))))
+      const failed = got.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+      if (failed) useScreenStore.getState().showToast(messageOf(failed.reason))
+    }
+    read().catch((e) => {
+      if (live) useScreenStore.getState().showToast(messageOf(e))
+    })
     return () => {
       live = false
     }
@@ -179,6 +182,12 @@ function Shelf() {
     const screen = useScreenStore.getState()
     try {
       const made = await createModel({ name: item.name, job_id: jobId ?? undefined, from_library_id: item.id })
+      // The shelf was closed (or another piece opened) while the request was out: the door is made
+      // and is in the job's tabs, but the person has gone elsewhere, so they are not taken to it.
+      if (!useScreenStore.getState().shelfOpen || useModelStore.getState().modelId !== modelId) {
+        starting.current = false
+        return
+      }
       screen.set({ shelfOpen: false })
       navigate(`/designer/${made.id}`)
       screen.showToast(

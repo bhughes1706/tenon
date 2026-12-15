@@ -6,7 +6,8 @@
 //     way (a piece that says it is saving), and the style is the door as it is now.
 //   - It has no Escape of its own: the key goes through the input to DesignerScreen's handler,
 //     which closes the popover (§2.14).
-//   - A refused save leaves the popover and the name as they were and says why in the toast.
+//   - A refused save leaves the popover and the name as they were and says why in the toast. A
+//     save whose popover was closed, or whose piece was left, while it waited is dropped.
 
 import { useRef, useState } from 'react'
 import { saveToLibrary } from '../../lib/libraryApi.js'
@@ -27,12 +28,16 @@ function posted(): Promise<void> {
   })
 }
 
+// Keyed by the loaded piece's id, so the name is made again for each piece: a piece change keeps
+// the popover open (§2.11), and the name in it is the name of the door it saves. The id is the
+// loaded model's, not the store's modelId, which moves on while the next piece is still loading.
 export function SaveStyle() {
   const open = useScreenStore((s) => s.saveOpen)
-  return open ? <SaveForm /> : null
+  const modelId = useModelStore((s) => s.model?.id)
+  return open && modelId ? <SaveForm key={modelId} modelId={modelId} /> : null
 }
 
-function SaveForm() {
+function SaveForm({ modelId }: { modelId: string }) {
   const { model, door } = useDesignerData()
   // "Pocket door, 42 × 80": the door's name and its width and height.
   const [name, setName] = useState(() => {
@@ -43,12 +48,13 @@ function SaveForm() {
 
   async function save() {
     const trimmed = name.trim()
-    const { modelId } = useModelStore.getState()
-    if (!trimmed || !modelId || saving.current) return
+    if (!trimmed || saving.current) return
     saving.current = true
     const screen = useScreenStore.getState()
     try {
       await posted()
+      // Closed, or another piece opened, while the edits were posted: nothing is saved.
+      if (!useScreenStore.getState().saveOpen || useModelStore.getState().model?.id !== modelId) return
       await saveToLibrary({ shelf: 'doors', name: trimmed, model_id: modelId })
       screen.set({ saveOpen: false })
       screen.showToast(`Saved “${trimmed}” to the Doors shelf.`)

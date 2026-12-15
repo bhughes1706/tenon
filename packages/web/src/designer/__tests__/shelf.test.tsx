@@ -11,6 +11,7 @@ import { renderScreen, type HarnessJob } from './harness.js'
 
 // The pocket door: the three-panel door from the Doors shelf, renamed, in the Front hall job.
 const pocket = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
+const closet = (): Model => starter('Shaker cabinet door', { name: 'Closet door' })
 const meta = (m: Model): ModelMeta => ({
   id: m.id, job_id: 'job_front_hall', name: m.name, rev: m.rev, thumbnail: null, created_at: '', updated_at: '',
 })
@@ -207,6 +208,39 @@ describe('the Doors shelf (digest §2.9)', () => {
   })
 })
 
+describe('a library that can not be read in full', () => {
+  it('leaves off a style whose read fails, keeps the rest, and the toast says why', async () => {
+    const h = await open()
+    const real = h.api.getLibraryItem.getMockImplementation()!
+    h.api.getLibraryItem.mockImplementation(async (id) => {
+      if (id === 'lib_slab_door') throw new Error('That style is gone.')
+      return real(id)
+    })
+    await openShelf(h, 2)
+
+    expect(within(shelf()).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual([
+      'Three-panel door, front view',
+      'Shaker cabinet door, front view',
+    ])
+    expect(await screen.findByText('That style is gone.')).toBeTruthy()
+    expect(shelf()).toBeTruthy()
+  })
+
+  it('shows nothing on the ledge, and the toast says why, when the listing fails', async () => {
+    const h = await open()
+    const real = h.api.listLibrary.getMockImplementation()!
+    h.api.listLibrary.mockImplementation(async (shelfName) => {
+      if (shelfName === 'doors') throw new Error('The library is down.')
+      return real(shelfName)
+    })
+    await h.user.click(within(banner()).getByRole('button', { name: 'Doors shelf' }))
+
+    expect(await screen.findByText('The library is down.')).toBeTruthy()
+    expect(within(shelf()).queryAllByRole('button', { name: START })).toHaveLength(0)
+    expect(within(shelf()).getByRole('button', { name: 'Close' })).toBeTruthy()
+  })
+})
+
 describe('starting a door from the shelf (digest §2.9)', () => {
   it('creates a new door in this job from the item, opens it, says so, closes the shelf and resets the screen', async () => {
     const h = await open(pocket(), { job: frontHall(pocket()) })
@@ -276,6 +310,33 @@ describe('starting a door from the shelf (digest §2.9)', () => {
     expect(await screen.findByText('POST /api/models: 400')).toBeTruthy()
     expect(screenState().shelfOpen).toBe(true)
     expect(h.router.state.location.pathname).toBe('/designer/mdl_three_panel_door')
+  })
+})
+
+describe('a door being made when the shelf is closed', () => {
+  it('is made, but the person is not taken to it or told', async () => {
+    const h = await open(pocket(), { job: frontHall(pocket()) })
+    await openShelf(h)
+    const real = h.api.createModel.getMockImplementation()!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    h.api.createModel.mockImplementationOnce(async (...args) => {
+      await gate
+      return real(...args)
+    })
+
+    await h.user.click(within(itemOf('Slab door')).getByRole('button', { name: START }))
+    await h.user.keyboard('{Escape}')
+    expect(screenState().shelfOpen).toBe(false)
+    await act(async () => {
+      release()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(h.api.createModel).toHaveBeenCalledTimes(1)
+    expect(h.router.state.location.pathname).toBe('/designer/mdl_three_panel_door')
+    expect(store().modelId).toBe('mdl_three_panel_door')
+    expect(screen.queryByText(/^Started a new door from/)).toBeNull()
   })
 })
 
@@ -418,5 +479,57 @@ describe('Save as a new style (digest §2.10)', () => {
     const saved = await h.api.saveToLibrary.mock.results[0].value
     expect((saved.doc as Model).piece!.size[0]).toBe(36)
     expect(await screen.findByText('Saved “Pocket door, 36 × 80” to the Doors shelf.')).toBeTruthy()
+  })
+
+  it('a tab clicked with the popover open gives it the new door’s name, and saves that door', async () => {
+    const h = await open(pocket(), { job: frontHall(pocket(), closet()) })
+    h.api.docs.set('mdl_shaker_cabinet_door', closet())
+    await h.user.click(within(banner()).getByRole('button', { name: 'Save as a new style' }))
+    expect(nameInput().value).toBe('Pocket door, 42 × 80')
+
+    const tabs = within(banner()).getByRole('navigation', { name: 'Doors in this job' })
+    await h.user.click(within(tabs).getByRole('button', { name: 'Closet door' }))
+    await screen.findByRole('heading', { level: 1, name: 'Closet door' })
+
+    await waitFor(() => expect(nameInput().value).toBe('Closet door, 15 × 30'))
+    expect(screenState().saveOpen).toBe(true) // a piece change keeps the popover open
+    await h.user.keyboard('{Enter}')
+    expect(await screen.findByText('Saved “Closet door, 15 × 30” to the Doors shelf.')).toBeTruthy()
+    expect(h.api.saveToLibrary).toHaveBeenCalledTimes(1)
+    expect(h.api.saveToLibrary).toHaveBeenCalledWith({ shelf: 'doors', name: 'Closet door, 15 × 30', model_id: 'mdl_shaker_cabinet_door' })
+  })
+
+  it('does not save if the popover was closed while the edits were being posted', async () => {
+    const h = await open()
+    const release = holdNextPost(h.api)
+    act(() => void store().dispatch(numberOps(store().model!, 'size.0', 36)))
+    await h.user.click(within(banner()).getByRole('button', { name: 'Save as a new style' }))
+    await h.user.keyboard('{Enter}')
+    await h.user.keyboard('{Escape}')
+    expect(screenState().saveOpen).toBe(false)
+
+    await release()
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))))
+
+    expect(h.api.saveToLibrary).not.toHaveBeenCalled()
+    expect(screen.queryByText(/^Saved “/)).toBeNull()
+  })
+
+  it('does not save the door that opened in the meantime under the name of the one that was open', async () => {
+    const h = await open(pocket(), { job: frontHall(pocket(), closet()) })
+    h.api.docs.set('mdl_shaker_cabinet_door', closet())
+    const release = holdNextPost(h.api)
+    act(() => void store().dispatch(numberOps(store().model!, 'size.0', 36)))
+    await h.user.click(within(banner()).getByRole('button', { name: 'Save as a new style' }))
+    await h.user.keyboard('{Enter}')
+    const tabs = within(banner()).getByRole('navigation', { name: 'Doors in this job' })
+    await h.user.click(within(tabs).getByRole('button', { name: 'Closet door' }))
+    await screen.findByRole('heading', { level: 1, name: 'Closet door' })
+
+    await release()
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))))
+
+    expect(h.api.saveToLibrary).not.toHaveBeenCalled()
+    expect(screen.queryByText(/^Saved “/)).toBeNull()
   })
 })
