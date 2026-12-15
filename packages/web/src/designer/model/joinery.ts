@@ -45,10 +45,12 @@ export function railEnd(model: Model, door: Door, rail: DoorRail, boardId: strin
   return lay ? { lay, params: joint.params, stile, board } : null
 }
 
-// How long a haunch (or the stub between double tenons) runs into the stile: the joint's own
-// haunch depth, else the depth of the stile's groove it fills (the engine's own order, notes.ts).
-export function haunchDepth(end: RailEnd): number {
-  return end.params.haunch_depth ?? grooveOf(end.stile)?.depth ?? end.stile.dims.t / 3
+// How long a haunch (or the stub between double tenons) runs into the stile, as the model states
+// it: the joint's own haunch depth, else the depth of the stile's groove it fills. Null when the
+// model gives neither: jointLayout has no haunch depth, so the screen leaves the length out rather
+// than make one up.
+export function haunchDepth(end: RailEnd): number | null {
+  return end.params.haunch_depth ?? grooveOf(end.stile)?.depth ?? null
 }
 
 // The mortises in the stile, as one: how wide, how deep, or through. From the first rail that has

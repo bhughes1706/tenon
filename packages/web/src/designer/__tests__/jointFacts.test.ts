@@ -144,6 +144,32 @@ describe('jointFacts: the panel in its groove', () => {
   })
 })
 
+describe('jointFacts: a haunch with no groove to say how long it is', () => {
+  const base = starter('Three-panel door')
+  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_stile_l' ? { ...b, edge_grooves: [] } : b)) }
+
+  it('leaves the haunch’s length out of the haunch and the end of the stile', () => {
+    const facts = factsOf(bare, 'top')
+    expect(fact(facts, 'Haunch').v).toBe('1 1/8″ wide: it fills the groove to the end of the stile (a quarter of the rail)')
+    expect(fact(facts, 'End of the stile').v).toBe('1 1/8″ of stile beyond the mortise')
+  })
+
+  it('and of the stub between double tenons', () => {
+    const facts = factsOf(bare, 'bottom')
+    expect(fact(facts, 'Between the tenons').v).toBe('A stub 2 3/8″ wide fills the groove')
+    expect(fact(facts, 'End of the stile').v).toBe('2 3/8″ of stile beyond the mortise')
+  })
+
+  it('the joint’s own haunch depth is still used', () => {
+    const joints = bare.joints.map((j) =>
+      j.type === 'mortise_tenon' && j.id.startsWith('jnt_top') ? { ...j, params: { ...j.params, haunch_depth: 3 / 8 } } : j,
+    )
+    const facts = factsOf({ ...bare, joints }, 'top')
+    expect(fact(facts, 'Haunch').v).toBe('1 1/8″ wide, 3/8″ long: it fills the groove to the end of the stile (a quarter of the rail)')
+    expect(fact(facts, 'End of the stile').v).toBe('1 1/8″ of stile beyond the mortise, cut only 3/8″ deep for the haunch')
+  })
+})
+
 describe('jointFacts: through, haunch, stub, loose and butt', () => {
   const base = starter('Three-panel door')
 

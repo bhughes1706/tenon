@@ -242,6 +242,29 @@ describe('cutView: joints other than a tenon', () => {
   })
 })
 
+describe('cutView: a haunch with no groove to say how long it is', () => {
+  // The stiles lose their groove, so the haunch has no depth the model gives: the notes leave
+  // its length out rather than make one up.
+  const base = starter('Three-panel door')
+  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_stile_l' ? { ...b, edge_grooves: [] } : b)) }
+  const view = viewOf(bare)
+
+  it('says the haunch is there but not how long', () => {
+    expect(rowOf(view, 'railTop').notes[1]).toBe('Tenon 3 3/8″ wide, 3″ long, 1/2″ thick; haunch 1 1/8″ wide, at each end')
+    expect(rowOf(view, 'railBottom').notes[1]).toBe(
+      'Two tenons each 2 3/8″ wide, 3″ long, 1/2″ thick; haunch 2 3/8″ wide; 2 3/8″ stub between, at each end',
+    )
+  })
+
+  it('the joint’s own haunch depth is still used', () => {
+    const joints = bare.joints.map((j) =>
+      j.type === 'mortise_tenon' && j.id.startsWith('jnt_top') ? { ...j, params: { ...j.params, haunch_depth: 3 / 8 } } : j,
+    )
+    const deep = viewOf({ ...bare, joints })
+    expect(rowOf(deep, 'railTop').notes[1]).toBe('Tenon 3 3/8″ wide, 3″ long, 1/2″ thick; haunch 1 1/8″ wide, 3/8″ long, at each end')
+  })
+})
+
 describe('cutView: shaped later', () => {
   it('writes a part’s note last, on the row that holds the part', () => {
     const base = starter('Three-panel door')

@@ -323,6 +323,7 @@ function endNote(rail: DoorRail, end: RailEnd | null): string {
   if (lay.haunchBand) s += `; haunch ${inT(bandWidth(lay.haunchBand))} wide`
   // The middle third of double tenons is a groove-deep stub only where there is a haunch (the engine's rule).
   if (lay.haunchBand && lay.gapBand) s += `; ${inT(bandWidth(lay.gapBand))} stub between`
-  if (lay.haunchBand) s += `, ${inT(haunchDepth(end))} long`
+  const hd = haunchDepth(end)
+  if (lay.haunchBand && hd !== null) s += `, ${inT(hd)} long`
   return `${s}, at each end`
 }

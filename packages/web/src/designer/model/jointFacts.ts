@@ -49,7 +49,8 @@ export function jointFacts(
   if (end && (rail.kind === 'mt' || rail.kind === 'twin')) {
     const { lay } = end
     const sw = stile.box.max[0] - stile.box.min[0] // the stile's width across the door, as the engine sees it
-    const hd = inT(haunchDepth(end))
+    const depth = haunchDepth(end)
+    const long = depth === null ? '' : `, ${inT(depth)} long` // the model may not say how long: then it is left out
     add(
       rail.kind === 'twin' ? 'Each tenon' : 'Tenon',
       `${inT(bandWidth(lay.tenonBands[0]))} wide, ${inT(lay.depth)} long, ${inT(lay.tenonThk)} thick`,
@@ -62,11 +63,11 @@ export function jointFacts(
     )
     if (lay.haunchBand) {
       const own = rail.haunchLen !== null ? '(yours)' : '(a quarter of the rail)'
-      add('Haunch', `${inT(bandWidth(lay.haunchBand))} wide, ${hd} long: it fills the groove to the end of the stile ${own}`)
+      add('Haunch', `${inT(bandWidth(lay.haunchBand))} wide${long}: it fills the groove to the end of the stile ${own}`)
     }
     // The middle third of double tenons is a groove-deep stub only where there is a haunch (the engine's rule).
-    if (lay.haunchBand && lay.gapBand) add('Between the tenons', `A stub ${inT(bandWidth(lay.gapBand))} wide, ${hd} long, fills the groove`)
-    endOfStile(lay.haunchBand ? `, cut only ${hd} deep for the haunch` : '')
+    if (lay.haunchBand && lay.gapBand) add('Between the tenons', `A stub ${inT(bandWidth(lay.gapBand))} wide${long && `${long},`} fills the groove`)
+    endOfStile(lay.haunchBand && depth !== null ? `, cut only ${inT(depth)} deep for the haunch` : '')
   } else if (end && rail.kind === 'stub') {
     add('Stub tenon', `${inT(end.lay.depth)} long and ${inT(end.lay.tenonThk)} thick: it fills the groove`)
   } else if (end && rail.kind === 'loose') {
