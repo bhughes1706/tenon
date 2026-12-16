@@ -387,6 +387,38 @@ describe('end-state refusals', () => {
     ).toEqual([lacks('no_such_at')])
   })
 
+  it('a block can not name a copy the rules made', () => {
+    const withCopy = (m: Model) => {
+      m.boards.push(
+        board({ id: 'brd_div__1', name: 'Middle rail', generated: { from: 'brd_div', index: 1 } }),
+        board({ id: 'brd_panel_a__2', name: 'Lower panel', kind: 'panel', generated: { from: 'brd_panel_a', index: 2 } }),
+      )
+    }
+    const copyOf = (name: string, index: number, source: string) =>
+      `${name} is copy ${index} of ${source}, made by the rules, and the door's layout can't name a copy (the rules make it again on every change). Name ${source} instead.`
+    // A divider, a fill and a renamed part: the copy exists in the model the batch leaves (it is not
+    // evaluated yet), and the next evaluation can strip it, so the layout may not name it.
+    expect(refusals((m) => { withCopy(m); split(m).dividers = ['brd_div__1'] })).toEqual([copyOf('Middle rail', 1, 'Middle rail')])
+    expect(refusals((m) => { withCopy(m); split(m).sections[0].fill = panelFill('brd_panel_a__2', 'opn_a') })).toEqual([
+      copyOf('Lower panel', 2, 'Lower panel'),
+    ])
+    expect(refusals((m) => { withCopy(m); (m.blocks[0] as FrameBlock).renamed = ['brd_div__1'] })).toEqual([copyOf('Middle rail', 1, 'Middle rail')])
+    // The same through validateOps, as a client sends it: the copy id comes from the stored model.
+    const stored = layoutDoor()
+    withCopy(stored)
+    const v = validateOps([{ op: 'set_block', block: { ...frameBlock(), parts: { ...frameBlock().parts, rail_bottom: 'brd_div__1' } } }], stored)
+    expect(v.ok).toBe(false)
+    expect(v.errors).toEqual([copyOf('Middle rail', 1, 'Middle rail')])
+    // The copy is told by the `generated` field, never by '__' in an id: a board with '__' that is
+    // an ordinary one (a converted door's former copy) is a fine part.
+    expect(
+      refusals((m) => {
+        m.boards.push(board({ id: 'brd_div__3', name: 'Former copy', generated: null }))
+        split(m).dividers = ['brd_div__3']
+      }),
+    ).toEqual([])
+  })
+
   it('a slab block names its slab', () => {
     const slab = (id: string): Block => ({
       id: 'blk_slab',
@@ -533,6 +565,71 @@ describe('end-state refusals', () => {
     // Each of the seven boards the second names again is told once.
     expect(msgs).toHaveLength(7)
     expect(msgs).toContain("The door's layout uses Middle rail in two places.")
+  })
+
+  describe('sections below the first split', () => {
+    // The lower section split again, into two sections of its own: root > sec_low > sec_c, sec_d.
+    const nest = (m: Model) => {
+      for (const [id, name, kind] of [['brd_div2', 'Second rail', 'board'], ['brd_panel_c', 'Panel C', 'panel'], ['brd_panel_d', 'Panel D', 'panel']] as const) {
+        m.boards.push(board({ id, name, kind }))
+      }
+      split(m).sections[0] = {
+        id: 'sec_low',
+        fill: null,
+        split: {
+          ...split(m),
+          dividers: ['brd_div2'],
+          sections: [leaf('sec_c', panelFill('brd_panel_c', 'opn_a')), leaf('sec_d', panelFill('brd_panel_d', 'opn_b'))],
+        },
+      }
+    }
+    const deep = (m: Model): Section => split(m).sections[0].split!.sections[1] // sec_d
+    const lacks = (id: string) => `The door's layout names ${id}, which isn't in the piece.`
+
+    it('a nested layout that holds together has no refusals', () => {
+      expect(refusals(nest)).toEqual([])
+    })
+
+    it('a nested section is checked like any other', () => {
+      expect(refusals((m) => { nest(m); deep(m).fill = panelFill('brd_gone', 'opn_b') })).toEqual([lacks('brd_gone')])
+      expect(refusals((m) => { nest(m); deep(m).fill = panelFill('brd_panel_d', 'opn_gone') })).toEqual([lacks('opn_gone')])
+      expect(refusals((m) => { nest(m); split(m).sections[0].split!.dividers = ['brd_gone'] })).toEqual([lacks('brd_gone')])
+      expect(refusals((m) => { nest(m); deep(m).fill = null })).toEqual([
+        "The door's layout has a section (sec_d) that is neither split nor filled: a section is one or the other.",
+      ])
+      expect(
+        refusals((m) => {
+          nest(m)
+          m.boards.push(board({ id: 'brd_plank', name: 'Plank' }))
+          deep(m).fill = panelFill('brd_plank', 'opn_b')
+        }),
+      ).toEqual(["Plank fills a section as a panel, but it isn't a panel board. Use a panel board there."])
+      // A board used again below, and a section id used again below.
+      expect(refusals((m) => { nest(m); deep(m).fill = panelFill('brd_panel_b', 'opn_b') })).toEqual([
+        "The door's layout uses Upper panel in two places.",
+      ])
+      expect(refusals((m) => { nest(m); deep(m).id = 'sec_up' })).toEqual(["The door's layout has two sections called sec_up."])
+    })
+
+    it('a nested split is held to the same count and spacing rules', () => {
+      expect(refusals((m) => { nest(m); split(m).sections[0].split!.sections.pop() })).toEqual([
+        "The door's layout has a split of 1 divider with 1 section: a split has one more section than it has dividers.",
+      ])
+    })
+
+    it('removing a board only a nested section names is refused by name', () => {
+      const refused = refusals((m) => {
+        nest(m)
+        m.boards = m.boards.filter((b) => b.id !== 'brd_panel_d')
+      })
+      expect(refused).toEqual([lacks('brd_panel_d')]) // it did not exist before: the batch only found it missing
+      const before = layoutDoor()
+      nest(before)
+      const after = layoutDoor()
+      nest(after)
+      after.boards = after.boards.filter((b) => b.id !== 'brd_panel_d')
+      expect(blockRefusals(before, after)).toEqual(["Panel D is part of the door's layout: pick it on the door and use Remove there."])
+    })
   })
 
   it('a section id is unique within its block, a block id within the model', () => {

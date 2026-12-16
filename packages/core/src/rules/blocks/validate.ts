@@ -45,7 +45,18 @@ function problems(model: Model, was: Model): string[] {
 
   const lacks = (id: string): string => `The door's layout names ${id}, which isn't in the piece.`
   const board = (id: string): void => {
-    if (boards.has(id)) return
+    const here = boards.get(id)
+    if (here?.generated) {
+      // The rules make a copy again on every change and strip it when its repeat shrinks, so the
+      // layout would come to name a board that isn't there. (Told by `generated`, never by the id.)
+      const source = boards.get(here.generated.from)?.name ?? here.generated.from
+      out.push(
+        `${here.name} is copy ${here.generated.index} of ${source}, made by the rules, and the door's layout ` +
+          `can't name a copy (the rules make it again on every change). Name ${source} instead.`,
+      )
+      return
+    }
+    if (here) return
     const gone = wasNamed.has(id) ? wasBoards.get(id) : undefined
     out.push(gone ? `${gone.name} is part of the door's layout: pick it on the door and use Remove there.` : lacks(id))
   }
@@ -130,7 +141,8 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
 
 // The refusals of a batch that takes `before` to `after`, the model as the batch leaves it
 // (unevaluated). Refused when a block:
-//   - names a board, opening or number the piece lacks, or a block id or section id twice;
+//   - names a board, opening or number the piece lacks, or a copy the rules made of a board, or a
+//     block id or section id twice;
 //   - uses one board twice, in one block or across blocks;
 //   - has a section that is split and filled, or neither;
 //   - has a split without one more section than dividers, or a set position on several dividers;
