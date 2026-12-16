@@ -38,9 +38,9 @@ const CABINET: FrameDoorSpec = {
 
 // The cabinet door with one middle rail, centred 10″ from the bottom: the upper section's opening
 // is 10 1/2 × 22 5/8 (x 2 1/4 to 12 3/4, y 11 1/8 to 33 3/4).
-function cabinet(tag: string): { m: Model; ids: IdMaker; blk: string; rail: string; lower: string; upper: string } {
+function cabinet(tag: string, spec: FrameDoorSpec = CABINET): { m: Model; ids: IdMaker; blk: string; rail: string; lower: string; upper: string } {
   const ids = seqIds(tag)
-  let m = build(makeFrameDoorOps(CABINET, shop, ids))
+  let m = build(makeFrameDoorOps(spec, shop, ids))
   const blk = blockOf(m).id
   m = change(m, splitSection(m, blk, blockOf(m).root.id, 'rails', 1, shop, ids))
   const rail = blockOf(m).root.split!.dividers[0]
@@ -515,5 +515,64 @@ describe("the rabbet's numbers", () => {
     if (o.kind !== 'rect') throw new Error('not a rect opening')
     const ops: Op[] = [{ op: 'add_opening', opening: { ...o, id: 'opn_spare', rabbet: { way: 'after', depth: 'lip_d', width: 'glass_rabbet_w' } } }]
     expect(validateOps(ops, g).errors.join(' ')).toContain('no number named lip_d')
+  })
+})
+
+describe('rabbet first needs shoulders that step (R23)', () => {
+  // The cabinet door with through mortise and tenon joints instead of stub tenons.
+  const MT: FrameDoorSpec = { ...CABINET, joint: 'mt' }
+  const refusal = (meets: string, into: string, why: string) =>
+    `Rabbet first needs long-and-short shoulders where ${meets} meets ${into}, and ${why}. ` +
+    `Hold the glass by routing after glue-up, or in the groove.`
+  // The joint where the middle rail meets the left stile, and the edit that makes it a loose tenon.
+  const corner = (m: Model, rail: string): Joint => m.joints.find((j) => j.a === blockOf(m).parts.stile_l && j.b === rail)!
+  const loosen = (j: Joint): Op[] => [{ op: 'update_joint', id: j.id, patch: { params: { loose: true } } }]
+
+  it('glass held rabbet first is refused where a corner joint is a loose tenon', () => {
+    const { m, ids, blk, rail, upper } = cabinet('t', MT)
+    const loose = change(m, loosen(corner(m, rail)))
+    const ops = setSectionFill(loose, blk, upper, FIRST, shop, ids)
+    expect(ops.length).toBeGreaterThan(0)
+    const v = validateOps(ops, loose)
+    expect(v.ok).toBe(false)
+    expect(v.errors).toEqual([refusal(board(loose, rail).name, board(loose, blockOf(loose).parts.stile_l).name, "a loose tenon can't take them")])
+    // The other two ways are offered, and taken.
+    expect(validateOps(setSectionFill(loose, blk, upper, ROUT, shop, ids), loose).errors).toEqual([])
+    expect(validateOps(setSectionFill(loose, blk, upper, GROOVE, shop, ids), loose).errors).toEqual([])
+  })
+
+  it('a later edit that leaves rabbet-first glass a loose corner is refused', () => {
+    const { m, ids, blk, rail, upper } = cabinet('u', MT)
+    const g = change(m, setSectionFill(m, blk, upper, FIRST, shop, ids))
+    const v = validateOps(loosen(corner(g, rail)), g)
+    expect(v.ok).toBe(false)
+    expect(v.errors).toEqual([refusal(board(g, rail).name, board(g, blockOf(g).parts.stile_l).name, "a loose tenon can't take them")])
+    // Held the other ways, the same joint may be loose.
+    for (const way of [ROUT, GROOVE]) {
+      const other = change(g, setSectionFill(g, blk, upper, way, shop, ids))
+      expect(validateOps(loosen(corner(other, rail)), other).errors).toEqual([])
+    }
+    // So may a joint at no corner of the glass: the bottom rail's.
+    const bottom = g.joints.find((j) => j.a === blockOf(g).parts.stile_l && j.b === blockOf(g).parts.rail_bottom)!
+    expect(validateOps(loosen(bottom), g).errors).toEqual([])
+  })
+
+  it('a corner whose tenon is shorter than the step is refused', () => {
+    const { m, ids, blk, upper } = cabinet('v', MT)
+    const g = change(m, setSectionFill(m, blk, upper, FIRST, shop, ids))
+    const { parts } = blockOf(g)
+    // A 1/2″ tenon, and a 5/8″ groove: the rabbet, and so the step, is as deep as the groove.
+    const shorter: Op[] = [
+      { op: 'set_number', name: 'tenon_len', value: 0.5 },
+      { op: 'set_number', name: 'groove_d', value: 0.625 },
+    ]
+    const v = validateOps(shorter, g)
+    expect(v.ok).toBe(false)
+    expect(v.errors).toContain(
+      refusal(board(g, parts.rail_top).name, board(g, parts.stile_l).name, 'its tenon is shorter than the 5/8″ step'),
+    )
+    // Either alone is fine: the step fits the tenon.
+    expect(validateOps([shorter[0]], g).errors).toEqual([])
+    expect(validateOps([shorter[1]], g).errors).toEqual([])
   })
 })

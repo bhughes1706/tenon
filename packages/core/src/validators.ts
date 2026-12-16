@@ -9,7 +9,7 @@ import { checkJointPrecondition } from './geometry/preconditions.js'
 import { checkEdgeProfiles } from './geometry/edgeProfiles.js'
 import { applyOpInPlace } from './apply.js'
 import { evaluateRules, type RuleError } from './rules/evaluate.js'
-import { blockRefusals } from './rules/blocks/validate.js'
+import { blockRefusals, glassCornerRefusals } from './rules/blocks/validate.js'
 import {
   boardCopyRefusal,
   copyMarkRefusal,
@@ -117,6 +117,11 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
     if (fresh.length > 0) return refused(fresh.map(e => `${e.code}: ${e.msg}`), [...fresh, ...had])
     ruleErrors = had
   }
+
+  // Rabbet-first glass (R23): every joint at its corners must take long-and-short shoulders, read
+  // on the model as the rules leave it, where the joints have their sizes (rules/blocks).
+  const cornerErrors = glassCornerRefusals(model, evaluated.model)
+  if (cornerErrors.length > 0) return refused(cornerErrors, ruleErrors)
 
   // Step 3 — joint geometric preconditions (§4.2 step 3, §5 "Requires"). Hard-fails
   // an add_joint whose overlap can't support the type. Analytic core — no Manifold.

@@ -9,9 +9,12 @@
 
 import type { Model } from '../../model.js'
 import type { Board } from '../../board.js'
+import type { Joint } from '../../joint.js'
 import type { Anchor } from '../schema.js'
 import type { Block, FrameBlock, Section, Split } from './schema.js'
 import { sectionPlaces, type SectionBounds } from './frame.js'
+import { checkJointPrecondition } from '../../geometry/preconditions.js'
+import { fmtInches } from '../../cutlist/format.js'
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -200,4 +203,63 @@ function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map
 export function blockRefusals(before: Model, after: Model): string[] {
   const had = new Set(problems(before, before))
   return problems(after, before).filter((p) => !had.has(p))
+}
+
+// ── Glass corners (R23) ──────────────────────────────────────────────────────
+
+// Glass held rabbet first needs long-and-short shoulders at every corner of its section, to fill
+// the rabbet each part has along its edge (frame.ts shoulderOps steps them). A joint at a corner
+// that can't take the step would leave the rabbet open there, so the batch that brings one is
+// refused, whichever edit it is: the glass put in, or a corner joint changed under it. What can't
+// take the step: a joint that isn't a mortise and tenon, a loose tenon, and a tenon the step
+// precondition refuses (shorter than the step). Read on the model as the rules leave it, where the
+// joints have their sizes.
+function cornerFault(j: Joint, a: Board, b: Board, step: number): string | null {
+  if (j.type !== 'mortise_tenon') return `a ${j.type.replace(/_/g, ' ')} joint can't take them`
+  if (j.params.loose) return "a loose tenon can't take them"
+  // Only what the step brings: a joint already refused without it is not the glass's problem.
+  const square = checkJointPrecondition('mortise_tenon', a, b, { ...j.params, step: 0 })
+  const stepped = checkJointPrecondition('mortise_tenon', a, b, { ...j.params, step, step_face: 'back' })
+  if (!stepped.ok && stepped.reason !== square.reason) return `its tenon is shorter than the ${fmtInches(step)} step`
+  return null
+}
+
+function cornerProblems(model: Model): string[] {
+  const boards = new Map(model.boards.map((b) => [b.id, b]))
+  const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
+  const out: string[] = []
+  for (const block of model.blocks ?? []) {
+    if (block.type !== 'frame' || !wellShaped(block.root)) continue
+    for (const { section, bounds } of sectionPlaces(block)) {
+      const fill = section.fill
+      if (fill?.kind !== 'glass' || fill.held !== 'rabbet_first') continue
+      const o = model.openings.find((x) => x.id === fill.opening)
+      const step = o?.kind === 'rect' && o.rabbet ? value(o.rabbet.depth) : NaN
+      if (!(step > 0)) continue
+      const across = [bounds.left, bounds.right]
+      const up = [bounds.bottom, bounds.top]
+      for (const j of model.joints) {
+        if (j.generated || j.enabled === false) continue
+        if (!((across.includes(j.a) && up.includes(j.b)) || (up.includes(j.a) && across.includes(j.b)))) continue
+        const a = boards.get(j.a)
+        const b = boards.get(j.b)
+        const why = a && b ? cornerFault(j, a, b, step) : null
+        if (why) {
+          out.push(
+            `Rabbet first needs long-and-short shoulders where ${b!.name} meets ${a!.name}, and ${why}. ` +
+              `Hold the glass by routing after glue-up, or in the groove.`,
+          )
+        }
+      }
+    }
+  }
+  return [...new Set(out)]
+}
+
+// The refusals of a batch that takes `before` to `after`, both as the rules leave them (evaluated):
+// a corner of rabbet-first glass that `after` has and `before` didn't, whose joint can't take the
+// long-and-short shoulders (cornerProblems).
+export function glassCornerRefusals(before: Model, after: Model): string[] {
+  const had = new Set(cornerProblems(before))
+  return cornerProblems(after).filter((p) => !had.has(p))
 }
