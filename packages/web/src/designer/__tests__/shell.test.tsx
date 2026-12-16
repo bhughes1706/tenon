@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { applyOps, makeEmptyModel, validateOps } from '@tenon/core'
 import type { Model, OpResult } from '@tenon/core'
@@ -241,6 +241,72 @@ describe('the command palette', () => {
 
     expect(await screen.findByRole('button', { name: 'Jobs' })).toBeTruthy() // the app's top bar
     expect(palette()).toBeNull()
+  })
+})
+
+describe('⌘Z and ⇧⌘Z', () => {
+  const width = () => store().model!.piece!.size[0]
+  const column = () => screen.getByRole('complementary', { name: 'Your numbers' })
+  const press = (target: Element, shift = false) => fireEvent.keyDown(target, { key: 'z', metaKey: true, shiftKey: shift })
+
+  it('undo and redo as the top bar’s Undo and Redo do, clearing what they clear', async () => {
+    const { user } = await openPocket()
+    const commit = commitHook()
+    await act(async () => void (await commit()(numberOps(store().model!, 'size.0', 36))))
+    expect(width()).toBe(36)
+    const busy = {
+      pick: { part: 'brd_rail_top' },
+      why: { x: 1, y: 2, stack: [] },
+      localRefusal: { msg: 'Width reads inches.', key: 'size.0' },
+      refusalKey: 'size.0',
+    }
+
+    act(() => screenState().set(busy))
+    await user.keyboard('{Meta>}z{/Meta}')
+    await waitFor(() => expect(store().commit.kind).toBe('undo'))
+    expect(width()).toBe(42)
+    const s = screenState()
+    expect([s.pick, s.why, s.localRefusal, s.refusalKey, s.editing, s.changed, s.flash]).toEqual([
+      null, null, null, null, null, null, null,
+    ])
+
+    act(() => screenState().set(busy))
+    await user.keyboard('{Meta>}{Shift>}z{/Shift}{/Meta}')
+    await waitFor(() => expect(store().commit.kind).toBe('redo'))
+    expect(width()).toBe(36)
+    expect(screenState().pick).toBeNull()
+
+    await user.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(width()).toBe(42))
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
+    await waitFor(() => expect(width()).toBe(36))
+  })
+
+  it('takes the key from the browser only when there is something to undo or redo', async () => {
+    await openPocket()
+    expect(press(document.body)).toBe(true) // not prevented
+    expect(press(document.body, true)).toBe(true)
+
+    await act(async () => void (await store().dispatch(numberOps(store().model!, 'size.0', 36))))
+    let prevented = false
+    await act(async () => void (prevented = !press(document.body)))
+    expect(prevented).toBe(true)
+    await waitFor(() => expect(width()).toBe(42))
+  })
+
+  it('⌘Z while typing in a number leaves the piece alone: the browser undoes the typing', async () => {
+    const { user, api } = await openPocket()
+    await act(async () => void (await store().dispatch(numberOps(store().model!, 'size.0', 36))))
+    await user.click(within(column()).getByRole('button', { name: 'Width, 36″. Click to change.' }))
+    const input = within(column()).getByRole('textbox')
+    expect(document.activeElement).toBe(input)
+
+    expect(press(input)).toBe(true) // not prevented
+    await user.keyboard('{Meta>}z{/Meta}')
+
+    expect(width()).toBe(36)
+    expect(store().undoStack).toHaveLength(1)
+    expect(api.applyModelOps).toHaveBeenCalledTimes(1)
   })
 })
 

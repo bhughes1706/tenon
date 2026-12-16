@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { makeEmptyModel, STARTER_HARDWARE } from '@tenon/core'
 import type { HardwarePlacement, Model } from '@tenon/core'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { useModelStore } from '../../lib/modelStore.js'
+import { numberOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
 import { change, starter } from './fixtures.js'
 import { renderScreen } from './harness.js'
@@ -143,6 +144,20 @@ describe('the designer on a phone', () => {
     expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeTruthy()
     await user.keyboard('{Meta>}k{/Meta}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull())
+  })
+
+  it('⌘Z and ⇧⌘Z undo and redo nothing, and leave the keys to the browser', async () => {
+    const { user } = await open()
+    await act(async () => void (await store().dispatch(numberOps(store().model!, 'size.0', 36))))
+    useModelStore.setState({ redoStack: store().undoStack })
+
+    expect(fireEvent.keyDown(document.body, { key: 'z', metaKey: true })).toBe(true) // not prevented
+    expect(fireEvent.keyDown(document.body, { key: 'z', metaKey: true, shiftKey: true })).toBe(true)
+    await user.keyboard('{Meta>}z{/Meta}')
+
+    expect(store().model!.piece!.size[0]).toBe(36)
+    expect(store().undoStack).toHaveLength(1)
+    expect(store().commit.kind).toBe('edit')
   })
 
   it('an empty piece keeps its sentence, with no Doors shelf to start a door from', async () => {

@@ -57,7 +57,7 @@ export function DesignerScreen() {
   useEffect(() => useModelStore.getState().connectEvents(), [])
 
   useEscape()
-  useKeys(togglePalette)
+  useKeys(readOnly, togglePalette)
 
   // A screen that turns read-only (a phone turned from landscape to portrait) drops what was
   // being changed: an input, armed hardware, the note editor, a refusal and its fix, the save
@@ -118,18 +118,36 @@ function useEscape(): void {
   }, [])
 }
 
-// The screen's other keys: ⌘K / Ctrl+K opens and shuts the command palette, from anywhere and on a
-// phone too (it goes places; it changes nothing on the piece).
-function useKeys(togglePalette: () => void): void {
+// The screen's other keys. ⌘K / Ctrl+K opens and shuts the command palette, from anywhere and on a
+// phone too (it goes places; it changes nothing on the piece). ⌘Z / Ctrl+Z and ⇧⌘Z / Ctrl+Shift+Z
+// are the top bar's Undo and Redo: the same store calls, so usePieceChanges clears the same things.
+// Not on a phone, and not while a field has the focus, where the browser undoes the typing; the
+// key is taken from the browser only when there is a step to undo or redo.
+function useKeys(readOnly: boolean, togglePalette: () => void): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'k' && !e.shiftKey) {
+        e.preventDefault()
+        togglePalette()
+        return
+      }
+      if (key !== 'z' || readOnly || typing(e.target)) return
+      const s = useModelStore.getState()
+      if ((e.shiftKey ? s.redoStack : s.undoStack).length === 0) return
       e.preventDefault()
-      togglePalette()
+      void (e.shiftKey ? s.redo() : s.undo())
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [togglePalette])
+  }, [readOnly, togglePalette])
+}
+
+// Whether the key went to a field that takes typing.
+function typing(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
 // Every number a refusal can be about: the column's rows, each board's own sizes and the
