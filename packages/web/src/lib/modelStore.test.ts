@@ -464,6 +464,27 @@ describe('connectEvents', () => {
     expect(es.closed).toBe(true)
   })
 
+  it('a late echo of an earlier post of ours, after all of them landed, is ours: no refetch, no toast', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const model = door('mdl_a')
+    fakeServer({ mdl_a: model })
+    useModelStore.setState({ modelId: 'mdl_a', model })
+    const disconnect = store().connectEvents()
+
+    expect(await Promise.all([store().dispatch(setStile(5.25)), store().dispatch(setStile(5.5))])).toEqual([true, true])
+    expect(store().saving).toBe(false)
+    expect(store().model!.rev).toBe(3)
+
+    FakeEventSource.last.emit('model_changed', { id: 'mdl_a', rev: 2 }) // the first post's echo, late
+    await settle()
+
+    expect(refetch).not.toHaveBeenCalled()
+    expect(store().toast).toBeNull()
+    expect(store().undoStack).toHaveLength(2)
+    expect(store().commit.kind).toBe('edit')
+    disconnect()
+  })
+
   it('ignores model_changed while this window’s posts are still on their way', async () => {
     vi.stubGlobal('EventSource', FakeEventSource)
     const model = door('mdl_a')

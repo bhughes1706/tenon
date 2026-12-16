@@ -658,7 +658,9 @@ export const useModelStore = create<ModelState>((set, get) => {
           return
         }
         if (data.id !== modelId) return
-        if (typeof data.rev === 'number' && data.rev === model.rev) return // our own write
+        // Our own write: this rev's, or an earlier post's whose echo came late (after the posts
+        // behind it had landed and `saving` had cleared). Another writer's change is ahead of ours.
+        if (typeof data.rev === 'number' && data.rev <= model.rev) return
         if (get().saving) return // our write is mid-flight; its echo will match
         fetchModel(modelId)
           .then((fresh) => {

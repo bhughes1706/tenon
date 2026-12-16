@@ -532,6 +532,28 @@ describe('when the piece changes under the screen', () => {
     expect(screen.queryByText('Model updated externally — undo history cleared')).toBeNull()
   })
 
+  it('a late echo of the first of two posts of ours, after both landed, changes nothing and says nothing', async () => {
+    const { api } = await openPocket()
+    await act(async () => {
+      await Promise.all([
+        store().dispatch(numberOps(store().model!, 'size.0', 36)),
+        store().dispatch(numberOps(store().model!, 'size.1', 84)),
+      ])
+    })
+    expect(store().saving).toBe(false)
+    expect(store().model!.rev).toBe(3)
+    const reads = api.fetchModelRow.mock.calls.length
+
+    await act(async () => {
+      api.emit('model_changed', { id: 'mdl_three_panel_door', rev: 2 })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(api.fetchModelRow.mock.calls.length).toBe(reads)
+    expect(store().undoStack).toHaveLength(2)
+    expect(screen.queryByText('Claude or another window changed this piece.')).toBeNull()
+  })
+
   it('a reconnect keeps the store’s words when the piece is as it was, and says another writer’s when not', async () => {
     const { api } = await openPocket()
     const reconnect = async () => {
