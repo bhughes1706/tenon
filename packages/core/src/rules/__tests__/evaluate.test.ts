@@ -875,7 +875,7 @@ describe('evaluateRules: repeats, openings and fills', () => {
     expect(codes(r.errors)).toEqual(['RULE_TOO_MANY_BOARDS'])
     expect(r.errors[0].boards).toBeUndefined()
     expect(r.errors[0].msg).toBe(
-      'This piece has 101 parts, more than the 100 a piece can have. Remove some parts, or use fewer rails and mullions.',
+      'This piece has 101 parts, more than the 100 a piece can have. Use fewer parts, or build it as several pieces.',
     )
     // Every board still evaluates (the rails between the stiles too); one fewer is fine.
     expect(r.model.boards).toHaveLength(101)

@@ -150,7 +150,8 @@ export function evaluateRules(model: Model): RuleResult {
   // A board whose own link failed still holds its old value there: it is evaluated (so its
   // own placement errors show), but nothing that depends on it is.
   const linkFailed = new Set(linked.errors.filter((e) => !e.joints).flatMap((e) => e.boards ?? []))
-  // Too many boards: that repeat makes no copies, and what depends on it waits.
+  // Too many boards: the repeat to blame makes no copies, and what depends on it waits. With no
+  // repeat to blame (the piece's own boards are too many), every board still evaluates.
   const limit = boardLimit(st.model)
   if (limit) {
     st.errors.push(limit.error)

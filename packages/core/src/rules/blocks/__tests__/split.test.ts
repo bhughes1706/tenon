@@ -324,6 +324,14 @@ describe('splitSection', () => {
     expect(number(q, 'div_tenon_1')).toBeUndefined() // both its ends go into stiles
   })
 
+  it('a split’s numbers take a k no set position of the door has', () => {
+    // Task 8 names a divider's set position pos_<k>, from the same count.
+    const { m, ids, blk, root } = door(SHAKER, 'p')
+    const d = change(m, [{ op: 'set_number', name: 'pos_1', value: 10, label: 'Rail position' }])
+    const e = edit(d, splitSection(d, blk, root, 'mullions', 1, shop, ids))
+    expect(blockOf(e).root.split!.width).toBe('div_w_2')
+  })
+
   it('a rail wider than How I build’s threshold gets double tenons into the stiles', () => {
     const { m, ids, blk, root } = door({ ...POCKET, numbers: { ...POCKET.numbers, mid_rail_w: 8 } }, 'w')
     const d = edit(m, splitSection(m, blk, root, 'rails', 1, shop, ids))
@@ -373,8 +381,8 @@ describe('splitSection', () => {
     expect(v.ok).toBe(false)
     expect(v.rule_errors.map((e) => e.code)).toEqual(['RULE_TOO_MANY_BOARDS'])
     expect(v.errors).toEqual([
-      'RULE_TOO_MANY_BOARDS: This piece has 101 parts, more than the 100 a piece can have. Remove some parts, ' +
-        'or use fewer rails and mullions.',
+      'RULE_TOO_MANY_BOARDS: This piece has 101 parts, more than the 100 a piece can have. Use fewer parts, ' +
+        'or build it as several pieces.',
     ])
   })
 
@@ -540,8 +548,10 @@ describe('removeSplit', () => {
     expect(panel.dims).toEqual(board(m, blockOf(m).root.fill!.board).dims)
     expect(panel.name).toBe('Panel')
     expect(panel.glue_up).toEqual({ max_strip_width: 5.5, strips: 6 })
-    // And the numbers the split used that nothing else reads: the middle rail width, the mullion's.
-    expect(numberNames(one)).toEqual(numberNames(m).filter((n) => n !== 'mid_rail_w'))
+    // And the numbers the splits made that nothing else reads: the mullion's. The door's middle rail
+    // width is the door's, not the split's (R17): it stays, as Brian typed it.
+    expect(numberNames(one)).toEqual(numberNames(m))
+    expect(number(one, 'mid_rail_w')).toMatchObject({ value: 5, source: 'piece' })
     // Nothing more to remove.
     expect(removeSplit(one, blk, root, shop, ids)).toEqual([])
     expect(removeSplit(one, 'blk_none', root, shop, ids)).toEqual([])
@@ -576,13 +586,49 @@ describe('removeSplit', () => {
     const { m, ids, blk, root } = door(POCKET, 'u')
     let d = edit(m, splitSection(m, blk, root, 'rails', 1, shop, ids))
     d = edit(d, splitSection(d, blk, sectionAt(d, 1).id, 'mullions', 1, shop, ids))
-    // The root split names mid_rail_w, which the mullion's tenon reads; a number of Brian's reads
-    // the mullion width.
+    const top = sectionAt(d, 1).id
+    const removed = (x: Model): string[] =>
+      removeSplit(x, blk, top, shop, seqIds('u0')).flatMap((o) => (o.op === 'remove_number' ? [o.name] : []))
+    // Read by nothing else, the mullion's width and its tenon length would both go with it.
+    expect(removed(d)).toEqual(['div_w_1', 'div_tenon_1'])
+    // A number of Brian's reads the mullion width: that one stays, the tenon length still goes.
     d = change(d, [{ op: 'set_number', name: 'shelf_w', rule: { expr: { n: 'div_w_1' }, round: 'none' }, label: 'Shelf width' }])
-    const out = edit(d, removeSplit(d, blk, sectionAt(d, 1).id, shop, ids))
+    expect(removed(d)).toEqual(['div_tenon_1'])
+    const out = edit(d, removeSplit(d, blk, top, shop, ids))
     expect(numberNames(out)).toContain('div_w_1')
+    expect(number(out, 'shelf_w')?.value).toBe(number(d, 'div_w_1')?.value)
     expect(numberNames(out)).not.toContain('div_tenon_1')
-    expect(numberNames(out)).toContain('mid_rail_w')
     expect(panels(out)).toHaveLength(2)
+  })
+
+  it('the middle rail width a root split made stays when the split comes out, and the next split uses it', () => {
+    // A door with no middle rail width: its first root rails split makes one (R1), and it is the
+    // door's from then on (R17).
+    const { m, ids, blk, root } = door(SHAKER, 'r')
+    let d = edit(m, splitSection(m, blk, root, 'rails', 1, shop, ids))
+    const made = number(d, 'mid_rail_w')
+    expect(made).toMatchObject({
+      value: 2.25,
+      rule: { expr: { n: 'stile_w' }, round: 'none' },
+      follows: true,
+      label: 'Middle rail width',
+      block: blk,
+      source: 'block',
+    })
+    // Removed, or set to none: the door keeps it, following the stile's as before.
+    const out = edit(d, removeSplit(d, blk, root, shop, ids))
+    expect(numberNames(out)).toEqual([...numberNames(m), 'mid_rail_w'])
+    expect(number(out, 'mid_rail_w')).toEqual(made)
+    const none = edit(d, setSplitCount(d, blk, root, 0, shop, ids))
+    expect(numberNames(none)).toEqual([...numberNames(m), 'mid_rail_w'])
+    expect(number(none, 'mid_rail_w')).toEqual(made)
+    // Split again: no number written; the rails take the one the door has.
+    const ops = splitSection(out, blk, root, 'rails', 2, shop, ids)
+    expect(ops.filter((o) => o.op === 'set_number')).toEqual([])
+    d = edit(out, ops)
+    const split = blockOf(d).root.split!
+    expect(split.width).toBe('mid_rail_w')
+    for (const id of split.dividers) expect(board(d, id).links['dims.w']).toBe('mid_rail_w')
+    expect(number(d, 'mid_rail_w')).toEqual(made)
   })
 })

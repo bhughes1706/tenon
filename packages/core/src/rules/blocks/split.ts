@@ -89,11 +89,11 @@ const sectionsIn = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).f
 // the door doesn't have it yet.
 type Num = { name: string; value: number; make: Op | null }
 
-// The split's k: the first one no div_w_<k> or div_tenon_<k> of the door has, so a split's two
-// numbers share it and none is reused while it is still there.
+// The split's k: the first one no div_w_<k>, div_tenon_<k> or pos_<k> (Task 8's set position) of
+// the door has, so a split's numbers share it and none is reused while it is still there.
 function freeK(model: Model): number {
   let k = 1
-  while (hasNumber(model, `div_w_${k}`) || hasNumber(model, `div_tenon_${k}`)) k++
+  while (hasNumber(model, `div_w_${k}`) || hasNumber(model, `div_tenon_${k}`) || hasNumber(model, `pos_${k}`)) k++
   return k
 }
 
@@ -315,7 +315,9 @@ function keptNames(block: FrameBlock, ops: Op[]): FrameBlock {
   return { ...block, renamed: block.renamed.filter((id) => !gone.has(id)) }
 }
 
-// The numbers the splits of a subtree name: each one's width, divider tenon and set position.
+// The numbers the splits of a subtree name: each one's width, divider tenon and set position, the
+// door's middle rail width among them (a root rails split's width). All of them, as what block
+// records read; dropUnused removes only the ones a split owns.
 const splitNumbers = (section: Section): string[] =>
   sectionsIn(section).flatMap((s) => {
     const split = s.split
@@ -356,8 +358,14 @@ function unusedNumbers(after: Model, candidates: string[]): string[] {
   }
 }
 
-// `ops`, with the numbers among `candidates` they leave unused removed after `at` of them.
-function dropUnused(model: Model, ops: Op[], candidates: string[], at: number): Op[] {
+// The numbers a split owns, made for it alone: a divider width, a divider tenon length, a set
+// position. The door's middle rail width is the door's, not its root split's (R17): it stays.
+const SPLIT_OWNED = /^(div_w|div_tenon|pos)_\d+$/
+
+// `ops`, with the split-owned numbers among `candidates` they leave unused removed after `at` of
+// them.
+function dropUnused(model: Model, ops: Op[], names: string[], at: number): Op[] {
+  const candidates = names.filter((name) => SPLIT_OWNED.test(name))
   if (candidates.length === 0) return ops
   const after: Model = JSON.parse(JSON.stringify(model))
   for (const op of ops) applyOpInPlace(after, op, [])
@@ -471,7 +479,7 @@ export function splitSection(
 // the end of the split opposite its spacing's `from` (the top or right end for an even split),
 // and so do sections: the section at that end keeps everything in it and moves to its new
 // neighbour (moveSection), and the sections between come or go, a section that goes taking
-// everything inside it and the numbers only it used. Every divider's place in the split is
+// everything inside it and the split numbers only it used. Every divider's place in the split is
 // rewritten into its rule. A split at a set position has no count: [] (Task 8 spaces it evenly
 // again first).
 export function setSplitCount(
@@ -552,8 +560,10 @@ export function setSplitCount(
 
 // A split section → filled with one panel again: everything inside it comes out (its dividers and
 // their joints, every section in it, split or filled, with their openings and panels), the numbers
-// its splits used that nothing else uses go, and one opening and one panel go back as a new split
-// would make them. `shop` and `ids` serve that panel, as for the other edits.
+// its splits own (div_w_<k>, div_tenon_<k>, pos_<k>) that nothing else uses go, and one opening and
+// one panel go back as a new split would make them. The door's middle rail width stays, even when
+// the root split made it (R17): the next root rails split uses it. `shop` and `ids` serve that
+// panel, as for the other edits.
 export function removeSplit(
   model: Model,
   blockId: string,

@@ -159,8 +159,8 @@ export function boardLimit(model: Model): { board: Board | null; error: RuleErro
       error: {
         code: 'RULE_TOO_MANY_BOARDS',
         msg:
-          `This piece has ${total} parts, more than the ${MAX_BOARDS} a piece can have. Remove some parts, ` +
-          `or use fewer rails and mullions.`,
+          `This piece has ${total} parts, more than the ${MAX_BOARDS} a piece can have. Use fewer parts, ` +
+          `or build it as several pieces.`,
       },
     }
   }
