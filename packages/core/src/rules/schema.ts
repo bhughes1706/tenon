@@ -7,6 +7,7 @@
 
 import { z } from 'zod'
 import { idSchema } from '../ids.js'
+import { NumberRuleSchema, NumberSourceSchema } from './numberRules.js'
 
 // ── Anchors and axis rules ───────────────────────────────────────────────────
 
@@ -103,6 +104,15 @@ export const NamedNumberSchema = z
     value: z.number(),
     // The screen's groups: Size, Frame, Panels, Joints.
     group: z.string().min(1).optional(),
+    // A number FOLLOWS when it has a rule and `follows` is true: its value is worked out again
+    // on every evaluation (rules/numberRules.ts). Typing a value sets `follows` false, and the
+    // number keeps its rule so it can follow it again.
+    rule: NumberRuleSchema.nullable().default(null),
+    follows: z.boolean().default(true),
+    // The block that owns it (blk_…), and where its starting value came from: the piece's own,
+    // the shop's "How I build" page, or the block's built-in default.
+    block: idSchema('blk_').nullable().default(null),
+    source: NumberSourceSchema.nullable().default(null),
   })
   .strict()
 export type NamedNumber = z.infer<typeof NamedNumberSchema>

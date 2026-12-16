@@ -3,7 +3,7 @@
 // placement, in dependency order, so everything downstream keeps reading plain boards.
 //
 //   1. Strip the generated boards and joints; repeats and fills make them again.
-//   2. applyLinks.
+//   2. applyLinks (which first works out the numbers that follow a rule, numberRules.ts).
 //   3. Refuse a repeat that would take the model past MAX_BOARDS (rules/repeat.ts).
 //   4. Order the ruled boards by what they depend on; a cycle is refused, naming every board
 //      in it.
@@ -64,11 +64,12 @@ export type RuleErrorCode =
   | 'RULE_TENON_TOO_LONG' | 'RULE_GROOVE_TOO_DEEP'
   | 'RULE_SPAN_JOINT_UNSUPPORTED' | 'RULE_STUB_NO_GROOVE' | 'RULE_REPEAT_NEEDS_SPAN' | 'RULE_OPENING_EMPTY'
   | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_FILL_NO_GROOVE' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT'
-  | 'RULE_TOO_MANY_BOARDS'
+  | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE'
 
 // Each error names the parts (by name in `msg`, by id in `boards`/`joints`) and says what to
-// change (spec §11.4).
-export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; joints?: string[] }
+// change (spec §11.4). An error about named numbers (a loop, a rule that can't be worked out)
+// names them by name in `numbers`.
+export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; joints?: string[]; numbers?: string[] }
 
 // Why a size follows: the terms the evaluator used for each driven axis of a board.
 //   at     — value = the coordinate of the board's `mine` edge = the anchor + its offset; a

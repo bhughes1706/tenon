@@ -3,7 +3,8 @@
 // into the fields that follow it, before anything is placed (rules/evaluate.ts step 2).
 //
 // A link that can't be applied leaves its field as it was and reports a RuleError, so a
-// refused batch never leaves a NaN or a non-positive size behind.
+// refused batch never leaves a NaN or a non-positive size behind. The numbers that follow a rule
+// are worked out first (rules/numberRules.ts), so a link carries the computed value.
 
 import { z } from 'zod'
 import type { Model } from '../model.js'
@@ -12,6 +13,7 @@ import { JOINT_PARAM_SCHEMAS, JOINT_TYPES, type Joint, type JointType } from '..
 import { fmtInches } from '../cutlist/format.js'
 import type { NamedNumber } from './schema.js'
 import type { RuleError, RuleResult } from './evaluate.js'
+import { resolveNumberRules } from './numberRules.js'
 
 // ── Link paths ───────────────────────────────────────────────────────────────
 
@@ -81,8 +83,7 @@ export function linkedNumber(model: Model, links: Record<string, string> | undef
 // ── applyLinks ───────────────────────────────────────────────────────────────
 
 export function applyLinks(model: Model): RuleResult {
-  const m: Model = JSON.parse(JSON.stringify(model))
-  const errors: RuleError[] = []
+  const { model: m, errors } = resolveNumberRules(model) // a fresh copy: the input is never touched
   for (const board of m.boards) {
     for (const [path, name] of Object.entries(board.links ?? {})) {
       const err = linkBoardField(m, board, path, name)

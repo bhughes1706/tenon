@@ -7,6 +7,7 @@ import {
   DovetailParamsSchema,
 } from './joint.js'
 import { OpSchema } from './ops.js'
+import { NamedNumberSchema } from './rules/schema.js'
 import { validateOps } from './validators.js'
 import { recomputeWarnings } from './geometry/collision.js'
 import { SettingsSchema, SETTINGS_DEFAULTS } from './settings.js'
@@ -973,7 +974,7 @@ describe('validateOps — rules', () => {
 
     // A joint param linked to a number.
     const d = door()
-    d.piece!.numbers.push({ name: 'tenon_len', label: 'Tenon length', value: 3 })
+    d.piece!.numbers.push(NamedNumberSchema.parse({ name: 'tenon_len', label: 'Tenon length', value: 3 }))
     d.joints = d.joints.map((j) => (j.id === 'jnt_top_l' ? { ...j, links: { ...j.links, 'params.depth': 'tenon_len' } } : j))
     const withLen = evaluated(d)
     expect(refusal([{ op: 'update_joint', id: 'jnt_top_l', patch: { params: { depth: 2 } } }], withLen)).toMatch(

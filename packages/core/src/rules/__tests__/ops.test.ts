@@ -22,11 +22,13 @@ describe('rule ops', () => {
   it('set_number creates then updates', () => {
     const m0 = evaluated(frame())
     const r1 = apply(m0, [{ op: 'set_number', name: 'rail_w', value: 4, label: 'Rail width', group: 'Frame' }])
-    expect(number(r1.model, 'rail_w')).toEqual({ name: 'rail_w', label: 'Rail width', value: 4, group: 'Frame' })
+    // A new number follows no rule, and has no block or source, until it is given them.
+    const plain = { rule: null, follows: true, block: null, source: null }
+    expect(number(r1.model, 'rail_w')).toEqual({ name: 'rail_w', label: 'Rail width', value: 4, group: 'Frame', ...plain })
 
     // An update keeps the label and group it isn't given.
     const r2 = apply(r1.model, [{ op: 'set_number', name: 'rail_w', value: 4.5 }])
-    expect(number(r2.model, 'rail_w')).toEqual({ name: 'rail_w', label: 'Rail width', value: 4.5, group: 'Frame' })
+    expect(number(r2.model, 'rail_w')).toEqual({ name: 'rail_w', label: 'Rail width', value: 4.5, group: 'Frame', ...plain })
 
     // A number in use drives its parts at once: applyOps ends with the evaluation.
     const r3 = apply(m0, [{ op: 'set_number', name: 'stile_w', value: 4 }])

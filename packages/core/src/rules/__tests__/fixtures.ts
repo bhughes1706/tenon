@@ -1,8 +1,8 @@
 // Shared fixtures for the rules tests: the Task 5 frame, and the three-panel door built on it
 // (Task 6). Not a test file itself (vitest only runs *.test.ts).
 
-import { BoardSchema, JointSchema, makeEmptyModel } from '../../index.js'
-import type { Board, EdgeGroove, Joint, Model } from '../../index.js'
+import { BoardSchema, JointSchema, NamedNumberSchema, makeEmptyModel } from '../../index.js'
+import type { Board, EdgeGroove, Joint, Model, NumberRule } from '../../index.js'
 
 export const P = (at: 'min' | 'max' | 'mid') => ({ of: 'piece', at })
 export const B = (id: string, at: 'min' | 'max' | 'mid') => ({ of: id, at })
@@ -21,7 +21,8 @@ export const joint = (over: Record<string, unknown>): Joint =>
 export const mt = (id: string, a: string, b: string, params: Record<string, unknown> = { depth: 3 }) =>
   joint({ id, a, b, params })
 
-export type Num = { name: string; label: string; value: number }
+// A named number as a test writes it; the rule fields are left out unless it follows a rule.
+export type Num = { name: string; label: string; value: number; rule?: NumberRule | null; follows?: boolean }
 
 // ── The frame (Task 5) ───────────────────────────────────────────────────────
 // Piece 42 × 80 × 1.75. The left stile stands at the piece's left edge, full height, its
@@ -30,7 +31,11 @@ export type Num = { name: string; label: string; value: number }
 
 export function frame(stileW = 5, numbers: Num[] = []): Model {
   const m = makeEmptyModel('mdl_frame', 'Frame')
-  m.piece = { size: [42, 80, 1.75], numbers: [{ name: 'stile_w', label: 'Stile width', value: stileW }, ...numbers], from: null }
+  m.piece = {
+    size: [42, 80, 1.75],
+    numbers: [{ name: 'stile_w', label: 'Stile width', value: stileW }, ...numbers].map((n) => NamedNumberSchema.parse(n)),
+    from: null,
+  }
   m.boards.push(
     board({
       id: 'brd_stile_l',

@@ -15,8 +15,10 @@ import {
   PieceSchema,
   PlacementSchema,
   type HardwarePlacement,
+  type NamedNumber,
   type Opening,
 } from './schema.js'
+import { NumberRuleSchema } from './numberRules.js'
 import { evaluateRules } from './evaluate.js'
 
 const numberName = NamedNumberSchema.shape.name
@@ -31,15 +33,27 @@ export const SetPieceSizeOpSchema = z
   })
   .strict()
 
-// Creates the number, or sets its value (and its label and group when given). A new number
-// needs a label: it is what the screen shows (validateOps refuses one without).
+// Creates the number, or sets it. At least one of value, rule and follows is given, and a new
+// number needs a label (what the screen shows) and a value or a rule (validateOps refuses the
+// rest):
+//   value   — the number's value. On a number that follows a rule it makes the number the
+//             user's: `follows` becomes false and the rule is kept.
+//   rule    — the rule the number follows (rules/numberRules.ts); it sets `follows` true. null
+//             drops the rule.
+//   follows — true works the value out from the rule again; false keeps the value as it is.
+//   block, source — the block that owns the number and where its starting value came from; null
+//             clears them.
 export const SetNumberOpSchema = z
   .object({
     op: z.literal('set_number'),
     name: numberName,
-    value: z.number().finite(),
+    value: z.number().finite().optional(),
+    rule: NumberRuleSchema.nullable().optional(),
+    follows: z.boolean().optional(),
     label: NamedNumberSchema.shape.label.optional(),
     group: NamedNumberSchema.shape.group,
+    block: NamedNumberSchema.shape.block.optional(),
+    source: NamedNumberSchema.shape.source.optional(),
   })
   .strict()
 
@@ -144,10 +158,22 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
     case 'set_number': {
       if (!m.piece) return // a number lives on the piece; validateOps refuses one without
       const i = m.piece.numbers.findIndex((n) => n.name === op.name)
-      const label = op.label !== undefined ? { label: op.label } : {}
-      const group = op.group !== undefined ? { group: op.group } : {}
-      if (i === -1) m.piece.numbers.push({ name: op.name, label: op.name, value: op.value, ...label, ...group })
-      else m.piece.numbers[i] = { ...m.piece.numbers[i], value: op.value, ...label, ...group }
+      const prev = m.piece.numbers[i] as NamedNumber | undefined
+      const next: NamedNumber = prev
+        ? { ...prev }
+        : { name: op.name, label: op.name, value: 0, rule: null, follows: true, block: null, source: null }
+      if (op.label !== undefined) next.label = op.label
+      if (op.group !== undefined) next.group = op.group
+      if (op.value !== undefined) next.value = op.value
+      if (op.rule !== undefined) next.rule = clone(op.rule)
+      if (op.block !== undefined) next.block = op.block
+      if (op.source !== undefined) next.source = op.source
+      // Typing a value over a rule makes the number the user's; a rule (or none) starts it fresh.
+      if (op.follows !== undefined) next.follows = op.follows
+      else if (op.rule !== undefined) next.follows = true
+      else if (op.value !== undefined && prev?.rule != null) next.follows = false
+      if (prev) m.piece.numbers[i] = next
+      else m.piece.numbers.push(next)
       return
     }
 

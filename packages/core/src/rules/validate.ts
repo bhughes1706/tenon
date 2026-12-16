@@ -16,7 +16,7 @@ import { fmtInches } from '../cutlist/format.js'
 import type { Anchor, AxisRule, Opening, Placement } from './schema.js'
 import { MIRROR_FIELDS } from './evaluate.js'
 import { isLinkPath, linkableParams } from './links.js'
-import type { OpeningInput } from './ops.js'
+import type { OpeningInput, SetNumberOp } from './ops.js'
 import { AXES, DIM_KEYS, EDGE_WORDS, listNames, type Axis, type AxisKey } from './anchors.js'
 
 const EPS = 1e-9 // in — a value sent back this close to what it is counts as unchanged
@@ -416,18 +416,33 @@ export const knownNumbers = (m: Model): string => {
   return list.length === 0 ? 'the piece has no numbers yet' : `its numbers are ${list.join(', ')}`
 }
 
-export function setNumberRefusal(m: Model, name: string, label: string | undefined): string | null {
+export function setNumberRefusal(m: Model, op: SetNumberOp): string | null {
+  const { name } = op
   if (!m.piece) {
     return (
       `the piece has no size yet, and its numbers live on it. Set its size first with ` +
       `set_piece_size {"size": [w, h, d]}, earlier in this same batch if you like.`
     )
   }
-  if (label === undefined && !m.piece.numbers.some((n) => n.name === name)) {
+  if (op.value === undefined && op.rule === undefined && op.follows === undefined) {
     return (
-      `${name} is a new number, so it needs a label: the words the screen shows for it, like "Stile width". ` +
-      `Add "label" to the op.`
+      `set_number has nothing to set for ${name}: give "value" (to type a value), "rule" (a rule for it to follow) ` +
+      `or "follows" (true to follow its rule again, false to keep its value).`
     )
+  }
+  const prev = m.piece.numbers.find((n) => n.name === name)
+  if (!prev) {
+    if (op.label === undefined) {
+      return (
+        `${name} is a new number, so it needs a label: the words the screen shows for it, like "Stile width". ` +
+        `Add "label" to the op.`
+      )
+    }
+    if (op.value === undefined && !op.rule) {
+      return `${name} is a new number, so it needs a value or a rule to follow. Add "value" or "rule" to the op.`
+    }
+  } else if (op.follows === true && op.rule === undefined && !prev.rule) {
+    return `${numberRef(m, name)} has no rule to follow. Give it one with "rule", or type a value with "value".`
   }
   return null
 }

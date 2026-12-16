@@ -45,6 +45,8 @@ const doorOf = (m: Model): Door => must(readDoor(m))
 const board = (m: Model, id: string): Board => must(m.boards.find((b) => b.id === id))
 const joint = (m: Model, id: string): Joint => must(m.joints.find((j) => j.id === id))
 const num = (m: Model, name: string) => must(m.piece?.numbers.find((n) => n.name === name))
+// What a number made by set_number has besides the fields the op gave: no rule, no block or source.
+const PLAIN = { rule: null, follows: true, block: null, source: null }
 // The rail's own joints (not the rules' copies), whatever their ids now.
 const railJoints = (m: Model, railId: string): Joint[] => m.joints.filter((j) => !j.generated && j.b === railId)
 const withCopies = (m: Model, id: string): Board[] => m.boards.filter((b) => b.id === id || b.generated?.from === id)
@@ -244,8 +246,8 @@ describe('jointKindOps: the Shaker door (stub tenons, no tenon numbers)', () => 
     expect(ops.map((o) => o.op)).toEqual(['set_number', 'set_number', 'update_joint', 'update_joint', 'set_links', 'set_links'])
     const after = change(m, ops)
     // 0.6 × 2 1/4″ = 1.35, down to 1 5/16″; 3/4″ ÷ 3 = 1/4″.
-    expect(num(after, 'tenon_len')).toEqual({ name: 'tenon_len', label: 'Tenon length', value: 1.3125, group: 'Joints' })
-    expect(num(after, 'tenon_t')).toEqual({ name: 'tenon_t', label: 'Tenon thickness', value: 0.25, group: 'Joints' })
+    expect(num(after, 'tenon_len')).toEqual({ name: 'tenon_len', label: 'Tenon length', value: 1.3125, group: 'Joints', ...PLAIN })
+    expect(num(after, 'tenon_t')).toEqual({ name: 'tenon_t', label: 'Tenon thickness', value: 0.25, group: 'Joints', ...PLAIN })
     for (const id of ['jnt_top_l', 'jnt_top_r']) {
       const j = joint(after, id)
       expect(j.links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
@@ -595,8 +597,8 @@ describe('middle rails', () => {
     const d = doorOf(after)
     const mid = must(railOf(d, 'mid'))
     expect(mid.kind).toBe('stub')
-    expect(num(after, 'mid_rails')).toEqual({ name: 'mid_rails', label: 'Middle rails', value: 1, group: 'Frame' })
-    expect(num(after, 'mid_rail_w')).toEqual({ name: 'mid_rail_w', label: 'Middle rail width', value: 2.25, group: 'Frame' })
+    expect(num(after, 'mid_rails')).toEqual({ name: 'mid_rails', label: 'Middle rails', value: 1, group: 'Frame', ...PLAIN })
+    expect(num(after, 'mid_rail_w')).toEqual({ name: 'mid_rail_w', label: 'Middle rail width', value: 2.25, group: 'Frame', ...PLAIN })
     expect(board(after, mid.ids[0]).species).toBe('spc_black_cherry')
     expect(panelsOf(after)).toHaveLength(2)
     expectUndoRestores(shaker, ops)

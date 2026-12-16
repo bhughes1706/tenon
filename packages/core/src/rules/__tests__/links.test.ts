@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BoardSchema, JointSchema, makeEmptyModel, applyLinks, isLinkPath } from '../../index.js'
+import { BoardSchema, JointSchema, NamedNumberSchema, makeEmptyModel, applyLinks, isLinkPath } from '../../index.js'
 import type { Model } from '../../index.js'
 
 const stile = (over: Record<string, unknown> = {}) =>
@@ -24,7 +24,7 @@ const rail = (over: Record<string, unknown> = {}) =>
 
 function model(numbers: { name: string; label: string; value: number }[]): Model {
   const m = makeEmptyModel('mdl_links', 'Links')
-  m.piece = { size: [42, 80, 1.75], numbers, from: null }
+  m.piece = { size: [42, 80, 1.75], numbers: numbers.map((n) => NamedNumberSchema.parse(n)), from: null }
   return m
 }
 

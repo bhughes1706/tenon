@@ -19,5 +19,6 @@ export * from './cutlist/index.js'
 export * from './command.js'
 export * from './validators.js'
 export * from './apply.js'
+export { invertOps } from './invert.js'
 // The starter doors and hardware (rules/starters): last, as they build with validators + apply.
 export * from './rules/starters/index.js'

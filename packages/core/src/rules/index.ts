@@ -1,5 +1,17 @@
 export * from './schema.js'
 export { isLinkPath, applyLinks } from './links.js'
+export {
+  NumberRuleSchema,
+  NumberSourceSchema,
+  evalNumberRule,
+  resolveNumberRules,
+  ruleText,
+  isFollowing,
+  type NumberExpr,
+  type NumberRound,
+  type NumberRule,
+  type NumberSource,
+} from './numberRules.js'
 export { spanEndEngagement } from './hidden.js'
 export {
   evaluateRules,

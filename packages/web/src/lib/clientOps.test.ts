@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
-import { BoardSchema, JointSchema, OpSchema, applyOps, buildStarterPieces, makeEmptyModel, validateOps } from '@tenon/core'
+import { BoardSchema, JointSchema, NamedNumberSchema, OpSchema, applyOps, buildStarterPieces, makeEmptyModel, validateOps } from '@tenon/core'
 import { applyOpsLocal, duplicateOps, invertOps } from './clientOps.js'
 
 function board(id: string, over: Partial<Board> = {}): Board {
@@ -193,7 +193,7 @@ function doorModel(): Model {
       { name: 'tenon_len', label: 'Tenon length', value: 2.5, group: 'Joints' },
       { name: 'spare', label: 'Spare', value: 1, group: 'Extras' },
       { name: 'loose_end', label: 'Loose end', value: 7 }, // no group
-    ],
+    ].map((n) => NamedNumberSchema.parse(n)), // a stored number has the rule fields filled in
   }
   m.boards.push(
     rb({
@@ -354,7 +354,9 @@ describe('undo round-trips each rule op', () => {
     it('puts the value back on a number that had no group, leaving the group it was given (a group cannot be cleared)', () => {
       const { after, restored } = undoes(m, [{ op: 'set_number', name: 'loose_end', value: 9 }])
       expect(after.piece?.numbers.find((n) => n.name === 'loose_end')?.value).toBe(9)
-      expect(restored.piece?.numbers.find((n) => n.name === 'loose_end')).toEqual({ name: 'loose_end', label: 'Loose end', value: 7 })
+      expect(restored.piece?.numbers.find((n) => n.name === 'loose_end')).toEqual({
+        name: 'loose_end', label: 'Loose end', value: 7, rule: null, follows: true, block: null, source: null,
+      })
       // …but giving it a group is the one change set_number cannot take back exactly
       const grouped = invertOps([{ op: 'set_number', name: 'loose_end', value: 9, group: 'Frame' }], m)
       expect(grouped).toEqual([{ op: 'set_number', name: 'loose_end', value: 7 }])
