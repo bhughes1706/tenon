@@ -311,11 +311,12 @@ describe('ruleText', () => {
     expect(ruleText({ expr: { op: 'add', a: { op: 'min', a: { n: 'stile_w' }, b: 3 }, b: 1 }, round: 'none' }, labels)).toBe('(the smaller of stile width and 3″) + 1″')
   })
 
-  it('an amount taken off the smaller of two numbers needs no bracket (the divider tenon wording)', () => {
+  it('an amount off the smaller of two reads differently from an amount off the second one', () => {
     const smaller = { op: 'min', a: { n: 'stile_w' }, b: { n: 'top_rail_w' } } as const
-    expect(ruleText({ expr: { op: 'sub', a: smaller, b: 0.25 }, round: 'none' }, labels)).toBe('the smaller of stile width and top rail width − 1/4″')
-    // only a literal comes off bare: a named number subtracted, or anything added, keeps the bracket
-    expect(ruleText({ expr: { op: 'sub', a: smaller, b: { n: 'tenon_len' } }, round: 'none' }, labels)).toBe('(the smaller of stile width and top rail width) − tenon length')
-    expect(ruleText({ expr: { op: 'add', a: smaller, b: 0.25 }, round: 'none' }, labels)).toBe('(the smaller of stile width and top rail width) + 1/4″')
+    const offBoth = ruleText({ expr: { op: 'sub', a: smaller, b: 0.25 }, round: 'none' }, labels) // min(A, B) − 1/4″
+    const offSecond = ruleText({ expr: { op: 'min', a: { n: 'stile_w' }, b: { op: 'sub', a: { n: 'top_rail_w' }, b: 0.25 } }, round: 'none' }, labels) // min(A, B − 1/4″)
+    expect(offBoth).toBe('(the smaller of stile width and top rail width) − 1/4″')
+    expect(offSecond).toBe('the smaller of stile width and top rail width − 1/4″')
+    expect(offBoth).not.toBe(offSecond)
   })
 })

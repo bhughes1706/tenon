@@ -137,7 +137,7 @@ describe('the rule builders, on the pocket door (stile 5, rails 5, 1¾ thick)', 
 describe('how the rules read', () => {
   it('the divider tenon rule', () => {
     expect(ruleText(dividerTenonRule(SHOP_DEFAULTS, ['top_rail_w', 'mid_rail_w']), labelOf)).toBe(
-      'the smaller of tenon length and (the smaller of top rail width and middle rail width − 1/4″) ÷ 2, rounded down to 1/16″',
+      'the smaller of tenon length and ((the smaller of top rail width and middle rail width) − 1/4″) ÷ 2, rounded down to 1/16″',
     )
   })
 

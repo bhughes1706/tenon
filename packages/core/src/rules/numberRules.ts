@@ -252,17 +252,12 @@ function part(e: NumberExpr, labelOf: (name: string) => string, literal: 'plain'
         binds: PHRASE,
       }
     case 'add':
-    case 'sub': {
+    case 'sub':
       // a − (b − c) is not a − b − c
-      // The shop's wording (the divider tenon's rule, shop.ts) lets an amount taken off the smaller
-      // or larger of two numbers stand without a bracket: "the smaller of a and b − 1/4″". Any
-      // other sum keeps it: "(the smaller of a and 3″) + 1″".
-      const takenOffAPair = e.op === 'sub' && a.binds === PHRASE && typeof e.b === 'number'
       return {
-        text: `${bracket(a, a.binds < SUM && !takenOffAPair)} ${SIGNS[e.op]} ${bracket(b, b.binds < SUM || (e.op === 'sub' && b.binds === SUM))}`,
+        text: `${bracket(a, a.binds < SUM)} ${SIGNS[e.op]} ${bracket(b, b.binds < SUM || (e.op === 'sub' && b.binds === SUM))}`,
         binds: SUM,
       }
-    }
     case 'mul':
     case 'div':
       // a ÷ (b × c) is not a ÷ b × c
