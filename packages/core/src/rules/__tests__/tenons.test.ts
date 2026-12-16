@@ -167,9 +167,9 @@ describe('tenonsMeet', () => {
     expect(tenonsMeet(m)).toEqual([])
   })
 
-  it('the golden doors have none', () => {
+  it('the starter doors have none', () => {
     const starters = buildStarterPieces()
-    expect(starters.map((p) => p.name)).toHaveLength(3)
+    expect(starters.map((p) => p.name)).toHaveLength(9)
     for (const p of starters) expect(tenonsMeet(p.doc), p.name).toEqual([])
   })
 })
