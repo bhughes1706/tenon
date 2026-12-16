@@ -18,6 +18,8 @@ import {
 import {
   makeJobId, makeClientId, makeNoteId, makeTimeLogId, makePhotoId, HardwareTypeSchema,
 } from '@tenon/core'
+import { err, text, type ContentBlock } from './reply.js'
+import { registerLayoutTools } from './layoutTools.js'
 
 // §16.6: append mutating tool calls to mcp-audit.log (pino NDJSON).
 // sync:true — this is an audit trail, so it must survive a crash. The default
@@ -27,13 +29,6 @@ import {
 export function makeAuditLog(dataDir: string): pino.Logger {
   return pino({ level: 'info' }, pino.destination({ dest: path.join(dataDir, 'mcp-audit.log'), sync: true }))
 }
-
-type ContentBlock =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mimeType: string }
-
-const text = (obj: unknown): ContentBlock => ({ type: 'text', text: JSON.stringify(obj) })
-const err = (msg: string) => ({ content: [text({ error: msg })] as ContentBlock[], isError: true as const })
 
 function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
   const server = new McpServer({ name: 'tenon', version: '0.0.1' })
@@ -398,13 +393,39 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       'transactional: any invalid op rejects the whole batch with teaching errors (§4.2). The response ' +
       'is the §4.2 OpResult: {ok, rev, applied, warnings, errors, rule_errors} — ok:false explains exactly what was ' +
       'wrong; warnings are persistent lint (unresolved collisions, failed joint preconditions).\n' +
+      'A board\'s kind (add_board, update_board) is board, sheet, panel or glass: glass is a pane that is bought cut ' +
+      'to size, so the cut list gives it its own group, with no wood, board feet or cost.\n' +
       'Rule ops (parts that remember where they go; every batch is evaluated before it is accepted, and a ' +
       'refusal from the rules comes back in rule_errors as {code, msg, boards, joints} beside its error string; ' +
       'refusals the model already had before the batch never refuse it, and are still listed in rule_errors):\n' +
       '- set_piece_size {size: [w, h, d], from?: {library_id, name} | null}: the piece\'s outside box; creates the piece when there is none. from says which library item the piece was started from; left out, it is left as it is.\n' +
-      '- set_number {name, value, label?, group?}: creates or sets a named number (label required when new).\n' +
+      '- set_number {name, value?, rule?, follows?, label?, group?, block?, source?}: creates or sets a named number ' +
+      '(label required when new, and a new number needs a value or a rule). value sets it; on a number that follows a ' +
+      'rule it makes the number its own (follows turns false, the rule is kept). rule {expr, round} makes the number ' +
+      'follow a rule, worked out again whenever what it reads moves: expr is a plain number, {n: "name"} (another ' +
+      'named number), {size: 0|1|2} (the piece\'s width, height or thickness) or {op: "add"|"sub"|"mul"|"div"|"min"|' +
+      '"max", a, b} with an expr on each side; round is "none", "down16" or "near16" (to 1/16″); rule null drops it. ' +
+      'follows true works the value out from the rule again; false keeps the value as it is. block {blk_…} and ' +
+      'source ("how_i_build", "piece" or "block") say which door owns the number and where its starting value came ' +
+      'from; null clears them. A door split\'s width is a number like this: get_door_layout names it.\n' +
       '- remove_number {name}: refused while a part or joint still follows it.\n' +
-      '- set_placement {id: brd_…, place | null}: where a board goes (axes, mirror or fills); null sets it free, keeping its sizes.\n' +
+      '- set_placement {id: brd_…, place | null}: where a board goes (axes, mirror or fills); null sets it free, keeping its sizes. ' +
+      'In axes, each of x, y and z has one rule: at {rule: "at", mine: "min"|"max"|"mid", to: anchor, offset?}; ' +
+      'span {rule: "span", from: anchor, to: anchor, extend?: [a, b]}, where the board runs from one anchor to the ' +
+      'other and extend is how far it then runs past from and past to (negative: short of; default [0, 0]); repeat ' +
+      '{rule: "repeat", count, from, to}, count copies with equal gaps; and divide {rule: "divide", index, count, ' +
+      'from, to, spacing}, where this board is divider number index (from 0, nearest from) of count dividers, each ' +
+      'its own board, spaced between from and to as spacing says: {kind: "even"}, {kind: "graduated", step | ratio, ' +
+      'from: "min"|"max"} (each opening a step larger than the one before, or ratio times it) or {kind: "openings", ' +
+      'sizes: […], from: "min"|"max"} (the first openings as sized, the last takes what is left). An anchor is {of: ' +
+      '"piece" | brd_… | blk_…, at: "min"|"max"|"mid"}.\n' +
+      '- set_block {block}: adds a door\'s layout record, or replaces the one with that id (a frame: stiles, a top ' +
+      'and bottom rail and a tree of sections, each split or filled; or a slab). It only names boards, openings and ' +
+      'numbers that exist, and the batch is refused, in words, if the record and the boards disagree; prefer the ' +
+      'layout tools (get_door_layout, split_section, set_split_count, remove_split, set_divider_position, ' +
+      'space_evenly, same_split_in_other_panels, set_section_fill, rename_part), which make the boards, joints, ' +
+      'openings, numbers and record together, in one step.\n' +
+      '- remove_block {id: blk_…}: takes the record away (prefer the layout tools); its boards stay as plain boards.\n' +
       '- set_links {target: brd_… | jnt_…, links: {path: name | null}}: fields that follow named numbers; null removes a link.\n' +
       '- add_opening {opening} (id optional, opn_…): a rect or a repeat\'s gaps for panels to fill.\n' +
       '- remove_opening {id}: refused while a panel still fills it.\n' +
@@ -440,6 +461,10 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
     // from (§11.4) — not an MCP-level error.
     return { content: [text(outcome.result)] }
   })
+
+  // ── Door layout tools (build 1, Task 13) ────────────────────────────────────
+  // The layout edits and How I build, in their own module: mcp/layoutTools.ts.
+  registerLayoutTools(server, auditLog)
 
   // ── get_cutlist ───────────────────────────────────────────────────────────
   server.registerTool('get_cutlist', {

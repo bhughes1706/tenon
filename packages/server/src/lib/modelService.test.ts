@@ -1,12 +1,14 @@
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { openDb, getDb } from '../db.js'
 import {
-  applyOpsCommit, createModel, deleteModel, getCutlist, listModels, loadCutlistOpts, loadModel,
+  applyOpsCommit, commitEdit, createModel, deleteModel, getCutlist, listModels, loadCutlistOpts, loadModel,
   updateModelMeta, validateModel,
 } from './modelService.js'
+import { SHOP_DEFAULTS } from '@tenon/core'
+import type { Op } from '@tenon/core'
 
 // Integration tests over a real temp-dir SQLite (migrations included) — this is
 // the ONE §4.2 pipeline both the REST routes and the MCP model tools sit on.
@@ -173,6 +175,72 @@ describe('applyOpsCommit — the §4.2 pipeline', () => {
     expect(refused.result.rule_errors.map((e) => e.code)).toEqual(['RULE_SPAN_TOO_SHORT'])
     expect(refused.result.errors[0]).toBe(`RULE_SPAN_TOO_SHORT: ${refused.result.rule_errors[0].msg}`)
     expect(loadModel(row.id)!.rev).toBe(2)
+  })
+})
+
+// The helper the layout tools run an edit function through: load, build with How I build and fresh ids,
+// commit through applyOpsCommit.
+describe('commitEdit', () => {
+  const rename = (name: string): Op[] => [{ op: 'set_model_meta', patch: { name } }]
+
+  it('builds from the model, How I build and a fresh id maker, then commits like applyOpsCommit', () => {
+    const { row } = createModel('Edit me')
+    const build = vi.fn((_m: unknown, _shop: unknown, _ids: unknown) => rename('Edited'))
+    const outcome = commitEdit(row.id, 0, build)!
+    expect(outcome.status).toBe(200)
+    expect(outcome.result).toMatchObject({ ok: true, rev: 1, errors: [] })
+    expect(loadModel(row.id)?.name).toBe('Edited')
+
+    const [model, shop, ids] = build.mock.calls[0]
+    expect((model as { id: string }).id).toBe(row.id)
+    expect(shop).toEqual(SHOP_DEFAULTS)
+    const idMaker = ids as (prefix: 'brd_' | 'sec_') => string
+    expect(idMaker('brd_')).toMatch(/^brd_/)
+    expect(idMaker('sec_')).toMatch(/^sec_/)
+    expect(idMaker('brd_')).not.toBe(idMaker('brd_'))
+  })
+
+  it('returns null for an unknown model, and builds nothing', () => {
+    const build = vi.fn(() => rename('x'))
+    expect(commitEdit('mdl_ZZZZZZZZZZ', 0, build)).toBeNull()
+    expect(build).not.toHaveBeenCalled()
+  })
+
+  it('a stale expected_rev is a 409 before anything is built', () => {
+    const { row } = createModel('Stale')
+    applyOpsCommit(row.id, 0, rename('Stale 1'))
+    const build = vi.fn(() => rename('never'))
+    const outcome = commitEdit(row.id, 0, build)!
+    expect(outcome.status).toBe(409)
+    expect(outcome.result).toMatchObject({ ok: false, rev: 1 })
+    expect(outcome.result.errors[0]).toContain('rev conflict')
+    expect(build).not.toHaveBeenCalled()
+  })
+
+  it('an empty batch is ok with a note, and commits nothing', () => {
+    const { row } = createModel('Quiet')
+    const outcome = commitEdit(row.id, 0, () => [])!
+    expect(outcome.status).toBe(200)
+    expect(outcome.result).toEqual({ ok: true, rev: 0, applied: [], warnings: [], errors: [], rule_errors: [], note: 'Nothing to change.' })
+    expect(loadModel(row.id)?.rev).toBe(0)
+  })
+
+  it('a refusal from the build comes back in words, as a refused batch does', () => {
+    const { row } = createModel('Refused')
+    const outcome = commitEdit(row.id, 0, () => ({ refusal: 'There is no such section: call get_door_layout.' }))!
+    expect(outcome.status).toBe(422)
+    expect(outcome.result).toEqual({
+      ok: false, rev: 0, applied: [], warnings: [], rule_errors: [], errors: ['There is no such section: call get_door_layout.'],
+    })
+    expect(loadModel(row.id)?.rev).toBe(0)
+  })
+
+  it('a batch the rules refuse is the 422 applyOpsCommit gives', () => {
+    const { row } = createModel('Bad batch')
+    const outcome = commitEdit(row.id, 0, () => [{ op: 'remove_board', id: 'brd_ZZZZZZZZZZ' }])!
+    expect(outcome.status).toBe(422)
+    expect(outcome.result.ok).toBe(false)
+    expect(outcome.result.errors.length).toBeGreaterThan(0)
   })
 })
 

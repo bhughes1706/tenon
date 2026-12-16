@@ -10,10 +10,14 @@ import { getDb } from '../db.js'
 import { emitSse } from '../sse.js'
 import {
   makeModelId, makeEmptyModel, ModelSchema, validateOps, applyOps, recomputeWarnings, generateCutlist, SETTINGS_DEFAULTS,
+  randomIds,
 } from '@tenon/core'
-import type { Model, OpResult, Warning, CutlistOpts, CutlistResult, CutlistSpecies } from '@tenon/core'
+import type {
+  Model, Op, OpResult, Warning, CutlistOpts, CutlistResult, CutlistSpecies, IdMaker, ShopDefaults,
+} from '@tenon/core'
 import { scheduleThumbnail } from './thumbnail.js'
 import { syncDrawingHardware } from './hardwareSync.js'
+import { getHowIBuild } from './howIBuild.js'
 import { LibraryError, getLibraryItem, pieceFromLibraryItem, unknownItemMessage } from './library.js'
 
 // Snapshot every 25 revisions — automatic safety net (§16.2 / §9)
@@ -98,6 +102,26 @@ export function listModels(jobId?: string): Array<ModelRow & { board_count: numb
   })
 }
 
+// The 409 for an expected_rev that is not the model's rev now; null when it is.
+function staleRev(model: Model, expectedRev: number): { status: number; result: OpResult } | null {
+  if (expectedRev === model.rev) return null
+  return {
+    status: 409,
+    result: {
+      ok: false,
+      rev: model.rev,
+      applied: [],
+      warnings: [],
+      rule_errors: [],
+      errors: [
+        `rev conflict: you sent expected_rev ${expectedRev} but the model is now at rev ${model.rev} — ` +
+        `another edit landed first. Fetch the model again (get_model) for the current rev and doc, ` +
+        `reapply your change on top of it, and retry with expected_rev ${model.rev}.`,
+      ],
+    },
+  }
+}
+
 // The §4.2 ops pipeline: validate → apply → CAS commit (rev check + name-column
 // sync + periodic snapshot) → authoritative analytic lint → SSE. `ops` enters as
 // unknown[] because parsing IS validation step 1 — REST and MCP feed it raw.
@@ -115,23 +139,8 @@ export function applyOpsCommit(
   if (!model) return null
 
   // Fast pre-validation rejection — avoids paying validation cost on obvious stale reads (§3.3)
-  if (expectedRev !== model.rev) {
-    return {
-      status: 409,
-      result: {
-        ok: false,
-        rev: model.rev,
-        applied: [],
-        warnings: [],
-        rule_errors: [],
-        errors: [
-          `rev conflict: you sent expected_rev ${expectedRev} but the model is now at rev ${model.rev} — ` +
-          `another edit landed first. Fetch the model again (get_model) for the current rev and doc, ` +
-          `reapply your change on top of it, and retry with expected_rev ${model.rev}.`,
-        ],
-      },
-    }
-  }
+  const stale = staleRev(model, expectedRev)
+  if (stale) return stale
 
   // Steps 1–3: schema, referential integrity, the rules evaluation, joint preconditions
   // (core validateOps). A rules refusal comes back with its RuleErrors beside the strings.
@@ -206,6 +215,49 @@ export function applyOpsCommit(
     status: 200,
     result: { ok: true, rev: newRev, applied, warnings, errors: [], rule_errors: validation.rule_errors },
   }
+}
+
+// What a layout edit gives back: the ops it works out, or why it won't (a refusal in plain words,
+// for a request that names a part the model doesn't have).
+export type EditBuild = (model: Model, shop: ShopDefaults, ids: IdMaker) => Op[] | { refusal: string }
+
+// The OpResult, and a note when there was nothing to commit.
+export type EditResult = OpResult & { note?: string }
+
+// Runs a layout edit (the pure functions in @tenon/core's rules/blocks, which turn one edit into one
+// batch of ordinary ops plus a set_block) and commits what it gives, so every layout tool does the
+// same three things: load the model; build the ops from it, How I build and fresh ids; send them
+// through applyOpsCommit, the one pipeline every write goes through. The result has the shape
+// applyOpsCommit gives, and null means the model does not exist.
+//
+// A stale expected_rev is the 409 before anything is built, so an edit that would do nothing still
+// says the model has moved. An edit that does nothing (an empty batch) is ok:true with the note
+// "Nothing to change.": nothing is committed and the rev stays. A refusal from the build is a refused
+// batch (422) in the words it gives.
+export function commitEdit(
+  modelId: string,
+  expectedRev: number,
+  build: EditBuild,
+): { status: number; result: EditResult } | null {
+  const model = loadModel(modelId)
+  if (!model) return null
+  const stale = staleRev(model, expectedRev)
+  if (stale) return stale
+
+  const ops = build(model, getHowIBuild(), randomIds)
+  if (!Array.isArray(ops)) {
+    return {
+      status: 422,
+      result: { ok: false, rev: model.rev, applied: [], warnings: [], errors: [ops.refusal], rule_errors: [] },
+    }
+  }
+  if (ops.length === 0) {
+    return {
+      status: 200,
+      result: { ok: true, rev: model.rev, applied: [], warnings: [], errors: [], rule_errors: [], note: 'Nothing to change.' },
+    }
+  }
+  return applyOpsCommit(modelId, expectedRev, ops)
 }
 
 // Build CutlistOpts from the species table + settings (with core defaults as fallback).
