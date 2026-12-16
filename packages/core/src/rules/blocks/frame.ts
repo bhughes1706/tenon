@@ -24,7 +24,7 @@ import type { Op } from '../../ops.js'
 import { tenonLenRule, tenonThickRule, type ShopDefaults } from '../../shop.js'
 import type { NumberRule } from '../numberRules.js'
 import type { Anchor, AxisRule } from '../schema.js'
-import type { Block, FrameBlock, Section } from './schema.js'
+import type { Block, FrameBlock, Section, Split } from './schema.js'
 
 // ── Ids ──────────────────────────────────────────────────────────────────────
 
@@ -58,22 +58,23 @@ export function seqIds(tag: string): IdMaker {
 }
 
 // ── Building blocks of the ops ───────────────────────────────────────────────
+// Shared with the other layout edits (split.ts), which write their parts the same way.
 
-type BoardInput = Extract<Op, { op: 'add_board' }>['board']
-type JointInput = Extract<Op, { op: 'add_joint' }>['joint']
+export type BoardInput = Extract<Op, { op: 'add_board' }>['board']
+export type JointInput = Extract<Op, { op: 'add_joint' }>['joint']
 type EdgeGrooveInput = BoardInput['edge_grooves'][number]
 
-const face = (of: string, at: Anchor['at']): Anchor => ({ of, at })
-const span = (from: Anchor, to: Anchor): AxisRule => ({ rule: 'span', from, to, extend: [0, 0] })
+export const face = (of: string, at: Anchor['at']): Anchor => ({ of, at })
+export const span = (from: Anchor, to: Anchor): AxisRule => ({ rule: 'span', from, to, extend: [0, 0] })
 const at = (mine: 'min' | 'max', to: Anchor): AxisRule => ({ rule: 'at', mine, to, offset: 0 })
-const THROUGH = span(face('piece', 'min'), face('piece', 'max'))
+export const THROUGH = span(face('piece', 'min'), face('piece', 'max'))
 
 // The rules size a placed board, so the size an op starts it at only has to be a size. A door too
 // small for its frame is refused by the rules, in words (RULE_SPAN_TOO_SHORT), not by the op's shape.
-const startSize = (v: number): number => (v > 0 ? v : 1)
+export const startSize = (v: number): number => (v > 0 ? v : 1)
 
 // A board as add_board gives it, every field its parsed default unless said.
-const board = (b: Pick<BoardInput, 'id' | 'name' | 'species' | 'dims'> & Partial<BoardInput>): BoardInput => ({
+export const boardInput = (b: Pick<BoardInput, 'id' | 'name' | 'species' | 'dims'> & Partial<BoardInput>): BoardInput => ({
   kind: 'board',
   grain: 'x',
   sawn: 'flat',
@@ -92,7 +93,7 @@ const board = (b: Pick<BoardInput, 'id' | 'name' | 'species' | 'dims'> & Partial
   ...b,
 })
 
-const groove = (id: string, edge: EdgeGrooveInput['edge'], depth: number, width: number): EdgeGrooveInput => ({
+export const groove = (id: string, edge: EdgeGrooveInput['edge'], depth: number, width: number): EdgeGrooveInput => ({
   id,
   edge,
   depth: startSize(depth),
@@ -106,14 +107,24 @@ const GROOVE_LINKS = { 'edge_grooves.0.depth': 'groove_d', 'edge_grooves.0.width
 
 // How many strips a panel this wide across its grain is glued up from: as few as keep each within
 // the cut list's widest strip. One strip is no glue-up.
-const glueUp = (across: number): BoardInput['glue_up'] => {
+export const glueUp = (across: number): BoardInput['glue_up'] => {
   const strips = Math.ceil(across / DEFAULT_MAX_STRIP_WIDTH - 1e-9)
   return strips > 1 ? { max_strip_width: DEFAULT_MAX_STRIP_WIDTH, strips } : null
 }
 
 // A board standing up the door (its length along y) is turned a quarter about z.
-const UPRIGHT: [number, number, number] = [0, 0, 90]
-const FLAT: [number, number, number] = [0, 0, 0]
+export const UPRIGHT: [number, number, number] = [0, 0, 90]
+export const FLAT: [number, number, number] = [0, 0, 0]
+
+// A section's opening: the rectangle between the inner faces of the four parts bounding it.
+export const rectOpening = (id: string, b: SectionBounds): Extract<Op, { op: 'add_opening' }>['opening'] => ({
+  id,
+  name: 'Panel',
+  kind: 'rect',
+  plane: 'xy',
+  lo: [face(b.left, 'max'), face(b.bottom, 'max')],
+  hi: [face(b.right, 'min'), face(b.top, 'min')],
+})
 
 // ── makeFrameDoorOps ─────────────────────────────────────────────────────────
 
@@ -178,7 +189,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
     return rule ? [{ op: 'set_number', name, rule, label, group, block: blk, source: 'how_i_build' }] : []
   })
 
-  const frame = (b: Omit<Parameters<typeof board>[0], 'species'>) => board({ ...b, species: spec.species })
+  const frame = (b: Omit<Parameters<typeof boardInput>[0], 'species'>) => boardInput({ ...b, species: spec.species })
   const betweenStiles = span(face(stileL, 'max'), face(stileR, 'min'))
   const railLength = startSize(w - 2 * n.stile_w)
 
@@ -267,17 +278,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
     { op: 'set_piece_size', size: [...spec.size] },
     ...numbers,
     ...[...stiles, ...rails].map((b): Op => ({ op: 'add_board', board: b })),
-    {
-      op: 'add_opening',
-      opening: {
-        id: opening,
-        name: 'Panel',
-        kind: 'rect',
-        plane: 'xy',
-        lo: [face(stileL, 'max'), face(railBottom, 'max')],
-        hi: [face(stileR, 'min'), face(railTop, 'min')],
-      },
-    },
+    { op: 'add_opening', opening: rectOpening(opening, { left: stileL, right: stileR, bottom: railBottom, top: railTop }) },
     { op: 'add_board', board: fill },
     ...joints.map((joint): Op => ({ op: 'add_joint', joint })),
     { op: 'set_block', block },
@@ -304,7 +305,7 @@ export function makeSlabDoorOps(
     { op: 'set_piece_size', size: [...spec.size] },
     {
       op: 'add_board',
-      board: board({
+      board: boardInput({
         id: slab,
         name: 'Door',
         kind: 'panel',
@@ -348,9 +349,18 @@ function placeWord(dir: 'rails' | 'mullions', k: number, n: number): string {
   return `column ${k + 1} from the left`
 }
 
-// Every section of a frame, parents before the sections they hold. A split's sections lie between
+// The bounds of a split's section k, from those of the section it splits. A split's sections lie between
 // its dividers, from the low coordinate: section k is bounded by divider k − 1 below (or left of)
 // it and divider k above (or right of) it, the split section's own bounds at either end.
+export function childBounds(bounds: SectionBounds, split: Pick<Split, 'dir' | 'dividers'>, k: number): SectionBounds {
+  const rails = split.dir === 'rails'
+  const lo = split.dividers[k - 1] ?? (rails ? bounds.bottom : bounds.left)
+  const hi = split.dividers[k] ?? (rails ? bounds.top : bounds.right)
+  return rails ? { ...bounds, bottom: lo, top: hi } : { ...bounds, left: lo, right: hi }
+}
+
+// Every section of a frame, parents before the sections they hold, each split's from the low
+// coordinate.
 export function sectionPlaces(block: FrameBlock): SectionPlace[] {
   const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
   const out: SectionPlace[] = []
@@ -359,12 +369,8 @@ export function sectionPlaces(block: FrameBlock): SectionPlace[] {
     const split = section.split
     if (!split) return
     const n = split.sections.length
-    const rails = split.dir === 'rails'
     split.sections.forEach((child, k) => {
-      const lo = split.dividers[k - 1] ?? (rails ? bounds.bottom : bounds.left)
-      const hi = split.dividers[k] ?? (rails ? bounds.top : bounds.right)
-      const inner = rails ? { ...bounds, bottom: lo, top: hi } : { ...bounds, left: lo, right: hi }
-      visit(child, section, k, inner, [...words, placeWord(split.dir, k, n)])
+      visit(child, section, k, childBounds(bounds, split, k), [...words, placeWord(split.dir, k, n)])
     })
   }
   visit(block.root, null, 0, { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }, [])
@@ -398,6 +404,13 @@ export function sectionWords(block: FrameBlock, sectionId: string): string {
   const p = placeOf(block, sectionId)
   if (!p) throw noSection(block, sectionId)
   return p.words.join(', ')
+}
+
+// The block with its section `id` replaced by `next` (the block as it was when it has none).
+export function replaceSection(block: FrameBlock, id: string, next: Section): FrameBlock {
+  const swap = (s: Section): Section =>
+    s.id === id ? next : s.split ? { ...s, split: { ...s.split, sections: s.split.sections.map(swap) } } : s
+  return { ...block, root: swap(block.root) }
 }
 
 // ── Roles ────────────────────────────────────────────────────────────────────

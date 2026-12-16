@@ -864,6 +864,27 @@ describe('evaluateRules: repeats, openings and fills', () => {
     expect(codes(evaluateRules(door({ mid_rails: 48, mid_rail_w: 1 })).errors)).toEqual(['RULE_TOO_MANY_BOARDS'])
   })
 
+  it('too many of the piece’s own boards are refused, with no part to blame', () => {
+    // Real boards count too (each divider of a split is its own board, not a copy): the frame's 3
+    // and 98 more make 101, with no repeat to blame.
+    const m = frame()
+    for (let i = 0; i < 98; i++) {
+      m.boards.push(board({ id: `brd_free_${i}`, name: 'Loose shelf', transform: { pos: [100 + 2 * i, 0, 0], rot: [0, 0, 0] } }))
+    }
+    const r = evaluateRules(m)
+    expect(codes(r.errors)).toEqual(['RULE_TOO_MANY_BOARDS'])
+    expect(r.errors[0].boards).toBeUndefined()
+    expect(r.errors[0].msg).toBe(
+      'This piece has 101 parts, more than the 100 a piece can have. Remove some parts, or use fewer rails and mullions.',
+    )
+    // Every board still evaluates (the rails between the stiles too); one fewer is fine.
+    expect(r.model.boards).toHaveLength(101)
+    expect(get(r.model, 'brd_rail_top').dims.l).toBe(get(evaluateRules(frame()).model, 'brd_rail_top').dims.l)
+    finite(r.model)
+    m.boards.pop()
+    expect(evaluateRules(m).errors).toEqual([])
+  })
+
   it('a 100-board model evaluates quickly', () => {
     const m = door({ mid_rails: 47, mid_rail_w: 1 })
     m.boards.push(board({ id: 'brd_free', name: 'Loose shelf', transform: { pos: [100, 0, 0], rot: [0, 0, 0] } }))

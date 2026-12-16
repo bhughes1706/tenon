@@ -52,7 +52,8 @@ export type NumberSource = z.infer<typeof NumberSourceSchema>
 // A number that has a rule and has not been typed over.
 export const isFollowing = (n: Pick<NamedNumber, 'rule' | 'follows'>): boolean => n.rule != null && n.follows !== false
 
-const namesIn = (e: NumberExpr, out: string[] = []): string[] => {
+// The named numbers an expression reads, once for each time it reads one.
+export const namesIn = (e: NumberExpr, out: string[] = []): string[] => {
   if (typeof e === 'number') return out
   if ('n' in e) out.push(e.n)
   else if ('op' in e) {

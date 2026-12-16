@@ -29,3 +29,4 @@ export {
   type BlockPartRole,
 } from './frame.js'
 export { partNames, nameOps } from './names.js'
+export { splitSection, setSplitCount, removeSplit } from './split.js'

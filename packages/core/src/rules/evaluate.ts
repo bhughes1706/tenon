@@ -4,7 +4,8 @@
 //
 //   1. Strip the generated boards and joints; repeats and fills make them again.
 //   2. applyLinks (which first works out the numbers that follow a rule, numberRules.ts).
-//   3. Refuse a repeat that would take the model past MAX_BOARDS (rules/repeat.ts).
+//   3. Refuse a repeat that would take the model past MAX_BOARDS, or the user's own boards past it
+//      (rules/repeat.ts).
 //   4. Order the ruled boards by what they depend on; a cycle is refused, naming every board
 //      in it.
 //   5. Evaluate each ruled board against the already-evaluated state:
@@ -153,7 +154,7 @@ export function evaluateRules(model: Model): RuleResult {
   const limit = boardLimit(st.model)
   if (limit) {
     st.errors.push(limit.error)
-    st.failed.add(limit.board.id)
+    if (limit.board) st.failed.add(limit.board.id)
   }
   for (const id of orderRuledBoards(st)) {
     evaluateBoard(st, id)

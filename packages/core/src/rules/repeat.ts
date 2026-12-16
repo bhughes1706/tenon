@@ -131,8 +131,10 @@ const repeatCount = (b: Board): { count: number; along: Axis } | null => {
 // The evaluated model's board count: the user's boards, each repeat's count − 1 copies, and
 // for each panel filling a repeat's gaps, count more panels (count + 1 gaps). Past
 // MAX_BOARDS, the repeat that adds the most is refused, with the largest count that fits
-// while the others stay as they are.
-export function boardLimit(model: Model): { board: Board; error: RuleError } | null {
+// while the others stay as they are. With no repeat adding any, the user's own boards are too
+// many (a door split into more sections than a piece can hold): refused with no part to blame
+// (`board` null), and every board still evaluates.
+export function boardLimit(model: Model): { board: Board | null; error: RuleError } | null {
   const fillers = new Map<string, number>() // repeating board id → panels filling its gaps
   for (const b of model.boards) {
     if (b.place?.kind !== 'fills') continue
@@ -150,7 +152,18 @@ export function boardLimit(model: Model): { board: Board; error: RuleError } | n
     total += adds
     if (!worst || adds > worst.adds) worst = { board: b, ...r, panels, adds }
   }
-  if (total <= MAX_BOARDS || !worst || worst.adds === 0) return null
+  if (total <= MAX_BOARDS) return null
+  if (!worst || worst.adds === 0) {
+    return {
+      board: null,
+      error: {
+        code: 'RULE_TOO_MANY_BOARDS',
+        msg:
+          `This piece has ${total} parts, more than the ${MAX_BOARDS} a piece can have. Remove some parts, ` +
+          `or use fewer rails and mullions.`,
+      },
+    }
+  }
   const others = total - worst.adds
   // others + (n − 1) + n × panels ≤ MAX_BOARDS
   const fits = Math.floor((MAX_BOARDS - others + 1) / (1 + worst.panels))
