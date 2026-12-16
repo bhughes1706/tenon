@@ -110,9 +110,12 @@ function boardFeetLine(ctx: Ctx): string {
 
 // What the screen says of a panel that holds too little in its groove, from the bearing fitPanel
 // gives: the cut list's warning and the panel card's line. The engine's own text names op fields
-// (sawn: "quarter"), so the screen says it its own way.
+// (sawn: "quarter"), so the screen says it its own way. A bearing below 0 is a panel that comes
+// out of its grooves: said as the engine says it ("would leave its grooves by"), never as a
+// negative depth.
 export const shallowText = (bearing: number): string =>
-  `At its driest it sits ${inT(bearing)} into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.`
+  `At its driest it ${bearing >= 0 ? `sits ${inT(bearing)} into each groove` : `would leave its grooves by ${inT(-bearing)}`}; ` +
+  'it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.'
 
 // The digest's sentence for a row with boards the engine warns about. Null when the engine has no
 // such warning for these boards.

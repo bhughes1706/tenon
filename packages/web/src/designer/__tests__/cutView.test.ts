@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { makeEmptyModel } from '@tenon/core'
+import { fitPanel, makeEmptyModel } from '@tenon/core'
 import type { Model } from '@tenon/core'
-import { cutView } from '../model/cutView.js'
+import { cutView, shallowText } from '../model/cutView.js'
 import type { CutRowView, CutView } from '../model/cutView.js'
 import { readDoor } from '../model/door.js'
 import type { Door, JointKind, RailWhich } from '../model/door.js'
@@ -132,6 +132,30 @@ describe('cutView: panels near their grooves', () => {
     expect(rowOf(view, 'panels').warn).not.toMatch(/sawn:|\d\.\d/)
     // …and it is the panels' row alone
     expect(view.rows.filter((r) => r.warn !== null).map((r) => r.key)).toEqual(['panels'])
+  })
+
+  it('a panel that would leave its grooves at its driest says so as the engine does, with no minus sign', () => {
+    const out = withNumber(starter('Three-panel door'), 'groove_d', 0.125)
+    const panel = must(out.boards.find((b) => b.id === 'brd_panel'))
+    expect(fitPanel(panel, SPECIES[panel.species], SWING).bearing).toBeLessThan(0)
+    const warning = cutOf(out).warnings.find((w) => w.code === 'PANEL_SHALLOW_IN_GROOVE')
+    expect(warning?.msg).toMatch(/would leave its grooves by 1\/32 at its driest/)
+
+    const warn = rowOf(viewOf(out), 'panels').warn
+    expect(warn).toBe(
+      'At its driest it would leave its grooves by 1/32″; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.',
+    )
+    expect(warn).not.toMatch(/[−-]\s*\d/)
+  })
+
+  it('shallowText: how far the panel sits into its grooves from 0 up, how far it leaves them below 0', () => {
+    expect(shallowText(7 / 32)).toBe(SHALLOW)
+    expect(shallowText(0)).toBe(
+      'At its driest it sits 0″ into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.',
+    )
+    expect(shallowText(-1 / 16)).toBe(
+      'At its driest it would leave its grooves by 1/16″; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.',
+    )
   })
 
   it('shows no warning when the stock is quartersawn', () => {
