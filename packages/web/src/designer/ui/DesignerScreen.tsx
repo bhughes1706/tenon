@@ -155,7 +155,7 @@ function typing(target: EventTarget | null): boolean {
 function refusalTargets(d: DesignerData): Set<string> {
   const keys = rowKeys(d.model, d.door)
   for (const b of d.model?.boards ?? []) for (const dim of ['l', 'w', 't'] as const) keys.add(boardDimKey(b.id, dim))
-  for (const r of d.door?.kind === 'frame' ? d.door.rails : []) if (r.which !== 'mid') keys.add(`haunch:${r.which}`)
+  for (const r of d.door?.kind === 'frame' ? d.door.groups : []) if (r.which !== 'divider') keys.add(`haunch:${r.which}`)
   return keys
 }
 

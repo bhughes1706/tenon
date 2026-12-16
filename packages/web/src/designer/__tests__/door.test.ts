@@ -1,55 +1,146 @@
 import { describe, it, expect } from 'vitest'
-import { makeEmptyModel, worldAABB } from '@tenon/core'
+import { frameBlock, makeEmptyModel, removeSplit, setSplitCount, seqIds, splitSection, SHOP_DEFAULTS, worldAABB } from '@tenon/core'
 import type { Model } from '@tenon/core'
-import { railOf, readDoor } from '../model/door.js'
-import { change, starter } from './fixtures.js'
+import { groupOf, railOf, readDoor } from '../model/door.js'
+import type { Door } from '../model/door.js'
+import { cutView } from '../model/cutView.js'
+import { change, converted, cutOf, SPECIES, starter, SWING } from './fixtures.js'
+import type { StarterName } from './fixtures.js'
 
-// readDoor: whether a model is a frame-and-panel door or a slab door, and what its parts are.
-
-// The batch the screen sends for "Remove the middle rail" (core's door.golden.test.ts): one
-// rect opening between the bottom and top rails, the panel moved to it, the gaps opening
-// and then the rail removed.
-const REMOVE_MIDDLE_RAIL: unknown[] = [
-  {
-    op: 'add_opening',
-    opening: {
-      id: 'opn_panel',
-      name: 'Panel',
-      kind: 'rect',
-      plane: 'xy',
-      lo: [{ of: 'brd_stile_l', at: 'max' }, { of: 'brd_rail_bottom', at: 'max' }],
-      hi: [{ of: 'brd_stile_r', at: 'min' }, { of: 'brd_rail_top', at: 'min' }],
-    },
-  },
-  { op: 'set_placement', id: 'brd_panel', place: { kind: 'fills', opening: 'opn_panel', fit: 'groove' } },
-  { op: 'remove_opening', id: 'opn_gaps' },
-  { op: 'remove_board', id: 'brd_rail_mid' },
-]
+// readDoor: the door a model's block record describes (a frame of stiles, rails and sections, or a
+// slab), what each part plays in it, and its joint groups.
 
 const must = <T>(v: T | null | undefined): T => {
   if (v == null) throw new Error('expected a value')
   return v
 }
 
+const NINE: StarterName[] = [
+  'Three-panel door',
+  'Shaker cabinet door',
+  'Two panels side by side',
+  'Four-panel door',
+  'Five-panel door',
+  'Six-panel door',
+  'Two over one',
+  'Glass over panel',
+  'Slab door',
+]
+
+const T = (n: number) => `brd_three_panel_${n}`
+const J = (n: number) => `jnt_three_panel_${n}`
+const ROOT = 'sec_three_panel_1'
+
+// What a group is, without its ids: which, dir, how many boards, its joint.
+const shapeOf = (door: Door) => door.groups.map((g) => [g.which, g.dir, g.ids.length, g.kind, g.through, g.haunchLen])
+const namesOf = (door: Door, ids: string[]) => ids.map((id) => door.partById[id].name)
+
+describe('readDoor: every starter', () => {
+  it('every starter reads: groups, parts, roles', () => {
+    for (const name of NINE) {
+      const model = starter(name)
+      const door = must(readDoor(model))
+      expect(door.parts.map((p) => p.id)).toEqual(model.boards.map((b) => b.id))
+      expect(door.block).toEqual(model.blocks![0])
+      // Every board the starter has plays a part in the door.
+      expect(door.parts.filter((p) => p.role === 'other')).toEqual([])
+      if (name === 'Slab door') continue
+      expect(door.groups.slice(0, 2).map((g) => g.key)).toEqual(['top', 'bottom'])
+      // Every divider is in exactly one group, with a joint at each end.
+      const dividers = door.parts.filter((p) => p.which === 'divider').map((p) => p.id)
+      expect(door.groups.slice(2).flatMap((g) => g.ids).sort()).toEqual(dividers.sort())
+      for (const g of door.groups) expect(g.joints).toHaveLength(g.ids.length)
+    }
+
+    // The pocket door: the top and bottom rails, and the root's split of two rails, low to high.
+    const pocket = must(readDoor(starter('Three-panel door')))
+    expect(pocket.groups.map((g) => [g.key, g.which, g.dir, g.ids])).toEqual([
+      ['top', 'top', 'rails', [T(3)]],
+      ['bottom', 'bottom', 'rails', [T(4)]],
+      [ROOT, 'divider', 'rails', [T(6), T(7)]],
+    ])
+    expect(namesOf(pocket, [T(6), T(7)])).toEqual(['Lock rail', 'Intermediate rail'])
+    expect(pocket.parts.map((p) => [p.id, p.role, p.which])).toEqual([
+      [T(1), 'stile', 'left'],
+      [T(2), 'stile', 'right'],
+      [T(3), 'rail', 'top'],
+      [T(4), 'rail', 'bottom'],
+      [T(6), 'rail', 'divider'],
+      [T(7), 'rail', 'divider'],
+      [T(8), 'panel', null],
+      [T(9), 'panel', null],
+      [T(10), 'panel', null],
+    ])
+    expect(pocket.panels).toEqual([T(8), T(9), T(10)])
+
+    // The six-panel door: a lock rail, a frieze rail above it, and three mullion groups.
+    const six = must(readDoor(starter('Six-panel door')))
+    expect(six.groups.map((g) => [g.which, g.dir, namesOf(six, g.ids)])).toEqual([
+      ['top', 'rails', ['Top rail']],
+      ['bottom', 'rails', ['Bottom rail']],
+      ['divider', 'rails', ['Lock rail']],
+      ['divider', 'mullions', ['Mullion, lower section']],
+      ['divider', 'rails', ['Intermediate rail']],
+      ['divider', 'mullions', ['Mullion, upper section, lower section']],
+      ['divider', 'mullions', ['Mullion, upper section, upper section']],
+    ])
+    expect(six.groups.slice(2).map((g) => g.key)).toEqual([
+      'sec_six_panel_1',
+      'sec_six_panel_2',
+      'sec_six_panel_3',
+      'sec_six_panel_4',
+      'sec_six_panel_5',
+    ])
+    expect(six.panels).toHaveLength(6)
+  })
+
+  it('the five-panel door lists its middle rails from the bottom', () => {
+    const door = must(readDoor(starter('Five-panel door')))
+    const mids = must(railOf(door, 'sec_five_panel_1'))
+    expect(mids.ids).toEqual(['brd_five_panel_6', 'brd_five_panel_7', 'brd_five_panel_8', 'brd_five_panel_9'])
+    const ys = mids.ids.map((id) => door.partById[id].box.min[1])
+    expect([...ys].sort((a, b) => a - b)).toEqual(ys)
+  })
+
+  it('a converted door reads as the starter does, apart from ids', () => {
+    for (const name of ['Three-panel door', 'Shaker cabinet door', 'Slab door'] as const) {
+      const fresh = must(readDoor(starter(name)))
+      const old = must(readDoor(converted(name)))
+      expect(old.kind).toBe(fresh.kind)
+      expect(shapeOf(old)).toEqual(shapeOf(fresh))
+      const parts = (d: Door) => d.parts.map((p) => [p.name, p.role, p.which, p.box]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+      expect(parts(old)).toEqual(parts(fresh))
+      expect(old.panels.map((id) => old.partById[id].name)).toEqual(fresh.panels.map((id) => fresh.partById[id].name))
+    }
+    // Its old ids stay: the former copy of the middle rail is the split's second rail.
+    const old = must(readDoor(converted('Three-panel door')))
+    expect(old.groups.map((g) => [g.key, g.ids])).toEqual([
+      ['top', ['brd_rail_top']],
+      ['bottom', ['brd_rail_bottom']],
+      ['sec_root', ['brd_rail_mid', 'brd_rail_mid__1']],
+    ])
+    expect(old.partById['brd_rail_mid__1'].copyOf).toBeNull()
+  })
+})
+
 describe('readDoor: the three-panel door', () => {
   const door = must(readDoor(starter('Three-panel door')))
 
-  it('is a frame door with its stiles', () => {
+  it('is a frame door with its stiles and block', () => {
     expect(door.kind).toBe('frame')
-    expect(door.stileL).toBe('brd_stile_l')
-    expect(door.stileR).toBe('brd_stile_r')
+    expect(door.block.id).toBe('blk_three_panel_1')
+    expect(door.stileL).toBe(T(1))
+    expect(door.stileR).toBe(T(2))
     expect(door.slab).toBeNull()
   })
 
   it('reads the piece: name, size, numbers and species', () => {
     expect(door.name).toBe('Three-panel door')
     expect(door.size).toEqual([42, 80, 1.75])
-    expect(door.nums.stile_w).toBe(5)
     expect(door.nums).toEqual({
       stile_w: 5,
       top_rail_w: 5,
       bottom_rail_w: 10,
-      mid_rails: 2,
       mid_rail_w: 5,
       panel_t: 0.5,
       groove_d: 0.5,
@@ -60,169 +151,155 @@ describe('readDoor: the three-panel door', () => {
     expect(door.species).toBe('spc_white_oak')
   })
 
-  it('reads the rails in top, bottom, mid order with their joints', () => {
-    expect(door.rails.map((r) => [r.which, r.kind])).toEqual([
-      ['top', 'mt'],
-      ['bottom', 'twin'],
-      ['mid', 'mt'],
+  it('reads each group with each board’s two joints and the first joint’s kind', () => {
+    expect(door.groups.map((g) => [g.key, g.kind, g.joints])).toEqual([
+      ['top', 'mt', [{ left: J(1), right: J(2) }]],
+      ['bottom', 'twin', [{ left: J(3), right: J(4) }]],
+      [
+        ROOT,
+        'mt',
+        [
+          { left: J(5), right: J(6) },
+          { left: J(7), right: J(8) },
+        ],
+      ],
     ])
-    expect(door.rails.map((r) => r.joints)).toEqual([
-      { left: 'jnt_top_l', right: 'jnt_top_r' },
-      { left: 'jnt_bottom_l', right: 'jnt_bottom_r' },
-      { left: 'jnt_mid_l', right: 'jnt_mid_r' },
-    ])
-    expect(door.rails.map((r) => [r.through, r.haunchLen])).toEqual([
+    expect(door.groups.map((g) => [g.through, g.haunchLen])).toEqual([
       [false, null],
       [false, null],
       [false, null],
     ])
   })
 
-  it('lists a rail source first, then its copies', () => {
-    expect(door.rails.map((r) => r.ids)).toEqual([
-      ['brd_rail_top'],
-      ['brd_rail_bottom'],
-      ['brd_rail_mid', 'brd_rail_mid__1'],
-    ])
-    expect(railOf(door, 'mid')?.ids).toEqual(['brd_rail_mid', 'brd_rail_mid__1'])
+  it('finds a group by key, and the group a board is in', () => {
     expect(railOf(door, 'top')?.which).toBe('top')
+    expect(railOf(door, ROOT)?.ids).toEqual([T(6), T(7)])
+    expect(railOf(door, 'mid')).toBeNull()
+    expect(groupOf(door, T(7))?.key).toBe(ROOT)
+    expect(groupOf(door, T(1))).toBeNull()
   })
 
-  it('reads the three panels, the source first', () => {
-    expect(door.panels).toEqual(['brd_panel', 'brd_panel__1', 'brd_panel__2'])
-    expect(door.panelSource).toBe('brd_panel')
-  })
-
-  it('describes a copy by where it came from', () => {
-    const copy = door.partById['brd_rail_mid__1']
-    expect(copy.copyOf).toBe('brd_rail_mid')
-    expect(copy.source).toBe('brd_rail_mid')
-    expect(copy.mirrorOf).toBeNull()
-    expect(copy.name).toBe('Middle rail 2')
-    expect(copy.role).toBe('rail')
-    expect(copy.which).toBe('mid')
-    const panelCopy = door.partById['brd_panel__2']
-    expect(panelCopy.role).toBe('panel')
-    expect(panelCopy.source).toBe('brd_panel')
+  it('gives a divider and a fill the section they belong to', () => {
+    expect(door.partById[T(6)].section).toBe(ROOT)
+    expect(door.panels.map((id) => door.partById[id].section)).toEqual(['sec_three_panel_2', 'sec_three_panel_3', 'sec_three_panel_4'])
+    expect(door.partById[T(1)].section).toBeNull()
+    expect(door.partById[T(3)].section).toBeNull()
   })
 
   it('describes the right stile as the left one mirrored', () => {
-    const right = door.partById['brd_stile_r']
-    expect(right.mirrorOf).toBe('brd_stile_l')
-    expect(right.source).toBe('brd_stile_l')
+    const right = door.partById[T(2)]
+    expect(right.mirrorOf).toBe(T(1))
+    expect(right.source).toBe(T(1))
     expect(right.copyOf).toBeNull()
-    expect(right.which).toBe('right')
-    expect(right.role).toBe('stile')
-    const left = door.partById['brd_stile_l']
-    expect(left.which).toBe('left')
-    expect(left.source).toBe('brd_stile_l')
+    const left = door.partById[T(1)]
+    expect(left.source).toBe(T(1))
     expect(left.mirrorOf).toBeNull()
   })
 
   it('gives every board one part, with its box in the world and its board', () => {
     const model = starter('Three-panel door')
-    expect(door.parts.map((p) => p.id)).toEqual(model.boards.map((b) => b.id))
     expect(Object.keys(door.partById).sort()).toEqual(model.boards.map((b) => b.id).sort())
     for (const b of model.boards) {
       expect(door.partById[b.id].board).toEqual(b)
       expect(door.partById[b.id].box).toEqual(worldAABB(b))
     }
-    expect(door.partById['brd_rail_top'].role).toBe('rail')
-    expect(door.partById['brd_rail_top'].which).toBe('top')
-    expect(door.partById['brd_panel'].which).toBeNull()
   })
 })
 
 describe('readDoor: the other starters', () => {
-  it('Shaker cabinet door: stub tenons at every rail, no middle rail', () => {
+  it('Shaker cabinet door: stub tenons at the top and bottom rails, no split', () => {
     const door = must(readDoor(starter('Shaker cabinet door')))
     expect(door.kind).toBe('frame')
     expect(door.size).toEqual([15, 30, 0.75])
     expect(door.species).toBe('spc_black_cherry')
-    expect(door.rails.map((r) => r.which)).toEqual(['top', 'bottom'])
-    expect(door.rails.map((r) => r.kind)).toEqual(['stub', 'stub'])
-    expect(door.rails.every((r) => r.which !== 'mid')).toBe(true)
-    expect(railOf(door, 'mid')).toBeNull()
-    expect(door.panels).toEqual(['brd_panel'])
+    expect(door.groups.map((g) => [g.key, g.kind])).toEqual([
+      ['top', 'stub'],
+      ['bottom', 'stub'],
+    ])
+    expect(door.panels).toEqual(['brd_shaker_5'])
   })
 
-  it('Slab door: one slab board, no rails or stiles', () => {
+  it('Slab door: one slab board, no groups or stiles', () => {
     const door = must(readDoor(starter('Slab door')))
     expect(door.kind).toBe('slab')
-    expect(door.slab).toBe('brd_slab')
-    expect(door.rails).toEqual([])
+    expect(door.slab).toBe('brd_slab_1')
+    expect(door.groups).toEqual([])
     expect(door.stileL).toBeNull()
     expect(door.stileR).toBeNull()
     expect(door.panels).toEqual([])
-    expect(door.panelSource).toBeNull()
     expect(door.size).toEqual([15, 30, 0.75])
     expect(door.species).toBe('spc_black_cherry')
-    expect(door.parts.map((p) => [p.id, p.role, p.which, p.source])).toEqual([['brd_slab', 'slab', null, 'brd_slab']])
+    expect(door.parts.map((p) => [p.id, p.role, p.which, p.source])).toEqual([['brd_slab_1', 'slab', null, 'brd_slab_1']])
   })
 })
 
-describe('readDoor: through', () => {
+describe('readDoor: part roles', () => {
+  it('part roles: mullion, glass, stop', () => {
+    const glass = must(readDoor(starter('Glass over panel')))
+    const roles = (d: Door) => Object.fromEntries(d.parts.map((p) => [p.id, [p.role, p.which]]))
+    const g = (n: number) => `brd_glass_over_panel_${n}`
+    expect(roles(glass)).toMatchObject({
+      [g(6)]: ['rail', 'divider'],
+      [g(7)]: ['panel', null],
+      [g(9)]: ['glass', null],
+      [g(10)]: ['stop', null],
+      [g(11)]: ['stop', null],
+      [g(12)]: ['stop', null],
+      [g(13)]: ['stop', null],
+    })
+    expect(glass.partById[g(10)].section).toBe('sec_glass_over_panel_3')
+    expect(glass.panels).toEqual([g(7)]) // the glass is no panel
+
+    const two = must(readDoor(starter('Two over one')))
+    expect(two.partById['brd_two_over_one_9'].role).toBe('mullion')
+    expect(two.partById['brd_two_over_one_9'].which).toBe('divider')
+    expect(two.partById['brd_two_over_one_6'].role).toBe('rail')
+    const mullions = must(railOf(two, 'sec_two_over_one_3'))
+    expect(mullions.dir).toBe('mullions')
+    // A mullion's joints: its bottom end into the middle rail, its top end into the top rail.
+    const [joints] = mullions.joints
+    const model = starter('Two over one')
+    const ends = [joints.left, joints.right].map((id) => model.joints.find((j) => j.id === id)?.a)
+    expect(ends).toEqual(['brd_two_over_one_6', 'brd_two_over_one_3'])
+  })
+
+  it('cut row names: "Mullion" for three identical mullions', () => {
+    const shaker = starter('Shaker cabinet door')
+    const block = must(frameBlock(shaker))
+    const model = change(shaker, splitSection(shaker, block.id, block.root.id, 'mullions', 3, SHOP_DEFAULTS, seqIds('t')))
+    const door = must(readDoor(model))
+    const view = cutView(model, door, cutOf(model), SPECIES, SWING)
+    const row = must(view.rows.find((r) => r.boardIds.includes('brd_t_1')))
+    expect(row.name).toBe('Mullion')
+    expect(row.qty).toBe(3)
+    expect(row.boardIds).toEqual(['brd_t_1', 'brd_t_2', 'brd_t_3'])
+  })
+})
+
+describe('readDoor: through, kinds and settings', () => {
+  const ends = (left: string, right: string, params: Record<string, unknown>): unknown[] =>
+    [left, right].map((id) => ({ op: 'update_joint', id, patch: { params } }))
+
   it('only a tenon or double-tenon rail reads as through; a stub ignores a leftover flag', () => {
-    const ends = (rail: string, params: Record<string, unknown>) =>
-      ['l', 'r'].map((side) => ({ op: 'update_joint', id: `jnt_${rail}_${side}`, patch: { params } }))
     const m = change(starter('Three-panel door'), [
-      ...ends('top', { through: true, stub: true }),
-      ...ends('bottom', { through: true }),
+      ...ends(J(1), J(2), { through: true, stub: true }),
+      ...ends(J(3), J(4), { through: true }),
     ])
-    const door = must(readDoor(m))
-    expect(door.rails.map((r) => [r.which, r.kind, r.through])).toEqual([
+    expect(must(readDoor(m)).groups.map((r) => [r.key, r.kind, r.through])).toEqual([
       ['top', 'stub', false],
       ['bottom', 'twin', true],
-      ['mid', 'mt', false],
+      [ROOT, 'mt', false],
     ])
   })
-})
-
-describe('readDoor: after a change', () => {
-  it('removing the middle rail leaves no mid rail and one panel', () => {
-    const door = must(readDoor(change(starter('Three-panel door'), REMOVE_MIDDLE_RAIL)))
-    expect(door.rails.map((r) => r.which)).toEqual(['top', 'bottom'])
-    expect(railOf(door, 'mid')).toBeNull()
-    expect(door.panels).toEqual(['brd_panel'])
-    expect(door.partById['brd_rail_mid']).toBeUndefined()
-    expect(door.partById['brd_rail_mid__1']).toBeUndefined()
-  })
-
-  it('still reads after a resize', () => {
-    const door = must(readDoor(change(starter('Three-panel door'), [{ op: 'set_piece_size', size: [36, 80, 1.75] }])))
-    expect(door.size).toEqual([36, 80, 1.75])
-    expect(door.panels).toHaveLength(3)
-  })
-
-  it('reads three middle rails as one rail with three ids', () => {
-    const door = must(readDoor(change(starter('Three-panel door'), [{ op: 'set_number', name: 'mid_rails', value: 3 }])))
-    expect(railOf(door, 'mid')?.ids).toEqual(['brd_rail_mid', 'brd_rail_mid__1', 'brd_rail_mid__2'])
-    expect(door.panels).toHaveLength(4)
-  })
-})
-
-describe('readDoor: the joint kinds and their settings', () => {
-  const top = (params: Record<string, unknown>): unknown[] =>
-    ['jnt_top_l', 'jnt_top_r'].map((id) => ({ op: 'update_joint', id, patch: { params } }))
 
   it('{loose: true} on both top joints makes the top rail loose', () => {
-    const door = must(readDoor(change(starter('Three-panel door'), top({ loose: true, haunch: 'none' }))))
-    expect(door.rails.map((r) => [r.which, r.kind])).toEqual([
-      ['top', 'loose'],
-      ['bottom', 'twin'],
-      ['mid', 'mt'],
-    ])
-  })
-
-  it('through: true shows as a through tenon', () => {
-    const door = must(readDoor(change(starter('Three-panel door'), top({ through: true }))))
-    expect(railOf(door, 'top')?.through).toBe(true)
-    expect(railOf(door, 'bottom')?.through).toBe(false)
-    expect(railOf(door, 'top')?.kind).toBe('mt')
+    const door = must(readDoor(change(starter('Three-panel door'), ends(J(1), J(2), { loose: true, haunch: 'none' }))))
+    expect(railOf(door, 'top')?.kind).toBe('loose')
+    expect(railOf(door, 'bottom')?.kind).toBe('twin')
   })
 
   it('haunch_len is read in inches', () => {
-    const door = must(readDoor(change(starter('Three-panel door'), top({ haunch_len: 1.25 }))))
+    const door = must(readDoor(change(starter('Three-panel door'), ends(J(1), J(2), { haunch_len: 1.25 }))))
     expect(railOf(door, 'top')?.haunchLen).toBe(1.25)
     expect(railOf(door, 'bottom')?.haunchLen).toBeNull()
   })
@@ -231,9 +308,7 @@ describe('readDoor: the joint kinds and their settings', () => {
     const base = starter('Three-panel door')
     const butted: Model = {
       ...base,
-      joints: base.joints.map((j) =>
-        j.id === 'jnt_top_l' || j.id === 'jnt_top_r' ? { ...j, type: 'butt' as const, params: { fastener: 'none' as const, dia: 0.375 } } : j,
-      ),
+      joints: base.joints.map((j) => (j.id === J(1) || j.id === J(2) ? { ...j, type: 'butt' as const, params: { fastener: 'none' as const, dia: 0.375 } } : j)),
     }
     const rail = railOf(must(readDoor(butted)), 'top')
     expect(rail?.kind).toBe('butt')
@@ -246,105 +321,68 @@ describe('readDoor: the joint kinds and their settings', () => {
     const stubbed: Model = {
       ...base,
       joints: base.joints.map((j) =>
-        j.type === 'mortise_tenon' && j.id.startsWith('jnt_top_') ? { ...j, params: { ...j.params, stub: true, twin: true } } : j,
+        j.type === 'mortise_tenon' && (j.id === J(1) || j.id === J(2)) ? { ...j, params: { ...j.params, stub: true, twin: true } } : j,
       ),
     }
     expect(railOf(must(readDoor(stubbed)), 'top')?.kind).toBe('stub')
   })
 })
 
+describe('readDoor: after a change', () => {
+  const pocket = () => starter('Three-panel door')
+  const blk = 'blk_three_panel_1'
+
+  it('removing the split leaves the top and bottom rails and one panel', () => {
+    const m = pocket()
+    const door = must(readDoor(change(m, removeSplit(m, blk, ROOT, SHOP_DEFAULTS, seqIds('t')))))
+    expect(door.groups.map((g) => g.key)).toEqual(['top', 'bottom'])
+    expect(door.panels).toHaveLength(1)
+    expect(door.partById[T(6)]).toBeUndefined()
+  })
+
+  it('three middle rails read as one group with three ids', () => {
+    const m = pocket()
+    const door = must(readDoor(change(m, setSplitCount(m, blk, ROOT, 3, SHOP_DEFAULTS, seqIds('t')))))
+    expect(railOf(door, ROOT)?.ids).toHaveLength(3)
+    expect(door.panels).toHaveLength(4)
+  })
+
+  it('still reads after a resize', () => {
+    const door = must(readDoor(change(pocket(), [{ op: 'set_piece_size', size: [36, 80, 1.75] }])))
+    expect(door.size).toEqual([36, 80, 1.75])
+    expect(door.panels).toHaveLength(3)
+  })
+
+  it('a group a joint is missing from is left out; the door still reads', () => {
+    const base = pocket()
+    const door = must(readDoor({ ...base, joints: base.joints.filter((j) => j.id !== J(2)) }))
+    expect(door.groups.map((g) => g.key)).toEqual(['bottom', ROOT])
+    expect(door.partById[T(3)].role).toBe('rail')
+  })
+})
+
 describe('readDoor: not a door', () => {
-  it('an empty model', () => {
+  it('a model without a block is null', () => {
+    const pocket = starter('Three-panel door')
+    expect(readDoor({ ...pocket, blocks: [] })).toBeNull()
     expect(readDoor(makeEmptyModel('mdl_empty', 'Nothing yet'))).toBeNull()
-  })
-
-  it('a v1 model of one free board', () => {
-    const model = change(makeEmptyModel('mdl_v1', 'A plank'), [
-      {
-        op: 'add_board',
-        board: { name: 'Plank', dims: { l: 24, w: 5.5, t: 0.75 }, species: 'spc_white_oak', transform: { pos: [0, 0, 0], rot: [0, 0, 0] } },
-      },
-    ])
-    expect(model.piece).toBeNull()
-    expect(model.boards).toHaveLength(1)
-    expect(readDoor({ ...model, doc_version: 1 })).toBeNull()
-  })
-
-  it('a piece with only free boards', () => {
-    const model = change(makeEmptyModel('mdl_free', 'A piece'), [
+    const free = change(makeEmptyModel('mdl_free', 'A piece'), [
       { op: 'set_piece_size', size: [24, 30, 1] },
       {
         op: 'add_board',
         board: { name: 'Plank', dims: { l: 24, w: 5.5, t: 0.75 }, species: 'spc_white_oak', transform: { pos: [0, 0, 0], rot: [0, 0, 0] } },
       },
     ])
-    expect(model.piece).not.toBeNull()
-    expect(readDoor(model)).toBeNull()
+    expect(free.piece).not.toBeNull()
+    expect(readDoor(free)).toBeNull()
   })
 
-  it('the three-panel door with every board turned on its side by hand', () => {
-    const door = starter('Three-panel door')
-    const sources = door.boards.filter((b) => !b.generated).map((b) => b.id)
-    const turned = change(door, [
-      ...sources.map((id) => ({ op: 'set_placement', id, place: null })),
-      ...sources.map((id) => ({ op: 'transform_board', id, rot: [90, 0, 0] })),
-    ])
-    expect(turned.boards.length).toBeGreaterThan(0)
-    for (const b of turned.boards) expect(b.transform.rot).toEqual([90, 0, 0])
-    expect(readDoor(turned)).toBeNull()
-  })
-
-  it('a door whose stile no longer stands along y', () => {
+  it('a block naming a board the model no longer has', () => {
     const base = starter('Three-panel door')
-    const turned: Model = {
-      ...base,
-      boards: base.boards.map((b) => (b.id === 'brd_stile_l' ? { ...b, transform: { ...b.transform, rot: [0, 0, 0] as [number, number, number] } } : b)),
-    }
-    expect(readDoor(turned)).toBeNull()
-  })
-
-  it('a door whose rail no longer runs along x', () => {
-    const base = starter('Three-panel door')
-    const turned: Model = {
-      ...base,
-      boards: base.boards.map((b) => (b.id === 'brd_rail_top' ? { ...b, transform: { ...b.transform, rot: [0, 0, 90] as [number, number, number] } } : b)),
-    }
-    expect(readDoor(turned)).toBeNull()
-  })
-
-  it('a rail with no joint to a stile', () => {
-    const base = starter('Three-panel door')
-    expect(readDoor({ ...base, joints: base.joints.filter((j) => j.id !== 'jnt_top_r') })).toBeNull()
-    expect(readDoor({ ...base, joints: base.joints.filter((j) => !j.id.startsWith('jnt_bottom_')) })).toBeNull()
-  })
-
-  it('a door missing its top or bottom rail', () => {
-    const base = starter('Three-panel door')
-    const without = (id: string): Model => ({
-      ...base,
-      boards: base.boards.filter((b) => b.id !== id),
-      joints: base.joints.filter((j) => j.b !== id),
-    })
-    expect(readDoor(without('brd_rail_top'))).toBeNull()
-    expect(readDoor(without('brd_rail_bottom'))).toBeNull()
-  })
-
-  it('a slab with an extra board is no slab', () => {
-    const slab = starter('Slab door')
-    const extra = { ...slab.boards[0], id: 'brd_extra', name: 'Extra' }
-    expect(readDoor({ ...slab, boards: [...slab.boards, extra] })).toBeNull()
-  })
-
-  it('a slab that is not as big as the piece', () => {
-    const slab = starter('Slab door')
-    const board = { ...slab.boards[0], place: null }
-    expect(readDoor({ ...slab, boards: [board] })).toBeNull()
-  })
-
-  it('a glued-up panel in a frame is not a slab', () => {
-    const slab = starter('Slab door')
-    const board = { ...slab.boards[0], panel_fit: { groove_depth: 0.375, cut_at: 'dry' as const } }
-    expect(readDoor({ ...slab, boards: [board] })).toBeNull()
+    const without = (id: string): Model => ({ ...base, boards: base.boards.filter((b) => b.id !== id), joints: base.joints.filter((j) => j.b !== id) })
+    expect(readDoor(without(T(3)))).toBeNull()
+    expect(readDoor(without(T(7)))).toBeNull()
+    expect(readDoor(without(T(9)))).toBeNull()
   })
 
   it('does not throw on a model without a piece', () => {

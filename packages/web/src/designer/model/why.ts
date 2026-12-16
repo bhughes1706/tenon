@@ -13,7 +13,7 @@
 
 import { alignedExtent, jointLayout, localAxisAlong } from '@tenon/core'
 import type { Anchor, AxisExplain, AxisRule, Board, Explain, ExplainTerm, FittedPanel, Model } from '@tenon/core'
-import { railOf } from './door.js'
+import { groupOf, groupWord, railOf } from './door.js'
 import type { Door, RailWhich } from './door.js'
 import { haunchDefault } from './doorOps.js'
 
@@ -53,7 +53,7 @@ const EDGE_WORDS: Record<AxisKey, Record<At, string>> = {
   z: { min: 'back face', max: 'front face', mid: 'middle' },
 }
 const SIZE_WORDS = ['door width', 'door height', 'door thickness']
-const RAIL_NAMES: Record<RailWhich, string> = { top: 'Top rail', bottom: 'Bottom rail', mid: 'Middle rail' }
+const RAIL_NAMES: Record<RailWhich, string> = { top: 'Top rail', bottom: 'Bottom rail', divider: 'Middle rail' }
 
 // Nesting a chain of anchors deeper than this is not a door; the rest is one token.
 const MAX_DEPTH = 16
@@ -315,7 +315,7 @@ function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
   const part = rb && ctx.door?.partById[rb.id]
   let copiesTok: NumTok
   let gapsTok: NumTok
-  if (rb && part?.role === 'rail' && part.which === 'mid') {
+  if (rb && part?.role === 'rail' && part.which === 'divider') {
     const c = copies.count
     const countKey = linkedName(ctx, rb.links, `place.${AXES[i]}.count`)
     const count = countKey ? yours(c, 'middle rails', countKey, 'n') : konst(c, 'middle rails')
@@ -393,12 +393,12 @@ export function whyForAxis(
 
 // A rail's length: the clear distance between the stiles (which drills to the door's width
 // less the stiles) plus what each end hides in its stile. A middle rail is always "Middle rail
-// length", a copy too.
+// length", whichever it is.
 export function railLengthWhy(model: Model, explain: Explain, door: Door, railId: string): Why {
   const ctx = ctxOf(model, explain, door)
-  const rail = door.rails.find((r) => r.ids.includes(railId))
+  const rail = groupOf(door, railId)
   const b = ctx.byId.get(railId)
-  const title = `${rail ? RAIL_NAMES[rail.which] : (b?.name ?? 'Rail')} length`
+  const title = `${rail ? groupWord(rail) : (b?.name ?? 'Rail')} length`
   const ax = ctx.explain[railId]?.x
   if (!ax || ax.rule !== 'span') return { title, result: b?.dims.l ?? 0, unit: 'in', tokens: [] }
   const [lo, hi] = ax.terms
@@ -426,7 +426,7 @@ export function haunchWhy(model: Model, door: Door, which: 'top' | 'bottom'): Wh
   const empty: Why = { title: 'Haunch width', result, unit: 'in', tokens: [] }
   const rail = railOf(door, which)
   const b = rail && ctx.byId.get(rail.ids[0])
-  const j = rail && model.joints.find((x) => x.id === rail.joints.left)
+  const j = rail && model.joints.find((x) => x.id === rail.joints[0]?.left)
   const stile = j && ctx.byId.get(j.a)
   if (!b || !j || j.type !== 'mortise_tenon' || !stile) return empty
   const lay = jointLayout(stile, b, j.params)

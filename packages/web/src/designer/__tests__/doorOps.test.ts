@@ -1,24 +1,23 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, generateCutlist, jointLayout } from '@tenon/core'
+import { fitPanel, generateCutlist, jointLayout, seqIds, SHOP_DEFAULTS } from '@tenon/core'
 import type { Board, CutlistOpts, CutlistSpecies, Joint, Model, Op } from '@tenon/core'
 import { invertOps } from '../../lib/clientOps.js'
 import { railOf, readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import {
-  addMiddleRailOps,
   doorThrough,
   haunchDefault,
   haunchOps,
   haunchRefusal,
   jointKindOps,
   MAX_STRIPS,
+  midRailCount,
+  midRailsOps,
   numberOps,
   panelGrain,
   panelOps,
-  removeMiddleRailOps,
   shapeNoteOps,
   speciesOps,
-  stepMiddleRailsOps,
   stepStripsOps,
   tenonLen,
   throughOps,
@@ -49,8 +48,8 @@ const num = (m: Model, name: string) => must(m.piece?.numbers.find((n) => n.name
 const PLAIN = { rule: null, follows: true, block: null, source: null }
 // The rail's own joints (not the rules' copies), whatever their ids now.
 const railJoints = (m: Model, railId: string): Joint[] => m.joints.filter((j) => !j.generated && j.b === railId)
-const withCopies = (m: Model, id: string): Board[] => m.boards.filter((b) => b.id === id || b.generated?.from === id)
 const panelsOf = (m: Model): Board[] => doorOf(m).panels.map((id) => board(m, id))
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
 const layout = (m: Model, jointId: string) => {
   const j = joint(m, jointId)
@@ -84,7 +83,7 @@ describe('numberOps', () => {
     const m = starter('Three-panel door')
     const ops = numberOps(m, 'size.0', 36)
     expect(ops).toEqual([{ op: 'set_piece_size', size: [36, 80, 1.75] }])
-    expect(board(change(m, ops), 'brd_rail_top').dims.l).toBe(32)
+    expect(board(change(m, ops), 'brd_three_panel_3').dims.l).toBe(32)
     expect(numberOps(m, 'size.1', 84)).toEqual([{ op: 'set_piece_size', size: [42, 84, 1.75] }])
     expect(numberOps(m, 'size.2', 2)).toEqual([{ op: 'set_piece_size', size: [42, 80, 2] }])
   })
@@ -93,7 +92,8 @@ describe('numberOps', () => {
     const m = starter('Three-panel door')
     const ops = numberOps(m, 'stile_w', 4.5)
     expect(ops).toEqual([{ op: 'set_number', name: 'stile_w', value: 4.5 }])
-    expect(board(change(m, ops), 'brd_rail_top').dims.l).toBe(39)
+    // 42 − 2 × 4 1/2, and the tenon length follows the stile (0.6 of it, down to 1/16″): 2 11/16″ an end.
+    expect(board(change(m, ops), 'brd_three_panel_3').dims.l).toBe(38.375)
   })
 })
 
@@ -105,26 +105,26 @@ describe('jointKindOps: the three-panel door top rail', () => {
     const ops = jointKindOps(m, door, 'top', 'stub')
     expect(ops.map((o) => o.op)).toEqual(['set_links', 'set_links', 'update_joint', 'update_joint'])
     const after = change(m, ops)
-    expect(board(after, 'brd_rail_top').dims.l).toBe(33)
+    expect(board(after, 'brd_three_panel_3').dims.l).toBe(33)
     expect(railOf(doorOf(after), 'top')?.kind).toBe('stub')
     // The tenon length link stays (a stub ignores it); the thickness is the groove's.
-    expect(joint(after, 'jnt_top_l').links).toEqual({ 'params.depth': 'tenon_len' })
-    expect(joint(after, 'jnt_top_l').params).toMatchObject({ stub: true, twin: false, loose: false, haunch: 'none' })
-    expect(joint(after, 'jnt_top_l').params).not.toHaveProperty('thickness')
+    expect(joint(after, 'jnt_three_panel_1').links).toEqual({ 'params.depth': 'tenon_len' })
+    expect(joint(after, 'jnt_three_panel_1').params).toMatchObject({ stub: true, twin: false, loose: false, haunch: 'none' })
+    expect(joint(after, 'jnt_three_panel_1').params).not.toHaveProperty('thickness')
   })
 
   it('loose: the rail stops at the stiles and the cut list gains the loose tenons', () => {
     const after = change(m, jointKindOps(m, door, 'top', 'loose'))
-    expect(board(after, 'brd_rail_top').dims.l).toBe(32)
+    expect(board(after, 'brd_three_panel_3').dims.l).toBe(32)
     expect(railOf(doorOf(after), 'top')?.kind).toBe('loose')
     const rows = generateCutlist(after, OPTS).rows.filter(
-      (r) => r.boardIds.includes('brd_rail_top') && r.notes.some((n) => n.startsWith('loose tenon')),
+      (r) => r.boardIds.includes('brd_three_panel_3') && r.notes.some((n) => n.startsWith('loose tenon')),
     )
     expect(rows).toHaveLength(1)
     expect(rows[0].finished).toEqual({ l: 5.9375, w: 3.375, t: 0.5 })
     expect(rows[0].qty).toBe(2)
     // The tenon sits where the haunched tenon was (run.cjs #26), with no haunch cut.
-    const lay = layout(after, 'jnt_top_l')
+    const lay = layout(after, 'jnt_three_panel_1')
     expect(lay.tenonBands).toEqual([[75.5, 78.875]])
     expect(lay.haunchBand).toBeNull()
   })
@@ -135,12 +135,12 @@ describe('jointKindOps: the three-panel door top rail', () => {
     const ids = createIds(ops)
     expect(ids).toHaveLength(2)
     for (const id of ids) expect(id).toMatch(/^jnt_/)
-    expect(ids).not.toContain('jnt_top_l')
+    expect(ids).not.toContain('jnt_three_panel_1')
     const after = change(m, ops)
-    expect(board(after, 'brd_rail_top').dims.l).toBe(32)
-    const js = railJoints(after, 'brd_rail_top')
+    expect(board(after, 'brd_three_panel_3').dims.l).toBe(32)
+    const js = railJoints(after, 'brd_three_panel_3')
     expect(js.map((j) => j.type)).toEqual(['butt', 'butt'])
-    expect(js.map((j) => j.a).sort()).toEqual(['brd_stile_l', 'brd_stile_r'])
+    expect(js.map((j) => j.a).sort()).toEqual(['brd_three_panel_1', 'brd_three_panel_2'])
     expect(railOf(doorOf(after), 'top')?.kind).toBe('butt')
     expectUndoRestores(m, ops)
   })
@@ -150,8 +150,8 @@ describe('jointKindOps: the three-panel door top rail', () => {
     const ops = jointKindOps(butt, doorOf(butt), 'top', 'mt')
     expect(ops.map((o) => o.op)).toEqual(['remove_joint', 'remove_joint', 'add_joint', 'add_joint'])
     const after = change(butt, ops)
-    expect(board(after, 'brd_rail_top').dims.l).toBe(38)
-    const js = railJoints(after, 'brd_rail_top')
+    expect(board(after, 'brd_three_panel_3').dims.l).toBe(38)
+    const js = railJoints(after, 'brd_three_panel_3')
     expect(js).toHaveLength(2)
     for (const j of js) {
       expect(j.type).toBe('mortise_tenon')
@@ -163,19 +163,17 @@ describe('jointKindOps: the three-panel door top rail', () => {
 
   it('twin: double tenons, haunched', () => {
     const after = change(m, jointKindOps(m, door, 'top', 'twin'))
-    for (const id of ['jnt_top_l', 'jnt_top_r']) {
+    for (const id of ['jnt_three_panel_1', 'jnt_three_panel_2']) {
       expect(joint(after, id).params).toMatchObject({ twin: true, stub: false, loose: false, haunch: 'square' })
     }
     expect(railOf(doorOf(after), 'top')?.kind).toBe('twin')
   })
 
-  it('a middle rail changes on its source joints and has no haunch', () => {
-    const after = change(m, jointKindOps(m, door, 'mid', 'twin'))
-    for (const id of ['jnt_mid_l', 'jnt_mid_r']) expect(joint(after, id).params).toMatchObject({ twin: true, haunch: 'none' })
-    // The copies follow.
-    const copies = after.joints.filter((j) => j.generated?.from === 'jnt_mid_l')
-    expect(copies).toHaveLength(1)
-    expect(copies[0].params).toMatchObject({ twin: true })
+  it('the middle rails change at both ends of each, and have no haunch', () => {
+    const after = change(m, jointKindOps(m, door, MID, 'twin'))
+    for (const n of [5, 6, 7, 8]) expect(joint(after, `jnt_three_panel_${n}`).params).toMatchObject({ twin: true, haunch: 'none' })
+    expect(railOf(doorOf(after), MID)?.kind).toBe('twin')
+    expect(railOf(doorOf(after), 'top')?.kind).toBe('mt')
   })
 
   it('the kind it already has: nothing to send', () => {
@@ -187,8 +185,8 @@ describe('jointKindOps: the three-panel door top rail', () => {
 describe('jointKindOps: a stub is as thick as the groove is wide', () => {
   // A 3/8″ tenon in the door's 1/2″ groove, so the stub's thickness and the tenon's differ.
   const m = change(starter('Three-panel door'), numberOps(starter('Three-panel door'), 'tenon_t', 0.375))
-  const tops = ['jnt_top_l', 'jnt_top_r']
-  const topJoints = (after: Model) => railJoints(after, 'brd_rail_top')
+  const tops = ['jnt_three_panel_1', 'jnt_three_panel_2']
+  const topJoints = (after: Model) => railJoints(after, 'brd_three_panel_3')
 
   it('mt → stub → mt: the groove width, then the tenon thickness and its link again', () => {
     for (const id of tops) expect(layout(m, id).tenonThk).toBe(0.375)
@@ -248,13 +246,13 @@ describe('jointKindOps: the Shaker door (stub tenons, no tenon numbers)', () => 
     // 0.6 × 2 1/4″ = 1.35, down to 1 5/16″; 3/4″ ÷ 3 = 1/4″.
     expect(num(after, 'tenon_len')).toEqual({ name: 'tenon_len', label: 'Tenon length', value: 1.3125, group: 'Joints', ...PLAIN })
     expect(num(after, 'tenon_t')).toEqual({ name: 'tenon_t', label: 'Tenon thickness', value: 0.25, group: 'Joints', ...PLAIN })
-    for (const id of ['jnt_top_l', 'jnt_top_r']) {
+    for (const id of ['jnt_shaker_1', 'jnt_shaker_2']) {
       const j = joint(after, id)
       expect(j.links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
       expect(j.params).toMatchObject({ depth: 1.3125, thickness: 0.25, stub: false, haunch: 'square' })
     }
     expect(railOf(doorOf(after), 'top')?.kind).toBe('mt')
-    expect(board(after, 'brd_rail_top').dims.l).toBe(10.5 + 2 * 1.3125)
+    expect(board(after, 'brd_shaker_3').dims.l).toBe(10.5 + 2 * 1.3125)
     expectUndoRestores(m, ops)
   })
 
@@ -264,7 +262,7 @@ describe('jointKindOps: the Shaker door (stub tenons, no tenon numbers)', () => 
     expect(ops.map((o) => o.op)).toEqual(['update_joint', 'update_joint', 'set_links', 'set_links'])
     const after = change(first, ops)
     expect(railOf(doorOf(after), 'bottom')?.kind).toBe('loose')
-    expect(joint(after, 'jnt_bottom_l').links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
+    expect(joint(after, 'jnt_shaker_3').links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
   })
 })
 
@@ -275,32 +273,32 @@ describe('throughOps', () => {
   it('through: every tenon and double tenon goes through the stile', () => {
     const ops = throughOps(m, door, true)
     const after = change(m, ops)
-    expect(board(after, 'brd_rail_top').dims.l).toBe(42)
+    expect(board(after, 'brd_three_panel_3').dims.l).toBe(42)
     for (const j of after.joints) {
       if (j.type === 'mortise_tenon') expect(j.params.through).toBe(true)
     }
-    expect(doorOf(after).rails.every((r) => r.through)).toBe(true)
+    expect(doorOf(after).groups.every((r) => r.through)).toBe(true)
   })
 
   it('back to blind', () => {
     const through = change(m, throughOps(m, door, true))
     const after = change(through, throughOps(through, doorOf(through), false))
-    expect(board(after, 'brd_rail_top').dims.l).toBe(38)
-    expect(doorOf(after).rails.some((r) => r.through)).toBe(false)
+    expect(board(after, 'brd_three_panel_3').dims.l).toBe(38)
+    expect(doorOf(after).groups.some((r) => r.through)).toBe(false)
   })
 
   it('patches only tenons and double tenons', () => {
     const stub = change(m, jointKindOps(m, door, 'top', 'stub'))
     const ops = throughOps(stub, doorOf(stub), true)
     const ids = ops.map((o) => (o.op === 'update_joint' ? o.id : ''))
-    expect(ids).toEqual(['jnt_bottom_l', 'jnt_bottom_r', 'jnt_mid_l', 'jnt_mid_r'])
-    expect(board(change(stub, ops), 'brd_rail_top').dims.l).toBe(33)
+    expect(ids).toEqual(['jnt_three_panel_3', 'jnt_three_panel_4', 'jnt_three_panel_5', 'jnt_three_panel_6', 'jnt_three_panel_7', 'jnt_three_panel_8'])
+    expect(board(change(stub, ops), 'brd_three_panel_3').dims.l).toBe(33)
   })
 })
 
 describe('through is the whole door’s', () => {
   const m = starter('Three-panel door')
-  const lengths = (after: Model) => ['brd_rail_top', 'brd_rail_bottom', 'brd_rail_mid'].map((id) => board(after, id).dims.l)
+  const lengths = (after: Model) => ['brd_three_panel_3', 'brd_three_panel_4', 'brd_three_panel_6'].map((id) => board(after, id).dims.l)
   // Each step accepted, and its undo giving back the door before it.
   const step = (before: Model, ops: Op[]): Model => {
     expectUndoRestores(before, ops)
@@ -319,33 +317,35 @@ describe('through is the whole door’s', () => {
     const blindOps = throughOps(stub, doorOf(stub), false)
     // The stub's leftover flag is cleared too, so it can't come back with the tenon.
     expect(blindOps.map((o) => (o.op === 'update_joint' ? o.id : ''))).toEqual([
-      'jnt_top_l',
-      'jnt_top_r',
-      'jnt_bottom_l',
-      'jnt_bottom_r',
-      'jnt_mid_l',
-      'jnt_mid_r',
+      'jnt_three_panel_1',
+      'jnt_three_panel_2',
+      'jnt_three_panel_3',
+      'jnt_three_panel_4',
+      'jnt_three_panel_5',
+      'jnt_three_panel_6',
+      'jnt_three_panel_7',
+      'jnt_three_panel_8',
     ])
     const blind = step(stub, blindOps)
     expect(doorThrough(doorOf(blind))).toBe(false)
 
     const mt = step(blind, jointKindOps(blind, doorOf(blind), 'top', 'mt'))
     expect(lengths(mt)).toEqual([38, 38, 38])
-    expect(doorOf(mt).rails.map((r) => r.through)).toEqual([false, false, false])
+    expect(doorOf(mt).groups.map((r) => r.through)).toEqual([false, false, false])
     for (const j of mt.joints) if (j.type === 'mortise_tenon') expect(j.params.through).not.toBe(true)
-    for (const id of ['jnt_top_l', 'jnt_top_r']) expect(layout(mt, id).through).toBe(false)
+    for (const id of ['jnt_three_panel_1', 'jnt_three_panel_2']) expect(layout(mt, id).through).toBe(false)
   })
 
   it('a rail made a tenon on a through door goes through like the rest', () => {
     const through = step(m, throughOps(m, doorOf(m), true))
     const butt = step(through, jointKindOps(through, doorOf(through), 'top', 'butt'))
-    expect(board(butt, 'brd_rail_top').dims.l).toBe(32)
+    expect(board(butt, 'brd_three_panel_3').dims.l).toBe(32)
     expect(doorThrough(doorOf(butt))).toBe(true)
 
     const mt = step(butt, jointKindOps(butt, doorOf(butt), 'top', 'mt'))
     expect(lengths(mt)).toEqual([42, 42, 42])
     expect(railOf(doorOf(mt), 'top')?.through).toBe(true)
-    for (const j of railJoints(mt, 'brd_rail_top')) {
+    for (const j of railJoints(mt, 'brd_three_panel_3')) {
       if (j.type === 'mortise_tenon') expect(j.params.through).toBe(true)
     }
 
@@ -369,14 +369,14 @@ describe('haunches', () => {
   it('haunchOps sets the haunch on both ends of the rail, and null puts it back', () => {
     const ops = haunchOps(door, 'top', 1.25)
     expect(ops).toEqual([
-      { op: 'update_joint', id: 'jnt_top_l', patch: { params: { haunch_len: 1.25 } } },
-      { op: 'update_joint', id: 'jnt_top_r', patch: { params: { haunch_len: 1.25 } } },
+      { op: 'update_joint', id: 'jnt_three_panel_1', patch: { params: { haunch_len: 1.25 } } },
+      { op: 'update_joint', id: 'jnt_three_panel_2', patch: { params: { haunch_len: 1.25 } } },
     ])
     const after = change(m, ops)
-    for (const id of ['jnt_top_l', 'jnt_top_r']) expect(layout(after, id).haunchBand?.[0]).toBeCloseTo(78.75, 9)
+    for (const id of ['jnt_three_panel_1', 'jnt_three_panel_2']) expect(layout(after, id).haunchBand?.[0]).toBeCloseTo(78.75, 9)
     expect(railOf(doorOf(after), 'top')?.haunchLen).toBe(1.25)
     const reset = change(after, haunchOps(doorOf(after), 'top', null))
-    for (const id of ['jnt_top_l', 'jnt_top_r']) expect(layout(reset, id).haunchBand?.[0]).toBeCloseTo(78.875, 9)
+    for (const id of ['jnt_three_panel_1', 'jnt_three_panel_2']) expect(layout(reset, id).haunchBand?.[0]).toBeCloseTo(78.875, 9)
     expect(railOf(doorOf(reset), 'top')?.haunchLen).toBeNull()
   })
 
@@ -403,15 +403,15 @@ describe('haunches', () => {
 })
 
 describe('speciesOps', () => {
-  it('changes every board but the rules copies and the mirror, which follow', () => {
+  it('changes every board but the mirror, which follows', () => {
     const m = starter('Three-panel door')
     const ops = speciesOps(m, 'spc_black_cherry')
     const targets = ops.map((o) => (o.op === 'update_board' ? o.id : ''))
-    expect(targets).toEqual(['brd_stile_l', 'brd_rail_top', 'brd_rail_bottom', 'brd_rail_mid', 'brd_panel'])
+    expect(targets).toEqual(['brd_three_panel_1', 'brd_three_panel_3', 'brd_three_panel_4', 'brd_three_panel_6', 'brd_three_panel_7', 'brd_three_panel_8', 'brd_three_panel_9', 'brd_three_panel_10'])
     for (const o of ops) expect(o).toMatchObject({ op: 'update_board', patch: { species: 'spc_black_cherry' } })
     const after = change(m, ops)
     for (const b of after.boards) expect(b.species).toBe('spc_black_cherry')
-    expect(board(after, 'brd_stile_r').species).toBe('spc_black_cherry')
+    expect(board(after, 'brd_three_panel_2').species).toBe('spc_black_cherry')
     expect(doorOf(after).species).toBe('spc_black_cherry')
   })
 
@@ -423,57 +423,63 @@ describe('speciesOps', () => {
 describe('panelOps', () => {
   const m = starter('Three-panel door')
   const door = doorOf(m)
-  const fit = (after: Model) => fitPanel(board(after, 'brd_panel'), OAK, 4)
+  const fit = (after: Model) => fitPanel(board(after, 'brd_three_panel_8'), OAK, 4)
 
-  it('cut humid: the blank keeps all of the movement', () => {
+  it('cut humid: the blank keeps all of the movement, on every panel', () => {
     const ops = panelOps(m, door, { cut_at: 'humid' })
-    expect(ops).toEqual([
-      {
+    expect(ops).toEqual(
+      [8, 9, 10].map((n) => ({
         op: 'update_board',
-        id: 'brd_panel',
+        id: `brd_three_panel_${n}`,
         patch: { panel_fit: { groove_depth: 0.5, groove_width: 0.5, cut_at: 'humid' } },
-      },
-    ])
+      })),
+    )
     const after = change(m, ops)
     expect(fit(after).w).toBe(19 + 11 / 32)
     for (const p of panelsOf(after)) expect(p.panel_fit?.cut_at).toBe('humid')
   })
 
-  it('grain up and down: a quarter turn of the source panel, without its sizes', () => {
+  it('grain up and down: a quarter turn of every panel, without its sizes', () => {
     const ops = panelOps(m, door, { grain: 'updown' })
-    expect(ops).toEqual([{ op: 'update_board', id: 'brd_panel', patch: { transform: { pos: board(m, 'brd_panel').transform.pos, rot: [0, 0, 90] } } }])
+    expect(ops).toEqual(
+      [8, 9, 10].map((n) => {
+        const id = `brd_three_panel_${n}`
+        return { op: 'update_board', id, patch: { transform: { pos: board(m, id).transform.pos, rot: [0, 0, 90] } } }
+      }),
+    )
     const after = change(m, ops)
-    expect(board(after, 'brd_panel').transform.rot).toEqual([0, 0, 90])
+    expect(board(after, 'brd_three_panel_8').transform.rot).toEqual([0, 0, 90])
     // Still the same opening: 32 across, 18 1/3 up, now along its length.
-    expect(board(after, 'brd_panel').dims.l).toBeCloseTo(55 / 3, 9)
-    expect(board(after, 'brd_panel').dims.w).toBe(32)
+    expect(board(after, 'brd_three_panel_8').dims.l).toBeCloseTo(55 / 3, 9)
+    expect(board(after, 'brd_three_panel_8').dims.w).toBe(32)
     // And back across.
     const back = change(after, panelOps(after, doorOf(after), { grain: 'across' }))
-    expect(board(back, 'brd_panel').transform.rot).toEqual([0, 0, 0])
+    expect(board(back, 'brd_three_panel_8').transform.rot).toEqual([0, 0, 0])
     expect(panelOps(m, door, { grain: 'across' })).toEqual([])
   })
 
   it('strips: one strip is no glue-up', () => {
     const one = change(m, panelOps(m, door, { strips: 1 }))
-    expect(board(one, 'brd_panel').glue_up).toBeNull()
+    expect(board(one, 'brd_three_panel_8').glue_up).toBeNull()
     const five = change(m, panelOps(m, door, { strips: 5 }))
-    expect(board(five, 'brd_panel').glue_up?.strips).toBe(5)
+    expect(board(five, 'brd_three_panel_8').glue_up?.strips).toBe(5)
     // From one board back to strips.
     const two = change(one, panelOps(one, doorOf(one), { strips: 2 }))
-    expect(board(two, 'brd_panel').glue_up?.strips).toBe(2)
+    expect(board(two, 'brd_three_panel_8').glue_up?.strips).toBe(2)
   })
 
   it('quartersawn stock moves less', () => {
     const after = change(m, panelOps(m, door, { sawn: 'quarter' }))
-    expect(board(after, 'brd_panel').sawn).toBe('quarter')
+    expect(board(after, 'brd_three_panel_8').sawn).toBe('quarter')
     expect(fit(after).movement).toBe(3 / 16)
   })
 
-  it('several choices in one batch', () => {
+  it('several choices in one batch: the sizes for every panel, then the turns', () => {
     const ops = panelOps(m, door, { sawn: 'quarter', cut_at: 'mid', grain: 'updown' })
-    expect(ops.map((o) => (o.op === 'update_board' ? Object.keys(o.patch).sort() : []))).toEqual([['panel_fit', 'sawn'], ['transform']])
+    const fields = ['panel_fit', 'sawn']
+    expect(ops.map((o) => (o.op === 'update_board' ? Object.keys(o.patch).sort() : []))).toEqual([fields, fields, fields, ['transform'], ['transform'], ['transform']])
     const after = change(m, ops)
-    const p = board(after, 'brd_panel')
+    const p = board(after, 'brd_three_panel_8')
     expect([p.sawn, p.panel_fit?.cut_at, p.transform.rot]).toEqual(['quarter', 'mid', [0, 0, 90]])
   })
 })
@@ -482,26 +488,27 @@ describe('shapeNoteOps', () => {
   const m = starter('Three-panel door')
   const door = doorOf(m)
 
-  it("a copy's note goes on its source", () => {
-    const ops = shapeNoteOps(door, 'brd_panel__1', 'Arched top, 2″ rise')
-    expect(ops).toEqual([{ op: 'update_board', id: 'brd_panel', patch: { shape_note: 'Arched top, 2″ rise' } }])
+  it("each panel's note is its own (they are separate boards, not copies)", () => {
+    const ops = shapeNoteOps(door, 'brd_three_panel_9', 'Arched top, 2″ rise')
+    expect(ops).toEqual([{ op: 'update_board', id: 'brd_three_panel_9', patch: { shape_note: 'Arched top, 2″ rise' } }])
     const after = change(m, ops)
-    expect(board(after, 'brd_panel').shape_note).toBe('Arched top, 2″ rise')
+    expect(board(after, 'brd_three_panel_9').shape_note).toBe('Arched top, 2″ rise')
+    expect(board(after, 'brd_three_panel_8').shape_note).toBeNull()
   })
 
   it("a mirror's note goes on what it mirrors", () => {
-    const ops = shapeNoteOps(door, 'brd_stile_r', 'Curved outer edge')
-    expect(ops).toEqual([{ op: 'update_board', id: 'brd_stile_l', patch: { shape_note: 'Curved outer edge' } }])
+    const ops = shapeNoteOps(door, 'brd_three_panel_2', 'Curved outer edge')
+    expect(ops).toEqual([{ op: 'update_board', id: 'brd_three_panel_1', patch: { shape_note: 'Curved outer edge' } }])
     const after = change(m, ops)
-    expect(board(after, 'brd_stile_l').shape_note).toBe('Curved outer edge')
-    expect(board(after, 'brd_stile_r').shape_note).toBe('Curved outer edge')
+    expect(board(after, 'brd_three_panel_1').shape_note).toBe('Curved outer edge')
+    expect(board(after, 'brd_three_panel_2').shape_note).toBe('Curved outer edge')
   })
 
   it('null clears it', () => {
-    const noted = change(m, shapeNoteOps(door, 'brd_rail_top', 'Arched'))
-    const ops = shapeNoteOps(doorOf(noted), 'brd_rail_top', null)
-    expect(ops).toEqual([{ op: 'update_board', id: 'brd_rail_top', patch: { shape_note: null } }])
-    expect(board(change(noted, ops), 'brd_rail_top').shape_note).toBeNull()
+    const noted = change(m, shapeNoteOps(door, 'brd_three_panel_3', 'Arched'))
+    const ops = shapeNoteOps(doorOf(noted), 'brd_three_panel_3', null)
+    expect(ops).toEqual([{ op: 'update_board', id: 'brd_three_panel_3', patch: { shape_note: null } }])
+    expect(board(change(noted, ops), 'brd_three_panel_3').shape_note).toBeNull()
   })
 
   it('a part the door does not have: nothing to send', () => {
@@ -509,115 +516,32 @@ describe('shapeNoteOps', () => {
   })
 })
 
-describe('middle rails', () => {
+describe('middle rails: the rails the root section is split by', () => {
   const m = starter('Three-panel door')
-  const door = doorOf(m)
+  const ids = () => seqIds('t')
 
-  it('removeMiddleRailOps: the golden batch, with a fresh opening', () => {
-    const ops = removeMiddleRailOps(m, door)
-    expect(ops.map((o) => o.op)).toEqual(['add_opening', 'set_placement', 'remove_opening', 'remove_board'])
-    const [add, place, removeOpening, removeBoard] = ops
-    const id = must(createIds([add])[0])
-    expect(id).toMatch(/^opn_/)
-    expect(add).toEqual({
-      op: 'add_opening',
-      opening: {
-        id,
-        name: 'Panel',
-        kind: 'rect',
-        plane: 'xy',
-        lo: [{ of: 'brd_stile_l', at: 'max' }, { of: 'brd_rail_bottom', at: 'max' }],
-        hi: [{ of: 'brd_stile_r', at: 'min' }, { of: 'brd_rail_top', at: 'min' }],
-        rabbet: null,
-      },
-    })
-    expect(place).toEqual({ op: 'set_placement', id: 'brd_panel', place: { kind: 'fills', opening: id, fit: 'groove' } })
-    expect(removeOpening).toEqual({ op: 'remove_opening', id: 'opn_gaps' })
-    expect(removeBoard).toEqual({ op: 'remove_board', id: 'brd_rail_mid' })
-
-    const after = change(m, ops)
-    expect(railOf(doorOf(after), 'mid')).toBeNull()
-    expect(withCopies(after, 'brd_rail_mid')).toEqual([])
-    const ps = panelsOf(after)
-    expect(ps).toHaveLength(1)
-    expect([ps[0].dims.l, ps[0].dims.w]).toEqual([32, 65])
+  it('midRailCount counts them; none on a filled root or a root split by mullions', () => {
+    expect(midRailCount(m)).toBe(2)
+    expect(midRailCount(starter('Shaker cabinet door'))).toBeNull()
+    expect(midRailCount(starter('Two panels side by side'))).toBeNull()
+    expect(midRailCount(starter('Slab door'))).toBeNull()
   })
 
-  it('removeMiddleRailOps can be undone', () => {
-    expectUndoRestores(m, removeMiddleRailOps(m, door))
-  })
-
-  it('addMiddleRailOps puts one middle rail back, joined like the top rail', () => {
-    const removed = change(m, removeMiddleRailOps(m, door))
-    const ops = addMiddleRailOps(removed, doorOf(removed))
-    expect(ops.map((o) => o.op)).toEqual([
-      'add_board',
-      'add_joint',
-      'add_joint',
-      'add_opening',
-      'set_placement',
-      'remove_opening',
-      'set_number',
-    ])
-    expect(createIds(ops).every((id) => typeof id === 'string')).toBe(true)
-    const after = change(removed, ops)
-    const d = doorOf(after)
-    const mid = must(railOf(d, 'mid'))
-    expect(mid.ids).toHaveLength(1)
-    expect(d.nums.mid_rails).toBe(1)
-    expect(mid.kind).toBe('mt')
-    for (const id of [mid.joints.left, mid.joints.right]) {
-      const j = joint(after, id)
-      expect(j.links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
-      if (j.type === 'mortise_tenon') expect(j.params.haunch).toBe('none')
-    }
-    const rail = board(after, mid.ids[0])
-    expect(rail.name).toBe('Middle rail')
-    expect(rail.species).toBe('spc_white_oak')
-    expect(rail.dims).toEqual({ l: 38, w: 5, t: 1.75 })
-    expect(rail.links).toMatchObject({ 'dims.w': 'mid_rail_w', 'place.y.count': 'mid_rails' })
-    expect(rail.edge_grooves.map((g) => g.edge)).toEqual(['top', 'bottom'])
-    expect(rail.links).toMatchObject({
-      'edge_grooves.0.depth': 'groove_d',
-      'edge_grooves.0.width': 'groove_w',
-      'edge_grooves.1.depth': 'groove_d',
-      'edge_grooves.1.width': 'groove_w',
-    })
-    // Two panels, each (80 − 5 − 10 − 5) ÷ 2 = 30 tall.
-    const ps = panelsOf(after)
-    expect(ps).toHaveLength(2)
-    for (const p of ps) expect([p.dims.l, p.dims.w]).toEqual([32, 30])
-    expect(after.openings.map((o) => o.kind)).toEqual(['repeat_gaps'])
-    expectUndoRestores(removed, ops)
-  })
-
-  it('addMiddleRailOps on the Shaker door makes the middle rail numbers it needs', () => {
-    const shaker = starter('Shaker cabinet door')
-    const ops = addMiddleRailOps(shaker, doorOf(shaker))
-    const after = change(shaker, ops)
-    const d = doorOf(after)
-    const mid = must(railOf(d, 'mid'))
-    expect(mid.kind).toBe('stub')
-    expect(num(after, 'mid_rails')).toEqual({ name: 'mid_rails', label: 'Middle rails', value: 1, group: 'Frame', ...PLAIN })
-    expect(num(after, 'mid_rail_w')).toEqual({ name: 'mid_rail_w', label: 'Middle rail width', value: 2.25, group: 'Frame', ...PLAIN })
-    expect(board(after, mid.ids[0]).species).toBe('spc_black_cherry')
-    expect(panelsOf(after)).toHaveLength(2)
-    expectUndoRestores(shaker, ops)
-  })
-
-  it('stepMiddleRailsOps: one fewer, one more, and the last one removes the rail', () => {
-    expect(stepMiddleRailsOps(m, door, -1)).toEqual([{ op: 'set_number', name: 'mid_rails', value: 1 }])
-    expect(stepMiddleRailsOps(m, door, 1)).toEqual([{ op: 'set_number', name: 'mid_rails', value: 3 }])
-    const one = change(m, stepMiddleRailsOps(m, door, -1))
-    const ops = stepMiddleRailsOps(one, doorOf(one), -1)
-    expect(ops.map((o) => o.op)).toEqual(['add_opening', 'set_placement', 'remove_opening', 'remove_board'])
-    const none = change(one, ops)
-    expect(railOf(doorOf(none), 'mid')).toBeNull()
-    expect(panelsOf(none)).toHaveLength(1)
-    // With no middle rail, one more adds one; one fewer has nothing to remove.
-    expect(stepMiddleRailsOps(none, doorOf(none), -1)).toEqual([])
-    const back = change(none, stepMiddleRailsOps(none, doorOf(none), 1))
-    expect(railOf(doorOf(back), 'mid')?.ids).toHaveLength(1)
+  it('midRailsOps: one more, one fewer, none takes the split away, one splits a filled root', () => {
+    const three = change(m, midRailsOps(m, 3, SHOP_DEFAULTS, ids()))
+    expect(midRailCount(three)).toBe(3)
+    expect(doorOf(three).panels).toHaveLength(4)
+    const none = change(m, midRailsOps(m, 0, SHOP_DEFAULTS, ids()))
+    expect(midRailCount(none)).toBeNull()
+    expect(doorOf(none).panels).toHaveLength(1)
+    expect(midRailsOps(none, 0, SHOP_DEFAULTS, ids())).toEqual([])
+    const one = change(none, midRailsOps(none, 1, SHOP_DEFAULTS, ids()))
+    expect(midRailCount(one)).toBe(1)
+    expect(midRailsOps(m, 2, SHOP_DEFAULTS, ids())).toEqual([]) // the count it has
+    expect(midRailsOps(m, 1.5, SHOP_DEFAULTS, ids())).toEqual([])
+    expect(midRailsOps(m, -1, SHOP_DEFAULTS, ids())).toEqual([])
+    expect(midRailsOps(starter('Two panels side by side'), 1, SHOP_DEFAULTS, ids())).toEqual([])
+    expectUndoRestores(m, midRailsOps(m, 0, SHOP_DEFAULTS, ids()))
   })
 })
 
@@ -625,11 +549,11 @@ describe('the slab door’s strips', () => {
   it('panelOps glues the slab from strips like a panel: one strip is no glue-up', () => {
     const slab = starter('Slab door')
     const d = doorOf(slab)
-    expect(board(slab, 'brd_slab').glue_up?.strips).toBe(3)
+    expect(board(slab, 'brd_slab_1').glue_up?.strips).toBe(3)
     const five = change(slab, panelOps(slab, d, { strips: 5 }))
-    expect(board(five, 'brd_slab').glue_up?.strips).toBe(5)
+    expect(board(five, 'brd_slab_1').glue_up?.strips).toBe(5)
     const one = change(slab, panelOps(slab, d, { strips: 1 }))
-    expect(board(one, 'brd_slab').glue_up).toBeNull()
+    expect(board(one, 'brd_slab_1').glue_up).toBeNull()
     expect(panelOps(slab, d, { strips: 3 })).toEqual([])
     // the slab is not a frame's panel: its stock has no grooves to fit
     expect(panelOps(slab, d, { cut_at: 'humid' })).toEqual([])
@@ -654,25 +578,25 @@ const slabOf = (): Model => starter('Slab door')
 describe('panelGrain and stepStripsOps', () => {
   it('panelGrain says which way the grain runs, and follows a turn', () => {
     const m = starter('Three-panel door')
-    expect(panelGrain(board(m, 'brd_panel'))).toBe('across')
+    expect(panelGrain(board(m, 'brd_three_panel_8'))).toBe('across')
     const turned = change(m, panelOps(m, doorOf(m), { grain: 'updown' }))
-    expect(panelGrain(board(turned, 'brd_panel'))).toBe('updown')
-    expect(panelGrain({ ...board(m, 'brd_panel'), transform: { pos: [0, 0, 0], rot: [0, 90, 0] } })).toBeNull()
+    expect(panelGrain(board(turned, 'brd_three_panel_8'))).toBe('updown')
+    expect(panelGrain({ ...board(m, 'brd_three_panel_8'), transform: { pos: [0, 0, 0], rot: [0, 90, 0] } })).toBeNull()
   })
 
   it('stepStripsOps: one more or fewer on the panel or the slab, and nothing past 1 or 12', () => {
     const m = starter('Three-panel door')
     const d = doorOf(m)
-    expect(change(m, stepStripsOps(m, d, 1)).boards.find((b) => b.id === 'brd_panel')?.glue_up?.strips).toBe(5)
-    expect(change(m, stepStripsOps(m, d, -1)).boards.find((b) => b.id === 'brd_panel')?.glue_up?.strips).toBe(3)
+    expect(change(m, stepStripsOps(m, d, 1)).boards.find((b) => b.id === 'brd_three_panel_8')?.glue_up?.strips).toBe(5)
+    expect(change(m, stepStripsOps(m, d, -1)).boards.find((b) => b.id === 'brd_three_panel_8')?.glue_up?.strips).toBe(3)
     const slab = starter('Slab door')
     const down = (x: Model, n: number): Model => (n === 0 ? x : down(change(x, stepStripsOps(x, doorOf(x), -1)), n - 1))
     const one = down(slab, 2)
-    expect(board(one, 'brd_slab').glue_up).toBeNull()
+    expect(board(one, 'brd_slab_1').glue_up).toBeNull()
     expect(stepStripsOps(one, doorOf(one), -1)).toEqual([])
     const up = (x: Model, n: number): Model => (n === 0 ? x : up(change(x, stepStripsOps(x, doorOf(x), 1)), n - 1))
     const twelve = up(slab, 9)
-    expect(board(twelve, 'brd_slab').glue_up?.strips).toBe(MAX_STRIPS)
+    expect(board(twelve, 'brd_slab_1').glue_up?.strips).toBe(MAX_STRIPS)
     expect(stepStripsOps(twelve, doorOf(twelve), 1)).toEqual([])
   })
 })

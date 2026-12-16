@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, makeEmptyModel } from '@tenon/core'
+import { fitPanel, makeEmptyModel, seqIds, SHOP_DEFAULTS } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { cutView, shallowText } from '../model/cutView.js'
 import type { CutRowView, CutView } from '../model/cutView.js'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
-import { jointKindOps, numberOps, panelOps, shapeNoteOps, speciesOps, throughOps } from '../model/doorOps.js'
+import type { Door, JointKind } from '../model/door.js'
+import { jointKindOps, midRailsOps, numberOps, panelOps, shapeNoteOps, speciesOps, throughOps } from '../model/doorOps.js'
 import { cutOf, change, SPECIES, SWING, starter } from './fixtures.js'
+
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
+const MIDS = `split:${MID}` // the row of the middle rails
+const PANELS = 'Panel, bottom section, Panel, middle section, Panel, top section' // the panels' names, each once
 
 // What the cut list shows for a door (digest §5): the engine's rows, in the screen's order and
 // words. The three-panel door is 42 × 80 × 1 3/4, white oak, stiles 5, top rail 5, bottom rail 10,
@@ -22,9 +26,9 @@ const rowOf = (v: CutView, key: string): CutRowView => must(v.rows.find((r) => r
 
 // The door with some of its numbers set, or its joints made another kind.
 const withNumber = (m: Model, key: string, value: number): Model => change(m, numberOps(m, key, value))
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
-const withKinds = (m: Model, kinds: Partial<Record<RailWhich, JointKind>>): Model =>
-  (['top', 'bottom', 'mid'] as const).reduce((acc, w) => (kinds[w] ? withKind(acc, w, kinds[w]!) : acc), m)
+const withKind = (m: Model, which: string, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
+const withKinds = (m: Model, kinds: Record<string, JointKind>): Model =>
+  ['top', 'bottom', MID].reduce((acc, w) => (kinds[w] ? withKind(acc, w, kinds[w]!) : acc), m)
 const withPanel = (m: Model, patch: Parameters<typeof panelOps>[2]): Model => change(m, panelOps(m, doorOf(m), patch))
 
 const SHALLOW = 'At its driest it sits 7/32″ into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels.'
@@ -34,8 +38,8 @@ describe('cutView: the three-panel door', () => {
   const view = viewOf(model)
 
   it('has the five rows, in the screen’s order', () => {
-    expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', 'mids', 'panels'])
-    expect(view.rows.map((r) => r.name)).toEqual(['Stiles', 'Top rail', 'Bottom rail', 'Middle rails', 'Panels'])
+    expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', MIDS, 'panels'])
+    expect(view.rows.map((r) => r.name)).toEqual(['Left stile, Right stile', 'Top rail', 'Bottom rail', 'Lock rail, Intermediate rail', PANELS])
   })
 
   it('takes every size from the engine', () => {
@@ -50,11 +54,11 @@ describe('cutView: the three-panel door', () => {
   })
 
   it('picks the first part of a row, and lights every board in it', () => {
-    expect(view.rows.map((r) => r.partId)).toEqual(['brd_stile_l', 'brd_rail_top', 'brd_rail_bottom', 'brd_rail_mid', 'brd_panel'])
-    expect(rowOf(view, 'stiles').boardIds).toEqual(['brd_stile_l', 'brd_stile_r'])
-    expect(rowOf(view, 'mids').boardIds).toEqual(['brd_rail_mid', 'brd_rail_mid__1'])
-    expect(rowOf(view, 'panels').boardIds).toEqual(['brd_panel', 'brd_panel__1', 'brd_panel__2'])
-    expect(rowOf(view, 'railTop').boardIds).toEqual(['brd_rail_top'])
+    expect(view.rows.map((r) => r.partId)).toEqual(['brd_three_panel_1', 'brd_three_panel_3', 'brd_three_panel_4', 'brd_three_panel_6', 'brd_three_panel_8'])
+    expect(rowOf(view, 'stiles').boardIds).toEqual(['brd_three_panel_1', 'brd_three_panel_2'])
+    expect(rowOf(view, MIDS).boardIds).toEqual(['brd_three_panel_6', 'brd_three_panel_7'])
+    expect(rowOf(view, 'panels').boardIds).toEqual(['brd_three_panel_8', 'brd_three_panel_9', 'brd_three_panel_10'])
+    expect(rowOf(view, 'railTop').boardIds).toEqual(['brd_three_panel_3'])
   })
 
   it('writes the top rail’s notes', () => {
@@ -74,7 +78,7 @@ describe('cutView: the three-panel door', () => {
   })
 
   it('writes the middle rails’ notes: no haunch, grooved both edges', () => {
-    expect(rowOf(view, 'mids').notes).toEqual([
+    expect(rowOf(view, MIDS).notes).toEqual([
       '32″ between shoulders',
       'Tenon 4″ wide, 3″ long, 1/2″ thick, at each end',
       'Groove 1/2″ wide, 1/2″ deep along both edges',
@@ -136,7 +140,7 @@ describe('cutView: panels near their grooves', () => {
 
   it('a panel that would leave its grooves at its driest says so as the engine does, with no minus sign', () => {
     const out = withNumber(starter('Three-panel door'), 'groove_d', 0.125)
-    const panel = must(out.boards.find((b) => b.id === 'brd_panel'))
+    const panel = must(out.boards.find((b) => b.id === 'brd_three_panel_8'))
     expect(fitPanel(panel, SPECIES[panel.species], SWING).bearing).toBeLessThan(0)
     const warning = cutOf(out).warnings.find((w) => w.code === 'PANEL_SHALLOW_IN_GROOVE')
     expect(warning?.msg).toMatch(/would leave its grooves by 1\/32 at its driest/)
@@ -212,12 +216,12 @@ describe('cutView: joints other than a tenon', () => {
   it('a loose tenon makes its own row, after the middle rails', () => {
     const model = withKind(starter('Three-panel door'), 'top', 'loose')
     const view = viewOf(model)
-    expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', 'mids', 'loose-top', 'panels'])
+    expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', MIDS, 'loose-top', 'panels'])
     const loose = rowOf(view, 'loose-top')
     expect(loose.name).toBe('Loose tenons for the top rail')
     expect([loose.qty, loose.l, loose.w, loose.t]).toEqual([2, 5 + 15 / 16, 3.375, 0.5])
-    expect(loose.partId).toBe('brd_rail_top')
-    expect(loose.boardIds).toEqual(['brd_rail_top'])
+    expect(loose.partId).toBe('brd_three_panel_3')
+    expect(loose.boardIds).toEqual(['brd_three_panel_3'])
     expect(loose.notes).toEqual([
       'Glued into mortises 3″ deep in the stile and the rail end',
       '1/16″ shorter than the two mortises, so it can’t bottom out',
@@ -239,11 +243,11 @@ describe('cutView: joints other than a tenon', () => {
     const rows = cutOf(model).rows.filter((r) => r.notes[0]?.startsWith('loose tenon:'))
     expect(rows).toHaveLength(1) // the case this test is about
     const view = viewOf(model)
-    expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', 'mids', 'loose-top', 'loose-bottom', 'panels'])
+    expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', MIDS, 'loose-top', 'loose-bottom', 'panels'])
     expect(rowOf(view, 'loose-top').qty).toBe(2)
     expect(rowOf(view, 'loose-bottom').qty).toBe(2)
-    expect(rowOf(view, 'loose-top').boardIds).toEqual(['brd_rail_top'])
-    expect(rowOf(view, 'loose-bottom').boardIds).toEqual(['brd_rail_bottom'])
+    expect(rowOf(view, 'loose-top').boardIds).toEqual(['brd_three_panel_3'])
+    expect(rowOf(view, 'loose-bottom').boardIds).toEqual(['brd_three_panel_4'])
     expect(rowOf(view, 'loose-bottom').name).toBe('Loose tenons for the bottom rail')
   })
 
@@ -261,7 +265,7 @@ describe('cutView: joints other than a tenon', () => {
   })
 
   it('no mortises are noted when every rail is a stub tenon or butt joint', () => {
-    const model = withKinds(starter('Three-panel door'), { top: 'stub', bottom: 'butt', mid: 'stub' })
+    const model = withKinds(starter('Three-panel door'), { top: 'stub', bottom: 'butt', [MID]: 'stub' })
     expect(rowOf(viewOf(model), 'stiles').notes).toEqual(['Groove 1/2″ wide, 1/2″ deep on the inside edge'])
   })
 })
@@ -270,7 +274,7 @@ describe('cutView: a haunch with no groove to say how long it is', () => {
   // The stiles lose their groove, so the haunch has no depth the model gives: the notes leave
   // its length out rather than make one up.
   const base = starter('Three-panel door')
-  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_stile_l' ? { ...b, edge_grooves: [] } : b)) }
+  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_three_panel_1' ? { ...b, edge_grooves: [] } : b)) }
   const view = viewOf(bare)
 
   it('says the haunch is there but not how long', () => {
@@ -282,7 +286,7 @@ describe('cutView: a haunch with no groove to say how long it is', () => {
 
   it('the joint’s own haunch depth is still used', () => {
     const joints = bare.joints.map((j) =>
-      j.type === 'mortise_tenon' && j.id.startsWith('jnt_top') ? { ...j, params: { ...j.params, haunch_depth: 3 / 8 } } : j,
+      j.type === 'mortise_tenon' && ['jnt_three_panel_1', 'jnt_three_panel_2'].includes(j.id) ? { ...j, params: { ...j.params, haunch_depth: 3 / 8 } } : j,
     )
     const deep = viewOf({ ...bare, joints })
     expect(rowOf(deep, 'railTop').notes[1]).toBe('Tenon 3 3/8″ wide, 3″ long, 1/2″ thick; haunch 1 1/8″ wide, 3/8″ long, at each end')
@@ -293,9 +297,9 @@ describe('cutView: shaped later', () => {
   it('writes a part’s note last, on the row that holds the part', () => {
     const base = starter('Three-panel door')
     const door = doorOf(base)
-    let model = change(base, shapeNoteOps(door, 'brd_rail_top', 'Arch the top edge'))
-    model = change(model, shapeNoteOps(door, 'brd_stile_r', 'Ogee the foot')) // an edit of the mirror goes to the left stile
-    model = change(model, shapeNoteOps(door, 'brd_panel__2', 'Raise the field')) // and of a copy, to its source
+    let model = change(base, shapeNoteOps(door, 'brd_three_panel_3', 'Arch the top edge'))
+    model = change(model, shapeNoteOps(door, 'brd_three_panel_2', 'Ogee the foot')) // an edit of the mirror goes to the left stile
+    model = change(model, shapeNoteOps(door, 'brd_three_panel_10', 'Raise the field')) // one panel of the three
     const view = viewOf(model)
     expect(rowOf(view, 'railTop').notes.at(-1)).toBe('Shaped later: Arch the top edge')
     expect(rowOf(view, 'stiles').notes.at(-1)).toBe('Shaped later: Ogee the foot')
@@ -308,7 +312,7 @@ describe('cutView: the Shaker door and the wood', () => {
   it('reads the Shaker cabinet door', () => {
     const view = viewOf(starter('Shaker cabinet door'))
     expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', 'panels'])
-    expect(view.rows.map((r) => r.name)).toEqual(['Stiles', 'Top rail', 'Bottom rail', 'Panel']) // one panel, glued from 2 strips
+    expect(view.rows.map((r) => r.name)).toEqual(['Left stile, Right stile', 'Top rail', 'Bottom rail', 'Panel']) // one panel, glued from 2 strips
     expect(rowOf(view, 'railTop').l).toBe(11.25)
     expect(rowOf(view, 'panels').qty).toBe(1)
     expect([rowOf(view, 'panels').l, rowOf(view, 'panels').w]).toEqual([25.625, 11.125])
@@ -325,12 +329,13 @@ describe('cutView: the Shaker door and the wood', () => {
     expect(view.bfLine).toMatch(/board feet of black cherry, before waste\.$/)
   })
 
-  it('without a middle rail the row and the panels are singular', () => {
-    const base = withNumber(starter('Three-panel door'), 'mid_rails', 1)
-    expect(rowOf(viewOf(base), 'mids').name).toBe('Middle rail')
-    expect(rowOf(viewOf(base), 'mids').qty).toBe(1)
+  it('with one middle rail the row is that rail, and two panels', () => {
+    const three = starter('Three-panel door')
+    const base = change(three, midRailsOps(three, 1, SHOP_DEFAULTS, seqIds('t')))
+    expect(rowOf(viewOf(base), MIDS).name).toBe('Intermediate rail')
+    expect(rowOf(viewOf(base), MIDS).qty).toBe(1)
     expect(rowOf(viewOf(base), 'panels').qty).toBe(2)
-    expect(rowOf(viewOf(base), 'panels').name).toBe('Panels')
+    expect(rowOf(viewOf(base), 'panels').name).toBe('Panel, lower section, Panel, upper section')
   })
 })
 
@@ -344,8 +349,8 @@ describe('cutView: the slab door', () => {
     expect(door.name).toBe('Door')
     expect([door.qty, door.l, door.w, door.t]).toEqual([1, 30, 15, 0.75])
     expect(door.notes).toEqual(['Glued from 3 strips'])
-    expect(door.partId).toBe('brd_slab')
-    expect(door.boardIds).toEqual(['brd_slab'])
+    expect(door.partId).toBe('brd_slab_1')
+    expect(door.boardIds).toEqual(['brd_slab_1'])
     expect(door.warn).toBeNull()
   })
 

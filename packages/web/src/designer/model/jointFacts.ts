@@ -1,12 +1,13 @@
 // The close-up's "What you see" facts (digest §3.8) for one rail's joint: what the tenon is, what
-// is left of the stile around it, and how the panel sits in its grooves. Every number is the
-// engine's: jointLayout for the joint, fitPanel for the panel, the boards the engine placed for
-// the rest. This module only chooses the order and the words. Pure: no React.
+// is left of the stile (or whatever the rail goes into) around it, and how the panel beside the
+// rail sits in its grooves. Every number is the engine's: jointLayout for the joint, fitPanel for
+// the panel, the boards the engine placed for the rest. This module only chooses the order and
+// the words. Pure: no React.
 
 import { fitPanel, generateCutlist } from '@tenon/core'
 import type { CutlistSpecies, Model } from '@tenon/core'
-import { railOf } from './door.js'
-import type { Door, RailWhich } from './door.js'
+import { closeUpRail, panelBeside } from './door.js'
+import type { Door } from './door.js'
 import { inT } from './inches.js'
 import { bandWidth, grooveOf, haunchDepth, isLooseRow, MIN_BEARING, railEnd } from './joinery.js'
 import type { RailEnd } from './joinery.js'
@@ -22,13 +23,15 @@ const SHORT = 1e-9 // float dust under the 1/4″ minimum
 export function jointFacts(
   model: Model,
   door: Door,
-  which: RailWhich,
+  key: string,
   species: Record<string, CutlistSpecies>,
   swing: number,
 ): Fact[] {
-  const rail = railOf(door, which)
-  const stile = door.stileL ? door.partById[door.stileL] : undefined
+  const rail = closeUpRail(door, key)
+  const leftEnd = rail && model.joints.find((j) => j.id === rail.joints[0]?.left)
+  const stile = leftEnd ? door.partById[leftEnd.a] : undefined // the part its left end goes into
   if (!rail || !stile) return []
+  const { which } = rail
   const end = railEnd(model, door, rail)
   const groove = grooveOf(stile.board)
   const T = door.size[2]
@@ -40,7 +43,7 @@ export function jointFacts(
 
   // The wood of the stile left beyond the mortise, from the stile's own end to the nearest tenon.
   const endOfStile = (lead: string): void => {
-    if (!end || which === 'mid') return
+    if (!end || which === 'divider') return
     const bands = end.lay.tenonBands
     const far = which === 'top' ? stile.box.max[1] - bands[bands.length - 1][1] : bands[0][0] - stile.box.min[1]
     add('End of the stile', `${inT(far)} of stile beyond the mortise${lead}`)
@@ -80,13 +83,13 @@ export function jointFacts(
     }
     endOfStile('; the groove shows at the end unless you stop it or plug it')
   } else if (rail.kind === 'butt') {
-    add('Butt joint', `No tenon: it needs screws or dowels to hold${which === 'mid' ? '' : ', and the groove shows at the end of the stile'}`, true)
+    add('Butt joint', `No tenon: it needs screws or dowels to hold${which === 'divider' ? '' : ', and the groove shows at the end of the stile'}`, true)
   }
 
   if (end && (rail.kind === 'mt' || rail.kind === 'twin' || rail.kind === 'loose')) tenonCheeks(end, T, groove?.width ?? null, add)
 
   if (groove) add('Walls beside the groove', `${inT((T - groove.width) / 2)} each side`)
-  panelFacts(door, groove?.width ?? null, species, swing, add)
+  panelFacts(door, rail.ids[0], groove?.width ?? null, species, swing, add)
   return facts
 }
 
@@ -103,15 +106,17 @@ function tenonCheeks(end: RailEnd, T: number, grooveWidth: number | null, add: (
   }
 }
 
-// How the panel sits: its play in the groove, and what it keeps in each groove at its driest.
+// How the panel beside the rail sits: its play in the groove, and what it keeps in each groove at
+// its driest.
 function panelFacts(
   door: Door,
+  railId: string,
   grooveWidth: number | null,
   species: Record<string, CutlistSpecies>,
   swing: number,
   add: (k: string, v: string, bad?: boolean) => void,
 ): void {
-  const panel = door.panelSource ? door.partById[door.panelSource]?.board : undefined
+  const panel = panelBeside(door, railId)?.board
   if (!panel?.panel_fit || grooveWidth === null) return
   const fit = fitPanel(panel, species[panel.species], swing)
   const play = (grooveWidth - panel.dims.t) / 2

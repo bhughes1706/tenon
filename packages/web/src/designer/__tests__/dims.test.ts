@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { STARTER_HARDWARE, evaluateRules, makeEmptyModel, makeHardwarePlacementId } from '@tenon/core'
 import type { Explain, Model } from '@tenon/core'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
+import type { Door, JointKind } from '../model/door.js'
 import { haunchOps, jointKindOps, numberOps, throughOps } from '../model/doorOps.js'
 import { frac } from '../model/inches.js'
 import { haunchWhy, railLengthWhy, whyForAxis } from '../model/why.js'
@@ -16,6 +16,8 @@ import type { JointMode } from '../drawing/jointScene.js'
 import { JOINT_PAD, DOOR_PAD, boundsOf, cam, corners, fitView, project } from '../drawing/projection.js'
 import type { Shape } from '../drawing/projection.js'
 import { SPECIES, SWING, change, starter } from './fixtures.js'
+
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
 // Sizes on the drawing (digest §2.4, §3.4, §3.5, §3.9): which dimensions show for what is
 // picked on the whole door and in the joint close-up, with the engine's values, kinds, keys and
@@ -31,7 +33,7 @@ const read = (m: Model): { model: Model; explain: Explain; door: Door } => {
   const r = evaluateRules(m)
   return { model: r.model, explain: r.explain, door: must(readDoor(r.model)) }
 }
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, must(readDoor(m)), which, kind))
+const withKind = (m: Model, which: string, kind: JointKind): Model => change(m, jointKindOps(m, must(readDoor(m)), which, kind))
 const withNumber = (m: Model, key: string, value: number): Model => change(m, numberOps(m, key, value))
 
 const three = starter('Three-panel door')
@@ -75,7 +77,7 @@ describe('doorDims: a rail', () => {
   const { model, explain, door } = read(three)
 
   it('top rail: a tenon at each end, between the stiles, its length and its width (run.cjs #49)', () => {
-    const ds = doorDims(model, door, explain, { part: 'brd_rail_top' })
+    const ds = doorDims(model, door, explain, { part: 'brd_three_panel_3' })
     expect(ds.map((d) => d.value)).toEqual([3, 3, 32, 38, 5])
     expect(ds.map((d) => d.kind)).toEqual(['yours', 'yours', 'follows', 'follows', 'yours'])
     const [a, b, between, length, width] = ds
@@ -85,7 +87,7 @@ describe('doorDims: a rail', () => {
     }
     expect([a.outside, b.outside]).toEqual(['a', 'b'])
 
-    const rail = railLengthWhy(model, explain, door, 'brd_rail_top')
+    const rail = railLengthWhy(model, explain, door, 'brd_three_panel_3')
     expect(length.title).toBe('Top rail length')
     expect(length.why).toEqual(rail)
     expect(length.level).toBe(1)
@@ -106,21 +108,21 @@ describe('doorDims: a rail', () => {
     expect([width.a, width.b, width.off]).toEqual([[42, 75, 1.75], [42, 80, 1.75], [1, 0, 0]])
   })
 
-  it('the bottom rail is measured on its bottom edge; a middle rail copy names itself', () => {
-    const bottom = doorDims(model, door, explain, { part: 'brd_rail_bottom' })
+  it('the bottom rail is measured on its bottom edge; a middle rail names itself', () => {
+    const bottom = doorDims(model, door, explain, { part: 'brd_three_panel_4' })
     expect(bottom.map((d) => d.off[1]).slice(0, 4)).toEqual([-1, -1, -1, -1])
     expect(byTitle(bottom, 'Bottom rail width').key).toBe('bottom_rail_w')
 
-    const copy = doorDims(model, door, explain, { part: 'brd_rail_mid__1' })
-    expect(copy.map((d) => d.value)).toEqual([3, 3, 32, 38, 5])
-    expect(copy[3].title).toBe('Middle rail 2 length')
-    expect(whyOf(copy[3]).title).toBe('Middle rail length')
-    expect(byTitle(copy, 'Middle rail width').key).toBe('mid_rail_w')
+    const mid = doorDims(model, door, explain, { part: 'brd_three_panel_7' })
+    expect(mid.map((d) => d.value)).toEqual([3, 3, 32, 38, 5])
+    expect(mid[3].title).toBe('Intermediate rail length')
+    expect(whyOf(mid[3]).title).toBe('Middle rail length')
+    expect(byTitle(mid, 'Middle rail width').key).toBe('mid_rail_w')
   })
 
   it('stub: the ends are the groove depth, yours', () => {
     const s = read(withKind(three, 'top', 'stub'))
-    const rail = doorDims(s.model, s.door, s.explain, { part: 'brd_rail_top' })
+    const rail = doorDims(s.model, s.door, s.explain, { part: 'brd_three_panel_3' })
     expect(rail.map((d) => d.value)).toEqual([0.5, 0.5, 32, 33, 5])
     for (const end of rail.slice(0, 2)) {
       expect(end).toMatchObject({ kind: 'yours', key: 'groove_d', title: 'Stub tenon length (the groove depth)' })
@@ -129,7 +131,7 @@ describe('doorDims: a rail', () => {
 
   it('the Shaker door: its stub tenons are a yours 3/8 (run.cjs #88)', () => {
     const s = read(starter('Shaker cabinet door'))
-    const ends = doorDims(s.model, s.door, s.explain, { part: must(s.door.rails[0]).ids[0] }).filter((d) => d.outside)
+    const ends = doorDims(s.model, s.door, s.explain, { part: must(s.door.groups[0]).ids[0] }).filter((d) => d.outside)
     expect(ends.map((d) => [d.kind, frac(d.value).s, d.key])).toEqual([
       ['yours', '3/8', 'groove_d'],
       ['yours', '3/8', 'groove_d'],
@@ -138,7 +140,7 @@ describe('doorDims: a rail', () => {
 
   it('through: the ends follow the stile width', () => {
     const t = read(change(three, throughOps(three, door, true)))
-    const rail = doorDims(t.model, t.door, t.explain, { part: 'brd_rail_top' })
+    const rail = doorDims(t.model, t.door, t.explain, { part: 'brd_three_panel_3' })
     expect(rail.map((d) => d.value)).toEqual([5, 5, 32, 42, 5])
     for (const end of rail.slice(0, 2)) {
       expect(end.kind).toBe('follows')
@@ -150,7 +152,7 @@ describe('doorDims: a rail', () => {
 
   it('loose: square ends, so no end labels and no length beyond the span', () => {
     const l = read(withKind(three, 'top', 'loose'))
-    const rail = doorDims(l.model, l.door, l.explain, { part: 'brd_rail_top' })
+    const rail = doorDims(l.model, l.door, l.explain, { part: 'brd_three_panel_3' })
     expect(rail.map((d) => d.title)).toEqual(['Between the stiles', 'Top rail width'])
     expect(rail.map((d) => d.value)).toEqual([32, 5])
   })
@@ -160,7 +162,7 @@ describe('doorDims: a stile, a panel, the slab', () => {
   const { model, explain, door } = read(three)
 
   it('stile: length follows the door height, width is yours, thickness follows', () => {
-    for (const id of ['brd_stile_l', 'brd_stile_r']) {
+    for (const id of ['brd_three_panel_1', 'brd_three_panel_2']) {
       const ds = doorDims(model, door, explain, { part: id })
       expect(brief(ds)).toEqual([
         { title: 'Stile length', kind: 'follows', value: 80, key: undefined },
@@ -170,8 +172,8 @@ describe('doorDims: a stile, a panel, the slab', () => {
       expect(ds[0].why).toEqual(whyForAxis(model, explain, door, id, 'y', 'Stile length'))
       expect(ds[2].why).toEqual(whyForAxis(model, explain, door, id, 'z', 'Stile thickness'))
     }
-    const left = doorDims(model, door, explain, { part: 'brd_stile_l' })
-    const right = doorDims(model, door, explain, { part: 'brd_stile_r' })
+    const left = doorDims(model, door, explain, { part: 'brd_three_panel_1' })
+    const right = doorDims(model, door, explain, { part: 'brd_three_panel_2' })
     expect(left[0].off).toEqual([-1, 0, 0])
     expect(left[0].a[0]).toBeCloseTo(0, 12)
     expect(right[0].off).toEqual([1, 0, 0])
@@ -179,7 +181,7 @@ describe('doorDims: a stile, a panel, the slab', () => {
   })
 
   it('panel: the opening follows, the thickness is yours', () => {
-    const ds = doorDims(model, door, explain, { part: 'brd_panel' })
+    const ds = doorDims(model, door, explain, { part: 'brd_three_panel_8' })
     expect(ds.map((d) => [d.title, d.kind, d.key])).toEqual([
       ['Opening width', 'follows', undefined],
       ['Opening height', 'follows', undefined],
@@ -188,22 +190,22 @@ describe('doorDims: a stile, a panel, the slab', () => {
     expect(ds[0].value).toBe(32)
     expect(ds[1].value).toBeCloseTo(55 / 3, 12)
     expect(ds[2].value).toBe(0.5)
-    expect(ds[0].why).toEqual(whyForAxis(model, explain, door, 'brd_panel', 'x', 'Opening width'))
-    expect(ds[1].why).toEqual(whyForAxis(model, explain, door, 'brd_panel', 'y', 'Opening height'))
+    expect(ds[0].why).toEqual(whyForAxis(model, explain, door, 'brd_three_panel_8', 'x', 'Opening width'))
+    expect(ds[1].why).toEqual(whyForAxis(model, explain, door, 'brd_three_panel_8', 'y', 'Opening height'))
   })
 
   it('pulled apart, the labels move with their part', () => {
-    const together = doorDims(model, door, explain, { part: 'brd_panel' })
-    const apart = doorDims(model, door, explain, { part: 'brd_panel' }, true)
+    const together = doorDims(model, door, explain, { part: 'brd_three_panel_8' })
+    const apart = doorDims(model, door, explain, { part: 'brd_three_panel_8' }, true)
     const drawn = (a: boolean, id: string) =>
       boundsOf(must(shapesOf(model, door, { apart: a }).find((s) => s.id === id)))
-    const dz = drawn(true, 'brd_panel').max[2] - drawn(false, 'brd_panel').max[2]
+    const dz = drawn(true, 'brd_three_panel_8').max[2] - drawn(false, 'brd_three_panel_8').max[2]
     expect(dz).toBeGreaterThan(0)
     expect(apart[0].a[2] - together[0].a[2]).toBeCloseTo(dz, 12)
 
     // the rail's width sits at the right stile's outer edge, which moves out
-    const dx = drawn(true, 'brd_stile_r').max[0] - drawn(false, 'brd_stile_r').max[0]
-    const rail = doorDims(model, door, explain, { part: 'brd_rail_top' }, true)
+    const dx = drawn(true, 'brd_three_panel_2').max[0] - drawn(false, 'brd_three_panel_2').max[0]
+    const rail = doorDims(model, door, explain, { part: 'brd_three_panel_3' }, true)
     expect(byTitle(rail, 'Top rail width').a[0]).toBeCloseTo(42 + dx, 12)
     // the rail itself stays
     expect(byTitle(rail, 'Between the stiles').a).toEqual([5, 80, 1.75])
@@ -224,7 +226,7 @@ describe('doorDims: hardware', () => {
   const withPull = change(three, [
     {
       op: 'add_hardware',
-      placement: { id, type: flush, on: 'brd_stile_l', face: 'front', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 36 } },
+      placement: { id, type: flush, on: 'brd_three_panel_1', face: 'front', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 36 } },
     },
   ])
   const { model, explain, door } = read(withPull)
@@ -245,7 +247,7 @@ describe('doorDims: hardware', () => {
     const far = change(three, [
       {
         op: 'add_hardware',
-        placement: { id, type: flush, on: 'brd_stile_r', face: 'front', u: { from: 'max', dist: 2.5 }, v: { from: 'max', dist: 40 } },
+        placement: { id, type: flush, on: 'brd_three_panel_2', face: 'front', u: { from: 'max', dist: 2.5 }, v: { from: 'max', dist: 40 } },
       },
     ])
     const f = read(far)
@@ -351,7 +353,7 @@ describe('doorDims: a model that is not a door', () => {
 const JOINT_CAM = cam(-32, 22)
 const STAGE = { w: 772, h: 756 }
 
-function closeUp(m: Model, which: RailWhich, mode: JointMode) {
+function closeUp(m: Model, which: string, mode: JointMode) {
   const { model, door } = read(m)
   const scene = jointScene(model, door, which, mode, SPECIES, SWING, JOINT_CAM)
   return { model, door, scene, dims: jointDims(model, door, which, mode, scene, SPECIES, SWING) }
@@ -467,7 +469,7 @@ describe('jointDims: other joints', () => {
   })
 
   it('the middle rail has no haunch (run.cjs #221)', () => {
-    const { dims } = closeUp(three, 'mid', 'apart')
+    const { dims } = closeUp(three, MID, 'apart')
     expect(dims.some((d) => /haunch/.test(d.key ?? ''))).toBe(false)
     expect(dims.map((d) => d.key)).toContain('tenon_len')
   })
@@ -599,7 +601,7 @@ describe('placeLabels', () => {
   })
 
   it('the bottom and middle rails and cut in half fit too', () => {
-    for (const [which, mode] of [['bottom', 'apart'], ['mid', 'together'], ['top', 'cut']] as const) {
+    for (const [which, mode] of [['bottom', 'apart'], [MID, 'together'], ['top', 'cut']] as const) {
       const { scene, dims } = closeUp(three, which, mode)
       const pr = fitView(scene.shapes, JOINT_CAM, STAGE, JOINT_PAD)
       const placed = placeLabels(dims, scene.shapes, JOINT_CAM, pr, STAGE, { joint: true })
@@ -650,26 +652,26 @@ describe('placeLabels', () => {
   })
 
   it('picked parts and hardware, together and apart, where the mockup puts them', () => {
-    expect(spots(doorPlaced(three, { part: 'brd_rail_top' }).placed)).toEqual([
+    expect(spots(doorPlaced(three, { part: 'brd_three_panel_3' }).placed)).toEqual([
       [247, 73],
       [519, 111],
       [383, 92],
       [383, 71],
       [560, 156],
     ])
-    expect(spots(doorPlaced(three, { part: 'brd_stile_r' }).placed)).toEqual([
+    expect(spots(doorPlaced(three, { part: 'brd_three_panel_2' }).placed)).toEqual([
       [531, 404],
       [494, 85],
       [512, 701],
     ])
-    expect(spots(doorPlaced(three, { part: 'brd_panel' }).placed)).toEqual([
+    expect(spots(doorPlaced(three, { part: 'brd_three_panel_8' }).placed)).toEqual([
       [385, 439],
       [503, 539],
       [235, 563],
     ])
     // the mockup's cup at (2.2, 36.9) on the left stile snaps to 2 1/2 across, 36 up
     const flush = must(STARTER_HARDWARE.find((t) => t.kind === 'flush_pull'))
-    const cup = { id: 'hwp_cup', type: flush, on: 'brd_stile_l', face: 'front', u: { from: 'min', dist: 2.5 }, v: { from: 'min', dist: 36 } }
+    const cup = { id: 'hwp_cup', type: flush, on: 'brd_three_panel_1', face: 'front', u: { from: 'min', dist: 2.5 }, v: { from: 'min', dist: 36 } }
     const withCup = change(three, [{ op: 'add_hardware', placement: cup }])
     expect(spots(doorPlaced(withCup, { hw: 'hwp_cup' }).placed)).toEqual([
       [264, 439],
@@ -684,9 +686,9 @@ describe('placeLabels', () => {
   it('the top rail: its short tenon labels go outside the ends, with a stub of line', () => {
     const { model, explain, door } = read(three)
     const c = cam(0, 0)
-    const shapes = shapesOf(model, door, { pick: { part: 'brd_rail_top' }, cam: c })
+    const shapes = shapesOf(model, door, { pick: { part: 'brd_three_panel_3' }, cam: c })
     const pr = fitView(shapes, c, STAGE, DOOR_PAD)
-    const dims = doorDims(model, door, explain, { part: 'brd_rail_top' })
+    const dims = doorDims(model, door, explain, { part: 'brd_three_panel_3' })
     const placed = placeLabels(dims, shapes, c, pr, STAGE)
     const [a, b, between] = placed
     const ax = project(dims[0].a, c, pr)[0]

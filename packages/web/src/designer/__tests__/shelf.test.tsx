@@ -24,6 +24,18 @@ const shelf = () => screen.getByRole('dialog', { name: 'Doors shelf' })
 const popover = () => screen.getByRole('dialog', { name: 'Save as a new style' })
 const nameInput = () => within(popover()).getByLabelText('Name on the Doors shelf') as HTMLInputElement
 const START = 'Start a new door from this'
+// The starters on the shelf, in the shelf's order.
+const STARTERS = [
+  'Three-panel door',
+  'Shaker cabinet door',
+  'Two panels side by side',
+  'Four-panel door',
+  'Five-panel door',
+  'Six-panel door',
+  'Two over one',
+  'Glass over panel',
+  'Slab door',
+]
 
 // The screen with the piece loaded (the designer chunk and the piece arrive asynchronously).
 async function open(model: Model = pocket(), opts: Parameters<typeof renderScreen>[1] = { job: frontHall(pocket()) }) {
@@ -33,8 +45,8 @@ async function open(model: Model = pocket(), opts: Parameters<typeof renderScree
   return harness
 }
 
-// The shelf opened from the top bar, its three starters (and any saved styles) on it.
-async function openShelf(h: Awaited<ReturnType<typeof open>>, items = 3) {
+// The shelf opened from the top bar, its starters (and any saved styles) on it.
+async function openShelf(h: Awaited<ReturnType<typeof open>>, items = STARTERS.length) {
   await h.user.click(within(banner()).getByRole('button', { name: 'Doors shelf' }))
   await waitFor(() => expect(within(shelf()).getAllByRole('button', { name: START })).toHaveLength(items))
 }
@@ -64,7 +76,7 @@ afterEach(() => {
 })
 
 describe('the Doors shelf (digest §2.9)', () => {
-  it('opens a dialog whose lede names the job, with the three starters in order', async () => {
+  it('opens a dialog whose lede names the job, with the starters in order', async () => {
     const h = await open()
     await openShelf(h)
 
@@ -75,11 +87,7 @@ describe('the Doors shelf (digest §2.9)', () => {
         'Drawn to the same scale, so you can see their real sizes side by side. Starting from one adds a new door to the Front hall job; the door you have open stays in its tab.',
       ),
     ).toBeTruthy()
-    expect(within(dialog).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual([
-      'Three-panel door, front view',
-      'Shaker cabinet door, front view',
-      'Slab door, front view',
-    ])
+    expect(within(dialog).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual(STARTERS.map((n) => `${n}, front view`))
     expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(1)
     expect(h.api.listLibrary).toHaveBeenCalledWith('doors')
   })
@@ -137,13 +145,13 @@ describe('the Doors shelf (digest §2.9)', () => {
     await h.user.click(within(banner()).getByRole('button', { name: 'Save as a new style' }))
     await h.user.keyboard('{Enter}')
     await waitFor(() => expect(h.api.saveToLibrary).toHaveBeenCalledTimes(1))
-    await openShelf(h, 4)
+    await openShelf(h, STARTERS.length + 1)
 
     const saved = itemOf('Pocket door, 42 × 80')
     expect(within(saved).getByText('Saved by you')).toBeTruthy()
     expect(within(saved).getByText('42 × 80 × 1 3/4″, white oak')).toBeTruthy()
     expect(within(shelf()).getAllByText('Saved by you')).toHaveLength(1)
-    expect(within(shelf()).getAllByRole('img').map((p) => p.getAttribute('aria-label'))[3]).toBe('Pocket door, 42 × 80, front view')
+    expect(within(shelf()).getAllByRole('img').map((p) => p.getAttribute('aria-label'))[STARTERS.length]).toBe('Pocket door, 42 × 80, front view')
   })
 
   it('closes with Escape, with Close and with a click on the scrim, but not with a click on the dialog', async () => {
@@ -183,7 +191,7 @@ describe('the Doors shelf (digest §2.9)', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Doors shelf' })
     // On an empty piece each door is offered for this piece (see "an empty piece started from …").
-    await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Start from this door' })).toHaveLength(3))
+    await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Start from this door' })).toHaveLength(STARTERS.length))
     expect(within(dialog).queryByText(/job/)).toBeNull()
   })
 
@@ -200,7 +208,7 @@ describe('the Doors shelf (digest §2.9)', () => {
     await h.user.click(within(banner()).getByRole('button', { name: 'Save as a new style' }))
     await h.user.keyboard('{Enter}')
     await waitFor(() => expect(h.api.saveToLibrary).toHaveBeenCalledTimes(1))
-    await openShelf(h, 4)
+    await openShelf(h, STARTERS.length + 1)
 
     const pic = within(shelf()).getByRole('img', { name: 'Two planks, front view' })
     expect(pic.querySelectorAll('path').length).toBeGreaterThanOrEqual(2)
@@ -217,12 +225,11 @@ describe('a library that can not be read in full', () => {
       if (id === 'lib_slab_door') throw new Error('That style is gone.')
       return real(id)
     })
-    await openShelf(h, 2)
+    await openShelf(h, STARTERS.length - 1)
 
-    expect(within(shelf()).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual([
-      'Three-panel door, front view',
-      'Shaker cabinet door, front view',
-    ])
+    expect(within(shelf()).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual(
+      STARTERS.filter((n) => n !== 'Slab door').map((n) => `${n}, front view`),
+    )
     expect(await screen.findByText('That style is gone.')).toBeTruthy()
     expect(shelf()).toBeTruthy()
   })
@@ -245,7 +252,7 @@ describe('a library that can not be read in full', () => {
 describe('starting a door from the shelf (digest §2.9)', () => {
   it('creates a new door in this job from the item, opens it, says so, closes the shelf and resets the screen', async () => {
     const h = await open(pocket(), { job: frontHall(pocket()) })
-    act(() => screenState().set({ pick: { part: 'brd_rail_top' }, hoverPart: 'brd_rail_top' }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_3' }, hoverPart: 'brd_three_panel_3' }))
     await openShelf(h)
 
     await h.user.click(within(itemOf('Slab door')).getByRole('button', { name: START }))
@@ -322,7 +329,7 @@ describe('an empty piece started from a door on the shelf', () => {
 
   async function openEmptyShelf(h: Awaited<ReturnType<typeof open>>) {
     await h.user.click(within(stage()).getByRole('button', { name: 'Doors shelf' }))
-    await waitFor(() => expect(within(shelf()).getAllByRole('button', { name: FILL })).toHaveLength(3))
+    await waitFor(() => expect(within(shelf()).getAllByRole('button', { name: FILL })).toHaveLength(STARTERS.length))
   }
 
   it('says the empty piece becomes the door, and offers each door for it', async () => {

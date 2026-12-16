@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import type { Model, Vec3 } from '@tenon/core'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
+import type { Door, JointKind } from '../model/door.js'
 import { haunchOps, jointKindOps, numberOps, throughOps } from '../model/doorOps.js'
 import { hatchPath, jointScene } from '../drawing/jointScene.js'
 import type { Block, JointMode, JointScene } from '../drawing/jointScene.js'
 import { LOOSE_RGB, panelRgb, woodRgb } from '../drawing/paint.js'
 import { cam, shade } from '../drawing/projection.js'
 import { SPECIES, SWING, change, starter } from './fixtures.js'
+
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
 // The joint close-up (digest §3.3): the left stile, a short piece of the rail and the corner of
 // the panel as solids with real holes, from the engine's layout, panel fit and boards; ported
@@ -18,12 +20,12 @@ const must = <T>(v: T | null | undefined): T => {
   return v
 }
 const doorOf = (m: Model): Door => must(readDoor(m))
-const scene = (m: Model, which: RailWhich, mode: JointMode, c?: Parameters<typeof jointScene>[6]): JointScene =>
+const scene = (m: Model, which: string, mode: JointMode, c?: Parameters<typeof jointScene>[6]): JointScene =>
   jointScene(m, doorOf(m), which, mode, SPECIES, SWING, c)
 
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
+const withKind = (m: Model, which: string, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
 const withNumber = (m: Model, key: string, value: number): Model => change(m, numberOps(m, key, value))
-const allKinds = (m: Model, kind: JointKind): Model => (['top', 'bottom', 'mid'] as const).reduce((x, w) => withKind(x, w, kind), m)
+const allKinds = (m: Model, kind: JointKind): Model => ['top', 'bottom', MID].reduce((x, w) => withKind(x, w, kind), m)
 
 const three = starter('Three-panel door')
 const shaker = starter('Shaker cabinet door')
@@ -34,7 +36,7 @@ const VARIANTS: [string, Model][] = [
   ['three-panel, all stub', allKinds(three, 'stub')],
   [
     'three-panel, butt top and bottom, double middle, 1/4 panel',
-    withNumber(withKind(withKind(withKind(three, 'top', 'butt'), 'bottom', 'butt'), 'mid', 'twin'), 'panel_t', 0.25),
+    withNumber(withKind(withKind(withKind(three, 'top', 'butt'), 'bottom', 'butt'), MID, 'twin'), 'panel_t', 0.25),
   ],
   ['three-panel, all loose', allKinds(three, 'loose')],
   ['three-panel, through', change(three, throughOps(three, doorOf(three), true))],
@@ -60,10 +62,10 @@ const segLength = ([p, q]: [Vec3, Vec3]): number => Math.hypot(q[0] - p[0], q[1]
 describe('jointScene: every variant, rail and mode (run.cjs #89–182)', () => {
   for (const [name, model] of VARIANTS) {
     const door = doorOf(model)
-    for (const rail of door.rails) {
+    for (const rail of door.groups) {
       for (const mode of MODES) {
         it(`${name}, ${rail.which} rail, ${mode}`, () => {
-          const s = jointScene(model, door, rail.which, mode, SPECIES, SWING)
+          const s = jointScene(model, door, rail.key, mode, SPECIES, SWING)
           expect(s.shapes).toHaveLength(s.blocks.length)
           const bad: string[] = []
           for (let i = 0; i < s.blocks.length; i++) {
@@ -244,9 +246,9 @@ describe('jointScene: short bearing (digest §3.9)', () => {
   })
 
   it('a middle rail gets a gap in both grooves', () => {
-    const s = scene(withNumber(three, 'groove_d', 0.375), 'mid', 'together')
+    const s = scene(withNumber(three, 'groove_d', 0.375), MID, 'together')
     const gaps = s.blocks.filter((b) => b.piece === 'gap')
-    const rail = doorOf(three).partById[must(doorOf(three).rails.find((r) => r.which === 'mid')).ids[0]].box
+    const rail = doorOf(three).partById[must(doorOf(three).groups.find((r) => r.which === 'divider')).ids[0]].box
     expect(gaps.some((b) => b.max[1] <= rail.min[1] + 0.375 + 1e-9)).toBe(true)
     expect(gaps.some((b) => b.min[1] >= rail.max[1] - 0.375 - 1e-9)).toBe(true)
   })

@@ -1,5 +1,6 @@
 // The batches the designer screen sends for each door edit: "make the top rail a stub tenon",
-// "remove the middle rail", "cut the panels humid". One edit = one batch = one undo step, and the
+// "cut the panels humid". (Dividing the door, and undividing it, are core's layout edits:
+// rules/blocks, through useBlockEdit.) One edit = one batch = one undo step, and the
 // engine judges every batch (validateOps) and works out every size; these builders only say what
 // changes. Pure: no React.
 //
@@ -14,12 +15,11 @@ import {
   MortiseTenonParamsSchema,
   jointLayout,
   localAxisAlong,
-  makeBoardId,
-  makeEdgeGrooveId,
   makeJointId,
-  makeOpeningId,
+  setSplitCount,
+  splitSection,
 } from '@tenon/core'
-import type { Board, BoardPatch, Joint, JointInput, Model, MortiseTenonParams, Op, Placement } from '@tenon/core'
+import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
 import { railOf } from './door.js'
 import type { Door, DoorRail, JointKind, RailWhich } from './door.js'
 import { inT } from './inches.js'
@@ -31,11 +31,14 @@ const SIZE_KEYS: readonly string[] = ['size.0', 'size.1', 'size.2']
 const boardById = (model: Model, id: string | null): Board | undefined =>
   id === null ? undefined : model.boards.find((b) => b.id === id)
 
-// A rail's own two joints, left then right (the rules copy them for a repeated rail).
-function railJoints(model: Model, rail: DoorRail): Joint[] {
-  const joints = [rail.joints.left, rail.joints.right].map((id) => model.joints.find((j) => j.id === id))
+// Every joint of a group: each board's two, low end then high end, in the group's order.
+function groupJoints(model: Model, rail: DoorRail): Joint[] {
+  const joints = rail.joints.flatMap((j) => [j.left, j.right]).map((id) => model.joints.find((j) => j.id === id))
   return joints.every((j): j is Joint => j !== undefined) ? joints : []
 }
+
+// Whether a joint cuts into one of the door's stiles: only those can go through.
+const intoStile = (door: Door, j: Joint): boolean => j.a === door.stileL || j.a === door.stileR
 
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
@@ -57,11 +60,11 @@ const DEEP: readonly JointKind[] = ['mt', 'twin', 'loose']
 const TENON_LINKS = { 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' } as const
 
 // A haunch fills the stile's groove where the rail meets the end of the stile: the top and bottom
-// rails' tenons and double tenons have one; a middle rail and a stub don't. A loose tenon on the
+// rails' tenons and double tenons have one; a divider (a middle rail, a mullion) and a stub don't. A loose tenon on the
 // top or bottom rail keeps 'square' too: the engine cuts it no haunch, but sets its tenon where a
 // haunched tenon's would be (jointLayout), 3 3/8″ wide on the pocket door's top rail, not 4 1/8″.
 const haunchFor = (which: RailWhich, kind: JointKind): 'square' | 'none' =>
-  which !== 'mid' && (kind === 'mt' || kind === 'twin' || kind === 'loose') ? 'square' : 'none'
+  which !== 'divider' && (kind === 'mt' || kind === 'twin' || kind === 'loose') ? 'square' : 'none'
 
 // The tenon length choosing a tenon gives a door that has no tenon length of its own: 0.6 of the
 // stile's width, down to 1/16″.
@@ -95,7 +98,7 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
   return { ops, len, t }
 }
 
-// A rail's two joints made another kind; the rules copy them to a repeated rail's copies.
+// A group's joints made another kind: both ends of every board in it.
 //   - Between mortise and tenon kinds: one update_joint per joint, setting twin, stub, loose and
 //     the haunch. A kind that goes a tenon length deep links its joints to tenon_len and tenon_t
 //     (made first if the door has none). The depth is left alone.
@@ -105,21 +108,23 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
 //   - To or from a butt joint: new joints with fresh ids in place of the old (the type can't be
 //     changed in place), a mortise and tenon linked to the tenon numbers there are (a stub to
 //     tenon_len only).
-//   - A tenon or double tenon goes through or stays blind as the rest of the door does.
+//   - A tenon or double tenon into a stile goes through or stays blind as the rest of the door
+//     does; into anything else (a mullion into a rail) it is blind.
 // New numbers come first, so undo takes them away after whatever follows them.
-export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: JointKind): Op[] {
-  const rail = railOf(door, which)
+export function jointKindOps(model: Model, door: Door, key: string, kind: JointKind): Op[] {
+  const rail = railOf(door, key)
   if (!rail || rail.kind === kind) return []
-  const joints = railJoints(model, rail)
+  const joints = groupJoints(model, rail)
   if (joints.length === 0) return []
   const deep = DEEP.includes(kind)
-  const flags = {
+  const through = doorThrough(door)
+  const flagsOf = (j: Joint) => ({
     twin: kind === 'twin',
     stub: kind === 'stub',
     loose: kind === 'loose',
-    haunch: haunchFor(which, kind),
-    ...(kind === 'mt' || kind === 'twin' ? { through: doorThrough(door) } : {}),
-  }
+    haunch: haunchFor(rail.which, kind),
+    ...(kind === 'mt' || kind === 'twin' ? { through: through && intoStile(door, j) } : {}),
+  })
   const numbers = tenonNumbers(model, door, rail, deep)
 
   if (kind === 'stub' && rail.kind !== 'butt') {
@@ -128,13 +133,13 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
       .map((j) => ({ op: 'set_links', target: j.id, links: { 'params.thickness': null } }))
     const update: Op[] = joints.map((j) => {
       const own = j.type === 'mortise_tenon' && typeof j.params.thickness === 'number'
-      return { op: 'update_joint', id: j.id, patch: { params: own ? { ...flags, thickness: null } : flags } }
+      return { op: 'update_joint', id: j.id, patch: { params: own ? { ...flagsOf(j), thickness: null } : flagsOf(j) } }
     })
     return [...unlink, ...update]
   }
 
   if (kind !== 'butt' && rail.kind !== 'butt') {
-    const update: Op[] = joints.map((j) => ({ op: 'update_joint', id: j.id, patch: { params: flags } }))
+    const update: Op[] = joints.map((j) => ({ op: 'update_joint', id: j.id, patch: { params: flagsOf(j) } }))
     const links: Op[] = []
     if (deep) {
       for (const j of joints) {
@@ -148,7 +153,7 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
   const fresh = (j: Joint): JointInput => {
     const base = { id: makeJointId(), a: j.a, b: j.b, enabled: j.enabled, generated: null }
     if (kind === 'butt') return { ...base, type: 'butt', params: ButtParamsSchema.parse({}), links: {} }
-    const params: Record<string, unknown> = { ...flags }
+    const params: Record<string, unknown> = { ...flagsOf(j) }
     const links: Record<string, string> = {}
     if (numbers.len !== undefined) {
       params.depth = numbers.len
@@ -173,18 +178,18 @@ export function jointKindOps(model: Model, door: Door, which: RailWhich, kind: J
 // Through or blind is the whole door's: through when any tenon or double-tenon rail goes
 // through (throughOps sets them together). A door with no such rail is blind.
 export function doorThrough(door: Door): boolean {
-  return door.rails.some((r) => (r.kind === 'mt' || r.kind === 'twin') && r.through)
+  return door.groups.some((r) => (r.kind === 'mt' || r.kind === 'twin') && r.through)
 }
 
-// Through or blind, for every tenon and double tenon on the door: a stub, a loose tenon and a
-// butt joint have no through form. Blind also clears the flag a stub or loose tenon kept from
-// when it was a through tenon (the engine ignores it there), so it can't come back with the
-// tenon. Joints already that way are left out.
+// Through or blind, for every tenon and double tenon into the stiles: a stub, a loose tenon and a
+// butt joint have no through form, and a tenon into a rail stays blind. Blind also clears the flag
+// a stub or loose tenon kept from when it was a through tenon (the engine ignores it there), so it
+// can't come back with the tenon. Joints already that way are left out.
 export function throughOps(model: Model, door: Door, on: boolean): Op[] {
-  return door.rails
+  return door.groups
     .filter((r) => !on || r.kind === 'mt' || r.kind === 'twin')
-    .flatMap((r) => railJoints(model, r))
-    .filter((j) => j.type === 'mortise_tenon' && (j.params.through === true) !== on)
+    .flatMap((r) => groupJoints(model, r))
+    .filter((j) => j.type === 'mortise_tenon' && (!on || intoStile(door, j)) && (j.params.through === true) !== on)
     .map((j) => ({ op: 'update_joint', id: j.id, patch: { params: { through: on } } }))
 }
 
@@ -192,7 +197,7 @@ export function throughOps(model: Model, door: Door, on: boolean): Op[] {
 export function haunchOps(door: Door, which: 'top' | 'bottom', len: number | null): Op[] {
   const rail = railOf(door, which)
   if (!rail) return []
-  return [rail.joints.left, rail.joints.right].map((id) => ({ op: 'update_joint', id, patch: { params: { haunch_len: len } } }))
+  return rail.joints.flatMap((j) => [j.left, j.right]).map((id) => ({ op: 'update_joint', id, patch: { params: { haunch_len: len } } }))
 }
 
 // U, the width a haunch and its tenon share: the rail's width less the shoulder at its far edge,
@@ -200,7 +205,7 @@ export function haunchOps(door: Door, which: 'top' | 'bottom', len: number | nul
 // beside it, whatever the haunch's width). Null when the rail has no haunch.
 function haunchU(model: Model, door: Door, which: 'top' | 'bottom'): number | null {
   const rail = railOf(door, which)
-  const j = rail && model.joints.find((x) => x.id === rail.joints.left)
+  const j = rail && model.joints.find((x) => x.id === rail.joints[0]?.left)
   if (!j || j.type !== 'mortise_tenon') return null
   const a = boardById(model, j.a)
   const b = boardById(model, j.b)
@@ -262,18 +267,22 @@ function grainTurn(panel: Board, grain: 'across' | 'updown'): [number, number, n
   return own === want ? [0, 0, 0] : [0, 0, 90]
 }
 
-// The panel card's choices, on the source panel (its copies follow); on a slab door, the slab,
-// which has strips and a grain but no grooves to cut for. Stock, cut-at and strips go in one
-// update_board; cut-at sends panel_fit whole, its linked groove values unchanged. One strip is
-// one board (no glue-up). The grain is a quarter turn, sent alone, never with sizes: the engine
-// refuses a turn together with swapped sizes.
-export function panelOps(
-  model: Model,
-  door: Door,
-  patch: { sawn?: 'flat' | 'quarter'; cut_at?: 'dry' | 'mid' | 'humid'; grain?: 'across' | 'updown'; strips?: number },
-): Op[] {
-  const panel = boardById(model, door.panelSource ?? door.slab)
-  if (!panel) return []
+// The panel card's choices, on every panel of the door; on a slab door, the slab, which has strips
+// and a grain but no grooves to cut for. Stock, cut-at and strips go in one update_board a panel;
+// cut-at sends panel_fit whole, its linked groove values unchanged. One strip is one board (no
+// glue-up). The grain is a quarter turn, sent alone, never with sizes: the engine refuses a turn
+// together with swapped sizes. A panel that already has a choice is left out.
+export type PanelPatch = { sawn?: 'flat' | 'quarter'; cut_at?: 'dry' | 'mid' | 'humid'; grain?: 'across' | 'updown'; strips?: number }
+
+export function panelOps(model: Model, door: Door, patch: PanelPatch): Op[] {
+  const ids = door.slab ? [door.slab] : door.panels
+  const boards = ids.map((id) => boardById(model, id)).filter((b): b is Board => b !== undefined)
+  const fields = boards.flatMap((b) => fieldOps(b, patch))
+  const turns = boards.flatMap((b) => turnOps(b, patch))
+  return [...fields, ...turns]
+}
+
+function fieldOps(panel: Board, patch: PanelPatch): Op[] {
   const fields: BoardPatch = {}
   if (patch.sawn !== undefined && patch.sawn !== panel.sawn) fields.sawn = patch.sawn
   if (patch.cut_at !== undefined && panel.panel_fit && patch.cut_at !== panel.panel_fit.cut_at) {
@@ -283,19 +292,21 @@ export function panelOps(
     fields.glue_up =
       patch.strips > 1 ? { max_strip_width: panel.glue_up?.max_strip_width ?? DEFAULT_MAX_STRIP_WIDTH, strips: patch.strips } : null
   }
-  const ops: Op[] = []
-  if (Object.keys(fields).length > 0) ops.push({ op: 'update_board', id: panel.id, patch: fields })
+  return Object.keys(fields).length > 0 ? [{ op: 'update_board', id: panel.id, patch: fields }] : []
+}
+
+function turnOps(panel: Board, patch: PanelPatch): Op[] {
   const rot = patch.grain === undefined ? null : grainTurn(panel, patch.grain)
-  if (rot) ops.push({ op: 'update_board', id: panel.id, patch: { transform: { pos: [...panel.transform.pos], rot } } })
-  return ops
+  return rot ? [{ op: 'update_board', id: panel.id, patch: { transform: { pos: [...panel.transform.pos], rot } } }] : []
 }
 
 // The most strips a panel or slab can be glued from.
 export const MAX_STRIPS = 12
 
-// One strip fewer or more, within 1…MAX_STRIPS: nothing at either end.
-export function stepStripsOps(model: Model, door: Door, dir: -1 | 1): Op[] {
-  const next = (boardById(model, door.panelSource ?? door.slab)?.glue_up?.strips ?? 1) + dir
+// One strip fewer or more than `from` has (a panel, or the slab; the slab or the first panel when
+// left out), within 1…MAX_STRIPS: nothing at either end.
+export function stepStripsOps(model: Model, door: Door, dir: -1 | 1, from: string | null = door.slab ?? door.panels[0] ?? null): Op[] {
+  const next = (boardById(model, from)?.glue_up?.strips ?? 1) + dir
   return next < 1 || next > MAX_STRIPS ? [] : panelOps(model, door, { strips: next })
 }
 
@@ -312,139 +323,27 @@ export function shapeNoteOps(door: Door, partId: string, note: string | null): O
 }
 
 // ── Middle rails ────────────────────────────────────────────────────────────
+// The door's middle rails are the rails its root section is split by: the numbers column's
+// "Middle rails" counts them. Changing the count is core's layout edits (rules/blocks).
 
-const edge = (of: string, at: 'min' | 'max') => ({ of, at })
-
-// The boards (not copies) that fill an opening.
-function fillersOf(model: Model, opening: string): { id: string; place: Extract<Placement, { kind: 'fills' }> }[] {
-  const out: { id: string; place: Extract<Placement, { kind: 'fills' }> }[] = []
-  for (const b of model.boards) {
-    if (!b.generated && b.place?.kind === 'fills' && b.place.opening === opening) out.push({ id: b.id, place: b.place })
-  }
-  return out
+const frameOf = (model: Model) => {
+  const block = (model.blocks ?? [])[0]
+  return block?.type === 'frame' ? block : null
 }
 
-// No middle rail, one panel (the engine refuses removing the rail on its own): a rect opening
-// between the stiles and the top and bottom rails, the panel moved to it, then the rail's gaps
-// opening and the rail removed. Its copies and joints go with it.
-export function removeMiddleRailOps(model: Model, door: Door): Op[] {
-  const mid = railOf(door, 'mid')
-  const top = railOf(door, 'top')
-  const bottom = railOf(door, 'bottom')
-  if (!mid || !top || !bottom || !door.stileL || !door.stileR) return []
-  const midId = mid.ids[0]
-  const gaps = model.openings.find((o) => o.kind === 'repeat_gaps' && o.of === midId)
-  if (!gaps) return [{ op: 'remove_board', id: midId }]
-  const id = makeOpeningId()
-  return [
-    {
-      op: 'add_opening',
-      opening: {
-        id,
-        name: 'Panel',
-        kind: 'rect',
-        plane: 'xy',
-        lo: [edge(door.stileL, 'max'), edge(bottom.ids[0], 'max')],
-        hi: [edge(door.stileR, 'min'), edge(top.ids[0], 'min')],
-        rabbet: null,
-      },
-    },
-    ...fillersOf(model, gaps.id).map((f): Op => ({ op: 'set_placement', id: f.id, place: { ...f.place, opening: id } })),
-    { op: 'remove_opening', id: gaps.id },
-    { op: 'remove_board', id: midId },
-  ]
+// How many middle rails the door has; null when it has none (a root filled, or split by mullions).
+export function midRailCount(model: Model): number | null {
+  const split = frameOf(model)?.root.split
+  return split?.dir === 'rails' ? split.dividers.length : null
 }
 
-// One middle rail on a door that has none, the removal reversed in one batch: the rail (the top
-// rail's wood and stock, repeated between the bottom and top rails, spanning the stiles and the
-// door's thickness, grooved top and bottom like the top rail), its joints (the top rail's kind,
-// no haunch), the gaps opening the panel then fills, and the old opening removed. A door without
-// the middle-rail numbers (the Shaker) gets them, first, so undo takes them away last.
-export function addMiddleRailOps(model: Model, door: Door): Op[] {
-  const top = railOf(door, 'top')
-  const bottom = railOf(door, 'bottom')
-  const topBoard = top && boardById(model, top.ids[0])
-  const panel = boardById(model, door.panelSource)
-  if (railOf(door, 'mid') || !top || !bottom || !topBoard || !door.stileL || !door.stileR) return []
-  if (panel?.place?.kind !== 'fills') return []
-  const topJoints = railJoints(model, top)
-  if (topJoints.length === 0) return []
-  const rect = panel.place.opening
-  const nums = door.nums
-
-  const numbers: Op[] = []
-  const width = nums.mid_rail_w ?? topBoard.dims.w
-  if (nums.mid_rail_w === undefined) {
-    numbers.push({ op: 'set_number', name: 'mid_rail_w', value: width, label: 'Middle rail width', group: 'Frame' })
-  }
-  if (nums.mid_rails === undefined) {
-    numbers.push({ op: 'set_number', name: 'mid_rails', value: 1, label: 'Middle rails', group: 'Frame' })
-  }
-
-  // The top rail's panel groove, on both edges; they follow the groove numbers when there are some.
-  const groove = topBoard.edge_grooves[0]
-  const grooves = groove ? (['top', 'bottom'] as const).map((e) => ({ ...groove, id: makeEdgeGrooveId(), edge: e })) : []
-  const links: Record<string, string> = { 'dims.w': 'mid_rail_w', 'place.y.count': 'mid_rails' }
-  grooves.forEach((_, i) => {
-    if (nums.groove_d !== undefined) links[`edge_grooves.${i}.depth`] = 'groove_d'
-    if (nums.groove_w !== undefined) links[`edge_grooves.${i}.width`] = 'groove_w'
-  })
-
-  const railId = makeBoardId()
-  const rail: Board = {
-    id: railId,
-    name: 'Middle rail',
-    kind: 'board',
-    dims: { l: topBoard.dims.l, w: width, t: topBoard.dims.t },
-    species: topBoard.species,
-    grain: topBoard.grain,
-    sawn: topBoard.sawn,
-    transform: { pos: [0, 0, 0], rot: [...topBoard.transform.rot] },
-    qty: 1,
-    tags: [],
-    locked: false,
-    glue_up: null,
-    edge_grooves: grooves,
-    edge_profiles: [],
-    panel_fit: null,
-    place: {
-      kind: 'axes',
-      x: { rule: 'span', from: edge(door.stileL, 'max'), to: edge(door.stileR, 'min'), extend: [0, 0] },
-      y: { rule: 'repeat', count: 1, from: edge(bottom.ids[0], 'max'), to: edge(top.ids[0], 'min') },
-      z: { rule: 'span', from: edge('piece', 'min'), to: edge('piece', 'max'), extend: [0, 0] },
-    },
-    links,
-    generated: null,
-    shape_note: null,
-  }
-
-  // The top rail's joint at the same stile, joining the new rail; a middle rail has no haunch.
-  const joinedLike = (j: Joint): JointInput => {
-    const own = { id: makeJointId(), b: railId, links: { ...j.links }, generated: null }
-    if (j.type !== 'mortise_tenon') return { ...j, ...own }
-    const params = { ...j.params, haunch: 'none' as const }
-    delete params.haunch_len
-    return { ...j, ...own, params }
-  }
-
-  const gapsId = makeOpeningId()
-  return [
-    ...numbers,
-    { op: 'add_board', board: rail },
-    ...topJoints.map((j): Op => ({ op: 'add_joint', joint: joinedLike(j) })),
-    { op: 'add_opening', opening: { id: gapsId, name: 'Panels', kind: 'repeat_gaps', of: railId } },
-    ...fillersOf(model, rect).map((f): Op => ({ op: 'set_placement', id: f.id, place: { ...f.place, opening: gapsId } })),
-    { op: 'remove_opening', id: rect },
-    ...(nums.mid_rails === undefined ? [] : [{ op: 'set_number', name: 'mid_rails', value: 1 } as Op]),
-  ]
-}
-
-// The middle rails' − and +: one fewer or one more. One fewer than one removes the middle rail;
-// one more on a door with none adds one.
-export function stepMiddleRailsOps(model: Model, door: Door, dir: -1 | 1): Op[] {
-  const mid = railOf(door, 'mid')
-  if (!mid) return dir > 0 ? addMiddleRailOps(model, door) : []
-  const count = door.nums.mid_rails ?? mid.ids.length
-  if (dir < 0 && count <= 1) return removeMiddleRailOps(model, door)
-  return [{ op: 'set_number', name: 'mid_rails', value: count + dir }]
+// The door with `count` middle rails: the root split's count changed (0 takes the split away), or
+// a filled root split by `count` rails. [] when there is nothing to change, or nothing to count: a
+// root split by mullions, or rails set at their own heights (core counts only spaced rails anew).
+export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids: IdMaker): Op[] {
+  const block = frameOf(model)
+  if (!block || !Number.isInteger(count) || count < 0) return []
+  const { root } = block
+  if (root.split) return root.split.dir === 'rails' ? setSplitCount(model, block.id, root.id, count, shop, ids) : []
+  return count > 0 ? splitSection(model, block.id, root.id, 'rails', count, shop, ids) : []
 }

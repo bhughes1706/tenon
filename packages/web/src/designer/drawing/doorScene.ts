@@ -15,7 +15,8 @@
 
 import { hardwareBox, worldOBB } from '@tenon/core'
 import type { Board, Model, Vec3 } from '@tenon/core'
-import type { Door, DoorPart } from '../model/door.js'
+import { groupOf } from '../model/door.js'
+import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { haunchDepth, railEnd } from '../model/joinery.js'
 import type { RailEnd } from '../model/joinery.js'
 import { LOOSE_RGB, METAL_RGB, PICK_RGB, panelRgb, woodRgb } from './paint.js'
@@ -124,29 +125,36 @@ export function hardwareShapes(model: Model, o: DoorDrawOpts, offsetOf: (boardId
 const overlaps = (a: Box, b: Box): boolean =>
   [0, 1, 2].every((i) => a.min[i] < b.max[i] - 1e-9 && b.min[i] < a.max[i] - 1e-9)
 
-// What shows of each part: its box, but a rail's only as far as the stiles' faces.
-function bodies(door: Door): Map<string, Box> {
-  const stiles = door.parts.filter((p) => p.role === 'stile')
+// What shows of each part: its box, but a rail's or a mullion's only as far as the faces of the
+// parts its ends go into (a rail's the stiles, a mullion's the rails).
+function bodies(model: Model, door: Door): Map<string, Box> {
   const out = new Map<string, Box>()
-  for (const p of door.parts) {
-    const min: Vec3 = [...p.box.min]
-    const max: Vec3 = [...p.box.max]
-    if (p.role === 'rail') {
-      for (const s of stiles) {
-        if (!overlaps(p.box, s.box)) continue
-        if (s.box.min[0] + s.box.max[0] < p.box.min[0] + p.box.max[0]) min[0] = Math.max(min[0], s.box.max[0])
-        else max[0] = Math.min(max[0], s.box.min[0])
+  for (const p of door.parts) out.set(p.id, { min: [...p.box.min], max: [...p.box.max] })
+  for (const g of door.groups) {
+    const axis = g.dir === 'rails' ? 0 : 1 // the way the group's boards run
+    g.ids.forEach((id, i) => {
+      const own = door.partById[id]
+      const b = out.get(id)
+      if (!own || !b) return
+      for (const jid of [g.joints[i].left, g.joints[i].right]) {
+        const into = door.partById[model.joints.find((j) => j.id === jid)?.a ?? '']
+        if (!into || !overlaps(own.box, into.box)) continue
+        const below = into.box.min[axis] + into.box.max[axis] < own.box.min[axis] + own.box.max[axis] // at the low end
+        if (below) b.min[axis] = Math.max(b.min[axis], into.box.max[axis])
+        else b.max[axis] = Math.min(b.max[axis], into.box.min[axis])
       }
-    }
-    out.set(p.id, { min, max })
+    })
   }
   return out
 }
 
+// The groups of rails across the door: their tenons are the ones drawn pulled apart.
+const railGroups = (door: Door): DoorRail[] => door.groups.filter((g) => g.dir === 'rails')
+
 // How far each part moves when the door is pulled apart (digest §2.7).
 export function apartOffsets(model: Model, door: Door, apart: boolean): (p: DoorPart) => Vec3 {
   if (!apart || door.kind !== 'frame') return () => ZERO
-  const deepest = Math.max(0, ...door.rails.map((r) => railEnd(model, door, r)?.lay.depth ?? 0))
+  const deepest = Math.max(0, ...railGroups(door).map((r) => railEnd(model, door, r)?.lay.depth ?? 0))
   const dx = deepest + APART_GAP
   const dz = door.size[2] + APART_GAP
   return (p) => {
@@ -265,7 +273,7 @@ function tenonBoxes(door: Door, end: RailEnd, b: Box, apart: boolean): (Box & { 
 function hiddenTenons(model: Model, door: Door, o: DoorDrawOpts, drawn: Map<string, Box>): [Vec3, Vec3][] {
   const id = o.pick?.part
   if (o.apart || !id || door.partById[id]?.role !== 'rail') return []
-  const rail = door.rails.find((r) => r.ids.includes(id))
+  const rail = groupOf(door, id)
   const end = rail && railEnd(model, door, rail, id)
   const b = drawn.get(id)
   if (!end || !b) return []
@@ -290,7 +298,7 @@ function facingEdges(t: Box, c: Cam): [Vec3, Vec3][] {
 // ── The door ────────────────────────────────────────────────────────────────
 
 export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing {
-  const body = bodies(door)
+  const body = bodies(model, door)
   const offset = apartOffsets(model, door, o.apart)
   const drawn = new Map<string, Box>()
   const shapes: Shape[] = []
@@ -305,7 +313,7 @@ export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing
   }
 
   if (o.apart && door.kind === 'frame') {
-    for (const rail of door.rails) {
+    for (const rail of railGroups(door)) {
       for (const id of rail.ids) {
         const end = railEnd(model, door, rail, id)
         const b = drawn.get(id)

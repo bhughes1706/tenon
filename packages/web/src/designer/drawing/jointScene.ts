@@ -20,8 +20,8 @@
 
 import { fitPanel, worldOBB } from '@tenon/core'
 import type { Board, CutlistSpecies, Model, Vec3 } from '@tenon/core'
-import { railOf } from '../model/door.js'
-import type { Door, DoorRail, RailWhich } from '../model/door.js'
+import { closeUpRail, panelBeside } from '../model/door.js'
+import type { Door, DoorRail } from '../model/door.js'
 import { MIN_BEARING, haunchDepth, railEnd } from '../model/joinery.js'
 import { LOOSE_RGB, panelRgb, woodRgb } from './paint.js'
 import { boxEdges, boxFaces, nearestAxis, shade, showsTo } from './projection.js'
@@ -245,24 +245,27 @@ function bandsOf(model: Model, door: Door, rail: DoorRail, stile: Box, railBox: 
 
 const noMeta = (): JointMeta => ({ sx: 0, sIn: 0, rx0: 0, rx1: 0, sy0: 0, sy1: 0, bearing: 0, short: false, horiz: false, mortises: [] })
 
-// `which` rail's left end in the left stile. `species` and `swing` are what the cut list is
-// built with (fitPanel's). With the stage's camera `c`, the dashed lines keep only the faces
-// turned toward it, as the mockup drew them; without, every edge once. A door with no such rail
-// or no left stile gives an empty scene.
+// The left end of the first rail of group `key` (door.ts closeUpRail) in what it goes into (the
+// left stile, for a rail across the door). `species` and `swing` are what the cut list is built
+// with (fitPanel's). With the stage's camera `c`, the dashed lines keep only the faces turned
+// toward it, as the mockup drew them; without, every edge once. A door with no such rail, or a
+// rail end with no joint, gives an empty scene.
 export function jointScene(
   model: Model,
   door: Door,
-  which: RailWhich,
+  key: string,
   mode: JointMode,
   species: Record<string, CutlistSpecies>,
   swing: number,
   c?: Cam,
 ): JointScene {
   const out: Built = { blocks: [], shapes: [] }
-  const rail = railOf(door, which)
-  const stile = door.stileL ? door.partById[door.stileL] : undefined
+  const rail = closeUpRail(door, key)
+  const leftEnd = rail && model.joints.find((j) => j.id === rail.joints[0]?.left)
+  const stile = leftEnd ? door.partById[leftEnd.a] : undefined
   const railPart = rail ? door.partById[rail.ids[0]] : undefined
   if (door.kind !== 'frame' || !rail || !stile || !railPart) return { ...out, dashed: [], meta: noMeta() }
+  const { which } = rail
 
   const S = stile.box
   const R = railPart.box
@@ -288,7 +291,7 @@ export function jointScene(
   const { bands, loose } = bandsOf(model, door, rail, S, R)
   const deep = Math.max(gd, ...bands.map((b) => b.len))
 
-  const panel = door.panelSource ? door.partById[door.panelSource] : undefined
+  const panel = panelBeside(door, railPart.id)
   const fit0 = panel ? fitPanel(panel.board, species[panel.board.species], swing) : null
   const fit = fit0 && fit0.crossGrainAxis !== null ? fit0 : null // null: not a fitted panel
 

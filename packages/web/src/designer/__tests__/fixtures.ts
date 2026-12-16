@@ -1,22 +1,39 @@
-// Test helpers for the designer: the three starter doors as models, and the engine's own path
-// for changing one. Not a test file.
+// Test helpers for the designer: the starter doors as models, and the engine's own path for
+// changing one. Not a test file.
 
-import { applyOps, buildStarterPieces, generateCutlist, validateOps } from '@tenon/core'
+import { applyOps, buildStarterPieces, generateCutlist, oldStarters, upgradeDoc, validateOps } from '@tenon/core'
 import type { CutlistResult, CutlistSpecies, Model, ValidationResult } from '@tenon/core'
 import { buildCutlistOpts } from '../../lib/cutlist.js'
 
-// A starter door as an evaluated model (the doc part A's library holds). `name` renames the
-// model; `fromLibraryId` records where it came from, as a piece made from the shelf has it.
-export function starter(
-  name: 'Three-panel door' | 'Shaker cabinet door' | 'Slab door',
-  opts: { name?: string; fromLibraryId?: string } = {},
-): Model {
+export type StarterName =
+  | 'Three-panel door'
+  | 'Shaker cabinet door'
+  | 'Two panels side by side'
+  | 'Four-panel door'
+  | 'Five-panel door'
+  | 'Six-panel door'
+  | 'Two over one'
+  | 'Glass over panel'
+  | 'Slab door'
+
+// A starter door as an evaluated model with its block record, at rev 1 as the first starters were
+// (the doc the library holds, however many batches built it). `name` renames the model;
+// `fromLibraryId` records where it came from, as a piece made from the shelf has it.
+export function starter(name: StarterName, opts: { name?: string; fromLibraryId?: string } = {}): Model {
   const found = buildStarterPieces().find((p) => p.name === name)
   if (!found) throw new Error(`no starter named "${name}"`)
-  const model = found.doc
+  const model: Model = { ...found.doc, rev: 1 }
   if (opts.name !== undefined) model.name = opts.name
   if (opts.fromLibraryId !== undefined && model.piece) model.piece.from = { library_id: opts.fromLibraryId, name }
   return model
+}
+
+// One of the three doors the first seeding stored, converted to the block form the way the server
+// converts a stored document at start: its old ids, a block record.
+export function converted(name: 'Three-panel door' | 'Shaker cabinet door' | 'Slab door'): Model {
+  const old = oldStarters().find((s) => s.name === name)
+  if (!old) throw new Error(`no old starter named "${name}"`)
+  return upgradeDoc(old.doc).doc
 }
 
 // What a batch does to a model, the way the server takes it: validated against the model,

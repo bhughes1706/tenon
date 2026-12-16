@@ -1,13 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { applyOps, makeEmptyModel, validateOps } from '@tenon/core'
+import { applyOps, makeEmptyModel, removeSplit, seqIds, SHOP_DEFAULTS, validateOps } from '@tenon/core'
 import type { Model, OpResult } from '@tenon/core'
 import { AppContextProvider } from '../../lib/AppContext.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import type { ModelMeta } from '../../lib/jobsApi.js'
-import { readDoor } from '../model/door.js'
-import { numberOps, removeMiddleRailOps, stepMiddleRailsOps } from '../model/doorOps.js'
+import { midRailsOps, numberOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
 import { useCommit } from '../ui/useCommit.js'
 import { starter } from './fixtures.js'
@@ -16,6 +15,7 @@ import { renderScreen, type HarnessJob } from './harness.js'
 // The pocket door: the three-panel door from the Doors shelf, renamed, in the Front hall job with
 // a second door, the closet door.
 const pocket = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
+const MID = 'sec_three_panel_1' // the door's root section: its split is the middle rails
 const closet = (): Model => ({ ...starter('Shaker cabinet door', { name: 'Closet door' }) })
 const meta = (m: Model): ModelMeta => ({
   id: m.id, job_id: 'job_front_hall', name: m.name, rev: m.rev, thumbnail: null, created_at: '', updated_at: '',
@@ -115,7 +115,7 @@ describe('the top bar', () => {
   it('a tab opens that door, at /designer/:id, and clears what pointed into the last one', async () => {
     const { user, api, router } = await openPocket()
     api.docs.set('mdl_shaker_cabinet_door', closet())
-    act(() => screenState().set({ pick: { part: 'brd_rail_top' }, hoverPart: 'brd_rail_top', view: { yaw: 0, pitch: 0 } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_3' }, hoverPart: 'brd_three_panel_3', view: { yaw: 0, pitch: 0 } }))
 
     await user.click(within(tabs()).getByRole('button', { name: 'Closet door' }))
 
@@ -255,7 +255,7 @@ describe('⌘Z and ⇧⌘Z', () => {
     await act(async () => void (await commit()(numberOps(store().model!, 'size.0', 36))))
     expect(width()).toBe(36)
     const busy = {
-      pick: { part: 'brd_rail_top' },
+      pick: { part: 'brd_three_panel_3' },
       why: { x: 1, y: 2, stack: [] },
       localRefusal: { msg: 'Width reads inches.', key: 'size.0' },
       refusalKey: 'size.0',
@@ -379,7 +379,7 @@ describe('useCommit', () => {
     const commit = commitHook()
     act(() =>
       screenState().set({
-        pick: { part: 'brd_rail_top' },
+        pick: { part: 'brd_three_panel_3' },
         why: { x: 1, y: 2, stack: [] },
         editing: { key: 'size.0', src: 'col' },
         noteEdit: true,
@@ -401,25 +401,25 @@ describe('useCommit', () => {
     expect(s.noteEdit).toBe(false)
     expect(s.localRefusal).toBeNull()
     expect(s.refusalKey).toBeNull()
-    expect(s.pick).toEqual({ part: 'brd_rail_top' }) // still there
+    expect(s.pick).toEqual({ part: 'brd_three_panel_3' }) // still there
     expect(s.changed!.items).toEqual([
       'Top rail: 32″ long (was 38″)',
       'Bottom rail: 32″ long (was 38″)',
-      'Middle rails: 32″ long (was 38″)',
-      'Panels: 26 7/8″ long (was 32 7/8″)',
+      'Lock rail, Intermediate rail: 32″ long (was 38″)',
+      'Panel, bottom section, Panel, middle section, Panel, top section: 26 7/8″ long (was 32 7/8″)',
     ])
-    expect(s.flash!.keys.sort()).toEqual(['mids', 'panels', 'railBottom', 'railTop'])
+    expect(s.flash!.keys.sort()).toEqual(['panels', 'railBottom', 'railTop', `split:${MID}`])
     expect(s.flash!.n).toBe(s.changed!.n)
   })
 
   it('drops the pick and the close-up when the edit takes away what they point at, and toasts on request', async () => {
     await openPocket()
     const commit = commitHook()
-    act(() => screenState().set({ pick: { part: 'brd_rail_mid__1' }, joint: { which: 'mid', yaw: -32, pitch: 22 } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_7' }, joint: { key: MID, yaw: -32, pitch: 22 } }))
 
     const model = store().model!
     await act(async () => {
-      await commit()(removeMiddleRailOps(model, readDoor(model)!), { key: 'mid_rails', toast: 'Removed the middle rail.' })
+      await commit()(removeSplit(model, 'blk_three_panel_1', MID, SHOP_DEFAULTS, seqIds('t')), { key: 'mid_rails', toast: 'Removed the middle rail.' })
     })
 
     expect(screenState().pick).toBeNull()
@@ -484,14 +484,14 @@ describe('when the piece changes under the screen', () => {
     const { api } = await openPocket()
     act(() =>
       screenState().set({
-        pick: { part: 'brd_rail_mid__1' },
-        joint: { which: 'mid', yaw: -32, pitch: 22 },
+        pick: { part: 'brd_three_panel_7' },
+        joint: { key: MID, yaw: -32, pitch: 22 },
         why: { x: 1, y: 2, stack: [] },
       }),
     )
     const model = api.docs.get('mdl_three_panel_door')!
 
-    await api.serverEdit(removeMiddleRailOps(model, readDoor(model)!))
+    await api.serverEdit(removeSplit(model, 'blk_three_panel_1', MID, SHOP_DEFAULTS, seqIds('t')))
 
     expect(store().commit.kind).toBe('remote')
     expect(screenState().pick).toBeNull()
@@ -503,13 +503,13 @@ describe('when the piece changes under the screen', () => {
 
   it('another writer’s edit keeps a pick that is still there', async () => {
     const { api } = await openPocket()
-    act(() => screenState().set({ pick: { part: 'brd_rail_top' }, joint: { which: 'top', yaw: -32, pitch: 22 } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_3' }, joint: { key: 'top', yaw: -32, pitch: 22 } }))
     const model = api.docs.get('mdl_three_panel_door')!
 
-    await api.serverEdit(stepMiddleRailsOps(model, readDoor(model)!, -1))
+    await api.serverEdit(midRailsOps(model, 1, SHOP_DEFAULTS, seqIds('t')))
 
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(screen.getByText('Claude or another window changed this piece.')).toBeTruthy()
   })
 
@@ -519,7 +519,7 @@ describe('when the piece changes under the screen', () => {
     let sent!: Promise<boolean>
     act(() => void (sent = store().dispatch(numberOps(store().model!, 'size.0', 36))))
     const model = api.docs.get('mdl_three_panel_door')!
-    await api.serverEdit(stepMiddleRailsOps(model, readDoor(model)!, -1)) // its echo waits: ours is out
+    await api.serverEdit(midRailsOps(model, 1, SHOP_DEFAULTS, seqIds('t'))) // its echo waits: ours is out
 
     await release()
     let ok: boolean | undefined
@@ -571,7 +571,7 @@ describe('when the piece changes under the screen', () => {
 
     // Changed on the server while the stream was down: no event came for it.
     const doc = api.docs.get('mdl_three_panel_door')!
-    const v = validateOps(stepMiddleRailsOps(doc, readDoor(doc)!, -1), doc)
+    const v = validateOps(midRailsOps(doc, 1, SHOP_DEFAULTS, seqIds('t')), doc)
     if (!v.ok) throw new Error(v.errors.join('; '))
     api.docs.set(doc.id, applyOps(doc, v.ops).model)
     await reconnect()
@@ -586,7 +586,7 @@ describe('when the piece changes under the screen', () => {
     await act(async () => void (await commit()(numberOps(store().model!, 'size.0', 36))))
     expect(screenState().changed).not.toBeNull()
     const busy = {
-      pick: { part: 'brd_rail_top' },
+      pick: { part: 'brd_three_panel_3' },
       why: { x: 1, y: 2, stack: [] },
       localRefusal: { msg: 'Width reads inches.', key: 'size.0' },
       refusalKey: 'size.0',

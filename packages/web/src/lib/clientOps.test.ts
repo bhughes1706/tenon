@@ -1,6 +1,18 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
-import { BoardSchema, JointSchema, NamedNumberSchema, OpSchema, applyOps, buildStarterPieces, makeEmptyModel, validateOps } from '@tenon/core'
+import {
+  BoardSchema,
+  JointSchema,
+  NamedNumberSchema,
+  OpSchema,
+  SHOP_DEFAULTS,
+  applyOps,
+  buildStarterPieces,
+  makeEmptyModel,
+  removeSplit,
+  seqIds,
+  validateOps,
+} from '@tenon/core'
 import { applyOpsLocal, duplicateOps, invertOps } from './clientOps.js'
 
 function board(id: string, over: Partial<Board> = {}): Board {
@@ -615,34 +627,24 @@ describe('undo round-trips each rule op', () => {
   })
 })
 
-// The screen's fix for a bad middle-rail count, "Remove the middle rail" (core's door golden test
-// applies it): one rect opening between the bottom and top rails, the panel moved to it, then the
-// gaps opening and the rail removed. Its opening has an id, so the batch can be undone.
+// The screen's fix for a bad middle-rail count, "Remove the middle rail": core's removeSplit on the
+// door's root section, which fills it with one panel and takes the rails away. Everything it makes
+// has an id, so the batch can be undone.
 describe('undo of removing the middle rail', () => {
   it('undo brings the middle rail back', () => {
     const door = buildStarterPieces().find((p) => p.name === 'Three-panel door')!.doc
-    const batch = [
-      {
-        op: 'add_opening',
-        opening: {
-          id: 'opn_panel', name: 'Panel', kind: 'rect', plane: 'xy',
-          lo: [B('brd_stile_l', 'max'), B('brd_rail_bottom', 'max')], hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
-        },
-      },
-      { op: 'set_placement', id: 'brd_panel', place: { kind: 'fills', opening: 'opn_panel', fit: 'groove' } },
-      { op: 'remove_opening', id: 'opn_gaps' },
-      { op: 'remove_board', id: 'brd_rail_mid' },
-    ] as Op[]
-    const panels = (m: Model) => m.boards.filter((b) => b.id === 'brd_panel' || b.generated?.from === 'brd_panel')
+    const batch = removeSplit(door, 'blk_three_panel_1', 'sec_three_panel_1', SHOP_DEFAULTS, seqIds('t'))
+    const rails = ['brd_three_panel_6', 'brd_three_panel_7']
+    const panels = (m: Model) => m.boards.filter((b) => b.kind === 'panel')
 
     // undoes: the batch, then its inverse, each validated as the server takes it; the door that
     // comes back equals the starter apart from rev, updated_at and the order of its lists (undo
-    // re-adds the rail and its joints at the end).
+    // re-adds the rails and their joints at the end).
     const { after, restored } = undoes(door, batch)
     expect(panels(after)).toHaveLength(1)
-    expect(after.boards.some((b) => b.id === 'brd_rail_mid')).toBe(false)
+    expect(after.boards.some((b) => rails.includes(b.id))).toBe(false)
     expect(panels(restored)).toHaveLength(3)
-    expect(restored.boards.filter((b) => b.id === 'brd_rail_mid' || b.generated?.from === 'brd_rail_mid')).toHaveLength(2)
+    expect(restored.boards.filter((b) => rails.includes(b.id))).toHaveLength(2)
   })
 })
 
@@ -650,7 +652,7 @@ describe('undo of removing the middle rail', () => {
 // undone. A copy of a ruled board is a free board with the source's sizes and place as they stand;
 // a copy the rules made is not duplicated.
 describe('duplicateOps', () => {
-  const door = () => buildStarterPieces().find((p) => p.name === 'Three-panel door')!.doc
+  const door = () => evaluated(doorModel()) // with the rules' copies of its middle rail and panel
   let n = 0
   const ids = () => `brd_dup${String(++n).padStart(7, '0')}`
   const added = (ops: Op[]) => ops.map((o) => (o as Extract<Op, { op: 'add_board' }>).board)

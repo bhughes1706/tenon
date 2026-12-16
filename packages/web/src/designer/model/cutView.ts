@@ -3,19 +3,21 @@
 // the row's finished size, jointLayout for the joints, fitPanel for the panels. This module only
 // chooses the order and the words. Pure: no React.
 //
-// A door's rows are the engine's rows regrouped by the part they hold (the stiles, each rail, the
-// panels, the loose tenons) and written with the digest's notes. Any other model gets the engine's
-// rows as they come, named after their first board, with the engine's notes as they stand.
+// A door's rows are the engine's rows regrouped by the part they hold (the stiles, the top and bottom
+// rails, each split's dividers, the panels, the loose tenons), named with the names the layout gives
+// the parts (core's partNames), and written with the digest's notes. Any other model gets the
+// engine's rows as they come, named after their first board, with the engine's notes as they stand.
 
-import { fitPanel } from '@tenon/core'
+import { fitPanel, partNames } from '@tenon/core'
 import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, Model } from '@tenon/core'
-import type { Door, DoorPart, DoorRail, RailWhich } from './door.js'
+import { groupOf } from './door.js'
+import type { Door, DoorRail, RailWhich } from './door.js'
 import { inT } from './inches.js'
 import { bandWidth, grooveOf, haunchDepth, isLooseRow, mortiseSpec, railEnd } from './joinery.js'
 import type { RailEnd } from './joinery.js'
 
 export interface CutRowView {
-  key: string // stiles, railTop, railBottom, mids, loose-top|bottom|mid, panels, slab; row:{board} for the rest
+  key: string // stiles, railTop, railBottom, split:{section}, loose-{group key}, panels, slab (a second row of a kind adds :{board}); row:{board} for the rest
   name: string
   partId: string // the part a click on the name picks
   qty: number
@@ -41,10 +43,6 @@ export const CUT_SAYS = {
   mid: 'cut in between dry and humid',
   humid: 'cut humid, as in a summer shop',
 } as const
-
-const ORDER = ['stiles', 'railTop', 'railBottom', 'mids', 'loose-top', 'loose-bottom', 'loose-mid', 'panels', 'slab']
-const RAIL_KEY: Record<RailWhich, string> = { top: 'railTop', bottom: 'railBottom', mid: 'mids' }
-const EDGES: Record<RailWhich, string> = { top: 'the bottom edge', bottom: 'the top edge', mid: 'both edges' }
 
 export const lower = (s: string): string => s.toLowerCase()
 export const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
@@ -155,87 +153,100 @@ function plainRow(ctx: Ctx, row: CutlistRow): CutRowView {
 // One row of the screen before its notes are written: the engine's rows it gathers, and the part it is.
 interface DraftBase {
   key: string
-  name: string
-  partId: string
   qty: number
   first: CutlistRow // the engine row whose size the row shows
   boardIds: string[]
 }
 type Draft = DraftBase & ({ kind: 'stiles' | 'panels' | 'slab' } | { kind: 'rail' | 'loose'; rail: DoorRail })
 
-type RailPart = DoorPart & { which: RailWhich }
-const asRail = (p: DoorPart | undefined): RailPart | null =>
-  p?.role === 'rail' && p.which !== null && p.which !== 'left' && p.which !== 'right' ? (p as RailPart) : null
+// The row that holds a group's boards: the top rail's, the bottom rail's, or a split's.
+const GROUP_KEY: Record<string, string> = { top: 'railTop', bottom: 'railBottom' }
+const groupRowKey = (g: DoorRail): string => GROUP_KEY[g.key] ?? `split:${g.key}`
+const EDGES: Record<RailWhich, string> = { top: 'the bottom edge', bottom: 'the top edge', divider: 'both edges' }
+
+const sameSize = (a: CutlistRow, b: CutlistRow): boolean =>
+  a.finished.l === b.finished.l && a.finished.w === b.finished.w && a.finished.t === b.finished.t
 
 function doorRows(ctx: Ctx, door: Door): CutRowView[] {
-  const drafts = new Map<string, Draft>()
+  const drafts: Draft[] = []
   const plain: CutRowView[] = []
+  const names = partNames(ctx.model, door.block)
+  // A row's name: the name its boards share (the quantity says how many), else their names in turn.
+  const rowName = (ids: string[]): string => [...new Set(ids.map((id) => names[id] ?? ctx.byId.get(id)?.name ?? id))].join(', ')
+  // The engine's rows of one part of the door gather into one row as long as they are the same
+  // size: it keeps apart boards it notes differently (a hinge mortise on one stile, say).
   const add = (draft: Draft): void => {
-    const have = drafts.get(draft.key)
-    if (!have) {
-      drafts.set(draft.key, draft)
-      return
+    const have = drafts.find((d) => d.key === draft.key && sameSize(d.first, draft.first))
+    if (have) {
+      have.qty += draft.qty
+      have.boardIds.push(...draft.boardIds.filter((id) => !have.boardIds.includes(id)))
+    } else {
+      drafts.push(drafts.some((d) => d.key === draft.key) ? { ...draft, key: `${draft.key}:${draft.boardIds[0]}` } : draft)
     }
-    have.qty += draft.qty
-    have.boardIds.push(...draft.boardIds.filter((id) => !have.boardIds.includes(id)))
   }
-  const railFor = (which: RailWhich): DoorRail | undefined => door.rails.find((r) => r.which === which)
 
   for (const row of ctx.cut.rows) {
     const part = door.partById[row.boardIds[0]]
-    const railPart = asRail(part)
-    const rail = railPart && railFor(railPart.which)
+    const group = part ? groupOf(door, part.id) : null
     const draft = { first: row, boardIds: [...row.boardIds], qty: row.qty }
 
     if (isLooseRow(row)) {
       const parts = splitLoose(door, row)
-      for (const p of parts) {
-        const r = railFor(p.which)
-        if (!r) continue
-        const name = p.which === 'mid' ? 'middle rail' : lower(railName(door, r))
-        add({ ...draft, key: `loose-${p.which}`, kind: 'loose', name: `Loose tenons for the ${name}`, partId: r.ids[0], qty: p.qty, boardIds: p.boardIds, rail: r })
-      }
+      for (const p of parts) add({ ...draft, key: `loose-${p.group.key}`, kind: 'loose', qty: p.qty, boardIds: p.boardIds, rail: p.group })
       if (parts.length > 0) continue
     }
-    if (part?.role === 'stile' && door.stileL) {
-      add({ ...draft, key: 'stiles', kind: 'stiles', name: 'Stiles', partId: door.stileL })
-    } else if (railPart && rail) {
-      add({ ...draft, key: RAIL_KEY[railPart.which], kind: 'rail', name: railName(door, rail), partId: rail.ids[0], rail })
+    if (part?.role === 'stile') {
+      add({ ...draft, key: 'stiles', kind: 'stiles' })
+    } else if (group) {
+      add({ ...draft, key: groupRowKey(group), kind: 'rail', rail: group })
     } else if (part?.role === 'panel') {
-      add({ ...draft, key: 'panels', kind: 'panels', name: 'Panel', partId: door.panelSource ?? part.id, qty: row.qty / stripsOf(part.board) })
+      add({ ...draft, key: 'panels', kind: 'panels', qty: row.qty / stripsOf(part.board) })
     } else if (part?.role === 'slab') {
-      add({ ...draft, key: 'slab', kind: 'slab', name: 'Door', partId: part.id, qty: row.qty / stripsOf(part.board) })
+      add({ ...draft, key: 'slab', kind: 'slab', qty: row.qty / stripsOf(part.board) })
     } else {
-      plain.push(plainRow(ctx, row)) // a board the door reader doesn't place: as the engine has it
+      // A board the screen has no notes of its own for (glass, a stop): as the engine has it, by its part's name.
+      const view = plainRow(ctx, row)
+      plain.push(part ? { ...view, name: rowName(row.boardIds) } : view)
     }
   }
 
-  const ordered = ORDER.flatMap((key) => drafts.get(key) ?? [])
-  return [...ordered.map((d) => finish(ctx, door, d)), ...plain]
+  // The stiles, the top and bottom rails, each split's dividers in the door's order, their loose
+  // tenons in the same order, the panels, the slab; each kind in the engine's order.
+  const rank = (d: Draft): number => {
+    if (d.kind === 'rail') return 1 + door.groups.indexOf(d.rail)
+    if (d.kind === 'loose') return 1000 + door.groups.indexOf(d.rail)
+    return { stiles: 0, panels: 2000, slab: 3000 }[d.kind]
+  }
+  const at = (id: string): number => door.parts.findIndex((p) => p.id === id)
+  const ordered = drafts.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i)
+  return [
+    ...ordered.map(({ d }) => {
+      const ids = [...d.boardIds].sort((a, b) => at(a) - at(b))
+      const name = d.kind === 'loose' ? `Loose tenons for the ${lower(rowName(ids))}` : rowName(ids)
+      return finish(ctx, door, d, name, ids)
+    }),
+    ...plain,
+  ]
 }
-
-// The name of a top or bottom rail is its board's; the middle rails' is the digest's, and the
-// panels', and both go singular for one.
-const railName = (door: Door, rail: DoorRail): string =>
-  rail.which === 'mid' ? 'Middle rail' : (door.partById[rail.ids[0]]?.name ?? (rail.which === 'top' ? 'Top rail' : 'Bottom rail'))
-const plural = (name: string, qty: number): string => (qty > 1 ? `${name}s` : name)
 
 // One loose-tenon row of the engine's, shared by rails whose tenons come out the same size, split
-// back to the rails in proportion to the boards each has (each board has two loose joints).
-function splitLoose(door: Door, row: CutlistRow): { which: RailWhich; qty: number; boardIds: string[] }[] {
-  const by = new Map<RailWhich, string[]>()
+// back to the groups in proportion to the boards each has (each board has two loose joints).
+function splitLoose(door: Door, row: CutlistRow): { group: DoorRail; qty: number; boardIds: string[] }[] {
+  const by = new Map<DoorRail, string[]>()
   for (const id of row.boardIds) {
-    const part = asRail(door.partById[id])
-    if (part) by.set(part.which, [...(by.get(part.which) ?? []), id])
+    const group = groupOf(door, id)
+    if (group) by.set(group, [...(by.get(group) ?? []), id])
   }
   const boards = [...by.values()].reduce((n, ids) => n + ids.length, 0)
-  return [...by].map(([which, boardIds]) => ({ which, qty: (row.qty * boardIds.length) / boards, boardIds }))
+  return [...by].map(([group, boardIds]) => ({ group, qty: (row.qty * boardIds.length) / boards, boardIds }))
 }
 
-function finish(ctx: Ctx, door: Door, d: Draft): CutRowView {
-  const name = d.key === 'mids' || d.key === 'panels' ? plural(d.name, d.qty) : d.name
-  const base = { key: d.key, name, partId: d.partId, boardIds: d.boardIds, qty: d.qty, l: d.first.finished.l, w: d.first.finished.w, t: d.first.finished.t }
+// `ids` are the row's boards in the door's order: a click on the row picks the first, and each
+// board's shaped-later note is written once, last.
+function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): CutRowView {
+  const base = { key: d.key, name, partId: ids[0], boardIds: d.boardIds, qty: d.qty, l: d.first.finished.l, w: d.first.finished.w, t: d.first.finished.t }
   const board = door.partById[d.boardIds[0]]?.board
+  const shaped = [...new Set(ids.flatMap((id) => shapeNote(ctx.byId.get(id))))]
 
   switch (d.kind) {
     case 'stiles': {
@@ -249,7 +260,7 @@ function finish(ctx: Ctx, door: Door, d: Draft): CutRowView {
         notes: [
           ...(groove ? [`Groove ${inT(groove.width)} wide, ${inT(groove.depth)} deep on the inside edge`] : []),
           ...(mortise ? [`Mortises ${inT(mortise.width)} wide, ${deep}; see the stile layout below`] : []),
-          ...shapeNote(stile),
+          ...shaped,
         ],
       }
     }
@@ -277,7 +288,7 @@ function finish(ctx: Ctx, door: Door, d: Draft): CutRowView {
           `${inT(span)} between shoulders`,
           endNote(rail, end),
           ...(groove ? [`Groove ${inT(groove.width)} wide, ${inT(groove.depth)} deep along ${EDGES[rail.which]}`] : []),
-          ...shapeNote(board),
+          ...shaped,
         ],
       }
     }
@@ -291,7 +302,7 @@ function finish(ctx: Ctx, door: Door, d: Draft): CutRowView {
         notes: [
           ...(strips > 1 ? [`Glued from ${strips} strips, grain along the length`] : []),
           ...(board && fit ? panelFitNotes(board, fit) : []),
-          ...shapeNote(board),
+          ...shaped,
         ],
       }
     }
@@ -301,7 +312,7 @@ function finish(ctx: Ctx, door: Door, d: Draft): CutRowView {
         ...base,
         w: board ? fitPanel(board, ctx.species[board.species], ctx.swing).w : base.w,
         warn: null,
-        notes: [...(strips > 1 ? [`Glued from ${strips} strips`] : []), ...shapeNote(board)],
+        notes: [...(strips > 1 ? [`Glued from ${strips} strips`] : []), ...shaped],
       }
     }
   }

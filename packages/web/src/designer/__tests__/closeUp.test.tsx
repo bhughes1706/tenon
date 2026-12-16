@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { removeSplit, seqIds, SHOP_DEFAULTS } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { readDoor } from '../model/door.js'
-import { haunchOps, haunchRefusal, jointKindOps, removeMiddleRailOps, throughOps } from '../model/doorOps.js'
+import { haunchOps, haunchRefusal, jointKindOps, throughOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
 import { leaveCloseUp, unpick } from '../ui/transitions.js'
 import { change, starter } from './fixtures.js'
@@ -18,6 +19,7 @@ import { renderScreen } from './harness.js'
 
 const pocket = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
 const ID = 'mdl_three_panel_door'
+const MID = 'sec_three_panel_1' // the door's root section: its split is the middle rails
 const TOP_TITLE = 'Top rail into the left stile'
 const CLOSE_UP = 'Close-up of the top rail into the left stile. Drag to turn it.'
 const DOOR_DRAWING = 'Drawing of the pocket door. Drag to turn it; click a part to pick it.'
@@ -88,7 +90,7 @@ async function open(m: Model = pocket()) {
 // The top rail's joint up close, from Groove depth's magnifier.
 async function openTop(user: ReturnType<typeof renderScreen>['user']) {
   await user.click(within(column()).getByRole('button', { name: 'See the groove depth on a joint up close' }))
-  expect(screenState().joint?.which).toBe('top')
+  expect(screenState().joint?.key).toBe('top')
 }
 
 // Presses on `target`, moves (dx, dy) and lets go.
@@ -116,7 +118,7 @@ describe('the ways in (digest §3.1)', () => {
   it('the magnifier on Groove depth opens the top rail’s joint without typing: the close-up and its card', async () => {
     const { user } = await open()
     await openTop(user)
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(screenState().editing).toBeNull()
 
     expect(within(stage()).getByRole('img', { name: CLOSE_UP })).toBeTruthy()
@@ -130,33 +132,33 @@ describe('the ways in (digest §3.1)', () => {
   it('clicking the Tenon length chip opens it and types in the column; cancelled, the close-up stays', async () => {
     const { user } = await open()
     await user.click(colChip('Tenon length'))
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(screenState().editing).toEqual({ key: 'tenon_len', src: 'col' })
     expect(within(column()).getByRole('textbox')).toBeTruthy()
 
     await user.keyboard('{Escape}')
     expect(screenState().editing).toBeNull()
-    expect(screenState().joint?.which).toBe('top')
+    expect(screenState().joint?.key).toBe('top')
     expect(faces().length).toBeGreaterThan(40)
   })
 
   it('the rail card’s joint choice opens it: Double tenons on the top rail', async () => {
     const { user } = await open()
-    act(() => screenState().set({ pick: { part: 'brd_rail_top' } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_3' } }))
     await user.click(within(card()).getByRole('button', { name: /^Double tenons Adds/ }))
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
-    expect(door().rails.find((r) => r.which === 'top')!.kind).toBe('twin')
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
+    expect(door().groups.find((r) => r.key === 'top')!.kind).toBe('twin')
     expect(title()).toBe(TOP_TITLE)
     await settled()
   })
 
   it('the pins open it: the bottom rail’s', async () => {
     const { user } = await open()
-    act(() => screenState().set({ pick: { part: 'brd_rail_bottom' } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_4' } }))
     const pins = within(stage()).getAllByRole('button', { name: 'See the bottom rail joint up close' })
     expect(pins).toHaveLength(2)
     await user.click(pins[1])
-    expect(screenState().joint).toEqual({ which: 'bottom', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'bottom', yaw: -32, pitch: 22 })
     expect(title()).toBe('Bottom rail into the left stile')
     expect(within(stage()).queryAllByRole('button', { name: 'See the bottom rail joint up close' })).toEqual([])
   })
@@ -166,12 +168,12 @@ describe('the ways in (digest §3.1)', () => {
     await openTop(user)
     await user.click(within(bar()!).getByRole('button', { name: 'Front' }))
     await user.click(barButton('Together'))
-    expect(screenState().joint).toEqual({ which: 'top', yaw: 0, pitch: 0 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: 0, pitch: 0 })
     await user.click(barButton('Whole door'))
     expect(screenState().joint).toBeNull()
 
     await openTop(user)
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(screenState().jointMode).toBe('together')
     expect(pressed(bar()!, 'How the joint is shown')).toEqual(['Together'])
     expect(pressed(bar()!, 'View')).toEqual(['Corner'])
@@ -256,7 +258,7 @@ describe('the sizes on the close-up (digest §3.4)', () => {
     await user.click(step('Tenon length, all rails', 'bigger'))
     expect(door().nums.tenon_len).toBe(3.0625)
     expect(api.applyModelOps).toHaveBeenLastCalledWith(ID, expect.any(Number), [{ op: 'set_number', name: 'tenon_len', value: 3.0625 }])
-    expect(screenState().joint?.which).toBe('top')
+    expect(screenState().joint?.key).toBe('top')
     expect(cutLength('Top rail')).toBe('38 1/8')
     expect(screen.getByRole('status').textContent).toContain('Top rail: 38 1/8″ long (was 38″)')
     expect(label('Tenon length, 3 1/16″. Click to change.')).toBeTruthy()
@@ -275,7 +277,7 @@ describe('the sizes on the close-up (digest §3.4)', () => {
     expect(wanted).toHaveLength(2)
     await user.click(step('Haunch width', 'bigger'))
     expect(api.applyModelOps).toHaveBeenLastCalledWith(ID, expect.any(Number), wanted)
-    expect(door().rails.find((r) => r.which === 'top')!.haunchLen).toBe(1.1875)
+    expect(door().groups.find((r) => r.key === 'top')!.haunchLen).toBe(1.1875)
     expect(label('Haunch width, 1 3/16″. Click to change.').className).toContain('yours')
     expect(fact('Haunch')!.v).toMatch(/\(yours\)$/)
 
@@ -283,7 +285,7 @@ describe('the sizes on the close-up (digest §3.4)', () => {
     const back = haunchOps(door(), 'top', null)
     await user.click(reset)
     expect(api.applyModelOps).toHaveBeenLastCalledWith(ID, expect.any(Number), back)
-    expect(door().rails.find((r) => r.which === 'top')!.haunchLen).toBeNull()
+    expect(door().groups.find((r) => r.key === 'top')!.haunchLen).toBeNull()
     expect(label('Haunch width, 1 1/8″. Click to see where it comes from.').className).toContain('follows')
     expect(within(card()).queryByRole('button', { name: /^Back to a quarter/ })).toBeNull()
     await settled()
@@ -307,7 +309,7 @@ describe('the sizes on the close-up (digest §3.4)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(`Not changed. ${words}OK`)
     expect(screenState().localRefusal).toEqual({ msg: words, key: 'haunch:top' })
     expect(api.applyModelOps).toHaveBeenCalledTimes(calls)
-    expect(door().rails.find((r) => r.which === 'top')!.haunchLen).toBe(1.1875)
+    expect(door().groups.find((r) => r.key === 'top')!.haunchLen).toBe(1.1875)
   })
 
   it('a haunch that doesn’t read says so in the haunch’s words; one typed right is sent', async () => {
@@ -370,7 +372,7 @@ describe('the sizes on the close-up (digest §3.4)', () => {
     await user.clear(box)
     await user.type(box, '9/16{Enter}')
     expect(api.applyModelOps).toHaveBeenLastCalledWith(ID, expect.any(Number), [{ op: 'set_number', name: 'groove_w', value: 0.5625 }])
-    expect(screenState().joint?.which).toBe('top')
+    expect(screenState().joint?.key).toBe('top')
     await settled()
   })
 
@@ -389,7 +391,7 @@ describe('through tenons (digest §3.7)', () => {
     const { user } = await open()
     await openTop(user)
     await user.click(colChip('Tenon length'))
-    expect(screenState().joint?.which).toBe('top') // already up close: it stays as it was
+    expect(screenState().joint?.key).toBe('top') // already up close: it stays as it was
     const input = within(column()).getByRole('textbox')
     await user.clear(input)
     await user.type(input, '5{Enter}')
@@ -454,7 +456,7 @@ describe('modes and views (digest §3.3, §2.6)', () => {
     const { user } = await open()
     await openTop(user)
     await user.click(within(bar()!).getByRole('button', { name: 'Front' }))
-    expect(screenState().joint).toEqual({ which: 'top', yaw: 0, pitch: 0 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: 0, pitch: 0 })
     expect(screenState().view).toEqual({ yaw: 30, pitch: 14 })
     expect(pressed(bar()!, 'View')).toEqual(['Front'])
   })
@@ -464,7 +466,7 @@ describe('modes and views (digest §3.3, §2.6)', () => {
     await openTop(user)
     const svg = within(stage()).getByRole('img', { name: CLOSE_UP })
     await drag(user, svg, 40, 0)
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -14, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -14, pitch: 22 })
     expect(screenState().view).toEqual({ yaw: 30, pitch: 14 })
     await drag(user, svg, 0, -1000)
     expect(screenState().joint!.pitch).toBe(-70)
@@ -473,7 +475,7 @@ describe('modes and views (digest §3.3, §2.6)', () => {
     await user.click(faces()[0])
     expect(screenState().pick).toBeNull()
     expect(screenState().why).toBeNull()
-    expect(screenState().joint?.which).toBe('top')
+    expect(screenState().joint?.key).toBe('top')
   })
 })
 
@@ -483,14 +485,14 @@ describe('the next joint (digest §3.10)', () => {
     await openTop(user)
     await user.click(barButton('Together'))
     await user.click(barButton('Next: bottom rail'))
-    expect(screenState().joint?.which).toBe('bottom')
+    expect(screenState().joint?.key).toBe('bottom')
     expect(screenState().jointMode).toBe('together')
     expect(title()).toBe('Bottom rail into the left stile')
     expect(heads()[0]).toBe('Both ends of the bottom rail')
     expect(pressed(card(), 'Joint')).toEqual(['Double'])
 
     await user.click(barButton('Next: middle rail'))
-    expect(screenState().joint?.which).toBe('mid')
+    expect(screenState().joint?.key).toBe(MID)
     expect(title()).toBe('Middle rail into the left stile')
     expect(sub()).toBe('White oak, 1 3/4″ stock. Every middle rail meets the stiles the same way.')
     expect(heads()[0]).toBe('Every middle rail, both ends')
@@ -498,17 +500,17 @@ describe('the next joint (digest §3.10)', () => {
     expect(labels().some((l) => l!.startsWith('Haunch width'))).toBe(false)
 
     await user.click(barButton('Next: top rail'))
-    expect(screenState().joint?.which).toBe('top')
+    expect(screenState().joint?.key).toBe('top')
     noNaN()
   })
 
   it('a door with no middle rail goes from the bottom back to the top', async () => {
     const m = pocket()
-    const { user } = await open(change(m, removeMiddleRailOps(m, readDoor(m)!)))
+    const { user } = await open(change(m, removeSplit(m, 'blk_three_panel_1', MID, SHOP_DEFAULTS, seqIds('t'))))
     await openTop(user)
     await user.click(barButton('Next: bottom rail'))
     await user.click(barButton('Next: top rail'))
-    expect(screenState().joint?.which).toBe('top')
+    expect(screenState().joint?.key).toBe('top')
   })
 })
 
@@ -518,12 +520,12 @@ describe('joint choices in the close-up (digest §2.17)', () => {
     await openTop(user)
     await drag(user, within(stage()).getByRole('img', { name: CLOSE_UP }), 40, 20)
     const turned = screenState().joint
-    expect(turned).toEqual({ which: 'top', yaw: -14, pitch: 29 })
+    expect(turned).toEqual({ key: 'top', yaw: -14, pitch: 29 })
 
     const before = model()
     await user.click(within(card()).getByRole('button', { name: 'Stub' }))
     expect(api.applyModelOps).toHaveBeenLastCalledWith(ID, expect.any(Number), jointKindOps(before, readDoor(before)!, 'top', 'stub'))
-    expect(door().rails.find((r) => r.which === 'top')!.kind).toBe('stub')
+    expect(door().groups.find((r) => r.key === 'top')!.kind).toBe('stub')
     expect(screenState().joint).toEqual(turned)
     expect(pressed(card(), 'Joint')).toEqual(['Stub'])
     expect(labels().some((l) => l!.startsWith('Tenon length'))).toBe(false)
@@ -531,7 +533,7 @@ describe('joint choices in the close-up (digest §2.17)', () => {
     await settled()
 
     await user.click(within(card()).getByRole('button', { name: 'Loose' }))
-    expect(door().rails.find((r) => r.which === 'top')!.kind).toBe('loose')
+    expect(door().groups.find((r) => r.key === 'top')!.kind).toBe('loose')
     expect(screenState().joint).toEqual(turned)
     expect(labels()).toContain('Tenon length, 3″. Click to change.')
     expect(cutNames()).toContain('Loose tenons for the top rail')
@@ -557,30 +559,30 @@ describe('the ways out (digest §3.1, §2.14)', () => {
 
   it('“Whole door” leaves it and keeps the rail picked', async () => {
     const { user } = await open()
-    act(() => screenState().set({ pick: { part: 'brd_rail_top' } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_3' } }))
     await user.click(within(stage()).getAllByRole('button', { name: 'See the top rail joint up close' })[0])
     await user.click(barButton('Whole door'))
     expect(screenState().joint).toBeNull()
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
     expect(title()).toBe('Top rail')
   })
 
-  it('picking a cut row leaves it: Panels', async () => {
+  it('picking a cut row leaves it: the panels', async () => {
     const { user } = await open()
     await openTop(user)
-    await user.click(within(cut()).getByRole('button', { name: 'Panels' }))
+    await user.click(within(cut()).getByRole('button', { name: 'Panel, bottom section, Panel, middle section, Panel, top section' }))
     expect(screenState().joint).toBeNull()
-    expect(screenState().pick).toEqual({ part: 'brd_panel' })
-    expect(title()).toBe('Panel')
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_8' })
+    expect(title()).toBe('Panel, bottom section')
   })
 
   it('the shared moves: going back to the whole piece closes it too; leaving keeps the pick', async () => {
     const { user } = await open()
     await openTop(user)
-    act(() => screenState().set({ pick: { part: 'brd_rail_top' }, noteEdit: true }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_3' }, noteEdit: true }))
     act(() => leaveCloseUp())
     expect(screenState().joint).toBeNull()
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
 
     await openTop(user)
     act(() => unpick())

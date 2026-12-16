@@ -1,7 +1,8 @@
 // An empty piece made into a door from the Doors shelf: the ops that give it the door's size,
-// numbers, boards, openings, joints, hardware and groups, so the piece ends up as the copy that
-// "Start a new door from this" would have made (the item's own ids, and where it came from),
-// but stays the piece it is: the same id, tab and place in its job. Pure: no React, no store.
+// numbers (with their rules and where they came from), boards, openings, joints, hardware, groups
+// and block record, so the piece ends up as the copy that "Start a new door from this" would have
+// made (the item's own ids, and where it came from), but stays the piece it is: the same id, tab
+// and place in its job. Pure: no React, no store.
 //
 // Two batches. A piece with no size gets one first, on its own: creating a piece can't be undone
 // (a piece can't be taken away again), so it can't share the batch that is the undo step. The
@@ -28,7 +29,8 @@ export function fillOps(model: Model, item: ShelfDoor): { piece: Op[]; build: Op
     if (!model.piece) piece.push({ op: 'set_piece_size', size: [...doc.piece.size] })
     build.push({ op: 'set_piece_size', size: [...doc.piece.size], from: { library_id: item.id, name: item.name } })
     for (const n of doc.piece.numbers) {
-      build.push({ op: 'set_number', name: n.name, value: n.value, label: n.label, ...(n.group !== undefined ? { group: n.group } : {}) })
+      const { name, value, label, group, rule, follows, block, source } = n
+      build.push({ op: 'set_number', name, value, label, ...(group !== undefined ? { group } : {}), rule, follows, block, source })
     }
   }
   // The copies the rules made (of a repeat, or of a joint to one) are left out: the rules make
@@ -45,6 +47,8 @@ export function fillOps(model: Model, item: ShelfDoor): { piece: Op[]; build: Op
   for (const group of doc.groups) {
     build.push({ op: 'group', id: group.id, name: group.name, member_ids: [...group.members] })
   }
+  // The block record last: it names the boards above.
+  for (const block of doc.blocks ?? []) build.push({ op: 'set_block', block: clone(block) })
   if (model.name === BLANK_NAME && item.name !== model.name) build.push({ op: 'set_model_meta', patch: { name: item.name } })
   return { piece, build }
 }

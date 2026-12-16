@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { evaluateRules, removeSplit } from '@tenon/core'
 import type { Model, RuleError } from '@tenon/core'
 import { railOf, readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
-import { jointKindOps, numberOps, removeMiddleRailOps, throughOps } from '../model/doorOps.js'
+import { jointKindOps, numberOps, throughOps } from '../model/doorOps.js'
 import { fixFor } from '../model/fixes.js'
 import { change, refused, starter } from './fixtures.js'
 
@@ -22,6 +23,19 @@ function ruleError(m: Model, ops: unknown[], code: RuleError['code'], jointId?: 
   return must(r.rule_errors.find((e) => e.code === code && (!jointId || (e.joints ?? []).includes(jointId))))
 }
 
+// The pocket door with its lock rail one of 0 parts: a hand-built document (an edit can't write
+// it), which the rules refuse with RULE_BAD_COUNT naming the rail.
+const MID = 'sec_three_panel_1'
+function noCount(m: Model): RuleError {
+  const bad: Model = {
+    ...m,
+    boards: m.boards.map((b) =>
+      b.id === 'brd_three_panel_6' && b.place?.kind === 'axes' && b.place.y.rule === 'divide' ? { ...b, place: { ...b.place, y: { ...b.place.y, count: 0 } } } : b,
+    ),
+  }
+  return must(evaluateRules(bad).errors.find((e) => e.code === 'RULE_BAD_COUNT'))
+}
+
 describe('fixFor', () => {
   const m = starter('Three-panel door')
   const door = doorOf(m)
@@ -33,25 +47,26 @@ describe('fixFor', () => {
     expect(fix.ops).toEqual(throughOps(m, door, true))
     // The typed length is dropped: the door goes through, the tenon length stays 3.
     const after = change(m, fix.ops)
-    expect(doorOf(after).rails.every((r) => r.through)).toBe(true)
+    expect(doorOf(after).groups.every((r) => r.through)).toBe(true)
     expect(doorOf(after).nums.tenon_len).toBe(3)
   })
 
   it('a loose tenon too long for the stile: no fix', () => {
     const loose = change(m, jointKindOps(m, door, 'top', 'loose'))
-    const e = ruleError(loose, numberOps(loose, 'tenon_len', 5), 'RULE_TENON_TOO_LONG', 'jnt_top_l')
+    const e = ruleError(loose, numberOps(loose, 'tenon_len', 5), 'RULE_TENON_TOO_LONG', 'jnt_three_panel_1')
     expect(e.msg).toMatch(/loose tenon/)
     expect(fixFor(e, loose, doorOf(loose))).toBeNull()
   })
 
-  it('no middle rails: remove the middle rail', () => {
-    const e = ruleError(m, numberOps(m, 'mid_rails', 0), 'RULE_BAD_COUNT')
+  it('no middle rails: remove the middle rail (core\'s removeSplit)', () => {
+    const e = noCount(m)
+    expect(e.boards).toEqual(['brd_three_panel_6'])
     const fix = must(fixFor(e, m, door))
     expect(fix.label).toBe('Remove the middle rail')
-    expect(fix.ops.map((o) => o.op)).toEqual(removeMiddleRailOps(m, door).map((o) => o.op))
+    expect(fix.ops.map((o) => o.op)).toEqual(removeSplit(m, 'blk_three_panel_1', MID).map((o) => o.op))
     const after = change(m, fix.ops)
-    expect(railOf(doorOf(after), 'mid')).toBeNull()
-    expect(doorOf(after).panels).toEqual(['brd_panel'])
+    expect(railOf(doorOf(after), MID)).toBeNull()
+    expect(doorOf(after).panels).toHaveLength(1)
   })
 
   it('a span too short: no fix', () => {
@@ -60,7 +75,6 @@ describe('fixFor', () => {
   })
 
   it('a model that is not a door: no fix', () => {
-    const e = ruleError(m, numberOps(m, 'mid_rails', 0), 'RULE_BAD_COUNT')
-    expect(fixFor(e, m, null)).toBeNull()
+    expect(fixFor(noCount(m), m, null)).toBeNull()
   })
 })

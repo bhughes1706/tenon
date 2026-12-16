@@ -8,7 +8,7 @@
 
 import type { Model } from '@tenon/core'
 import { sentence } from '../model/cutView.js'
-import { railOf } from '../model/door.js'
+import { closeUpRail } from '../model/door.js'
 import type { Door, RailWhich } from '../model/door.js'
 import { doorThrough, haunchDefault, haunchOps, throughOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
@@ -19,33 +19,35 @@ import { useDoorEdit } from './useCommit.js'
 import { woodOf } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
 
-const RAIL_NAMES: Record<RailWhich, string> = { top: 'Top rail', bottom: 'Bottom rail', mid: 'Middle rail' }
+const RAIL_NAMES: Record<RailWhich, string> = { top: 'Top rail', bottom: 'Bottom rail', divider: 'Middle rail' }
 const PLACE = 'Step the sizes on the drawing 1/16″ at a time with − and +, or click a number to type it.'
 const ENDS: Record<RailWhich, string> = {
   top: 'Both ends of the top rail',
   bottom: 'Both ends of the bottom rail',
-  mid: 'Every middle rail, both ends',
+  divider: 'Every middle rail, both ends',
 }
 
 // "Top rail into the left stile": the card's title, and what the drawing is a close-up of.
 export const closeUpTitle = (which: RailWhich): string => `${RAIL_NAMES[which]} into the left stile`
 
-export function JointCard({ data, model, door, which, readOnly }: {
+// `group`: the key of the joint group up close (door.ts closeUpRail).
+export function JointCard({ data, model, door, group, readOnly }: {
   data: DesignerData
   model: Model
   door: Door
-  which: RailWhich
+  group: string
   readOnly: boolean
 }) {
   const choose = useChooseJoint()
   const edit = useDoorEdit()
-  const rail = railOf(door, which)
+  const rail = closeUpRail(door, group)
   if (!rail) return null
 
+  const { which } = rail
   const tenons = rail.kind === 'mt' || rail.kind === 'twin'
   const through = doorThrough(door)
-  const own = which !== 'mid' && tenons && rail.haunchLen !== null ? which : null
-  const ends = which === 'mid' ? 'Every middle rail meets the stiles the same way.' : 'The right end is the same, mirrored.'
+  const own = which !== 'divider' && tenons && rail.haunchLen !== null ? which : null
+  const ends = which === 'divider' ? 'Every middle rail meets the stiles the same way.' : 'The right end is the same, mirrored.'
   const setThrough = (on: boolean) => edit((m, d) => throughOps(m, d, on), { key: 'tenon_len' })
 
   return (
@@ -64,7 +66,7 @@ export function JointCard({ data, model, door, which, readOnly }: {
           <h3 className="ch">{ENDS[which]}</h3>
           <div className="segs wide" role="group" aria-label="Joint">
             {JOINT_KINDS.map(({ key, short }) => (
-              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key)} onClick={() => choose(which, rail.kind, key)}>
+              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key)} onClick={() => choose(group, rail.kind, key)}>
                 {short}
               </button>
             ))}
@@ -96,7 +98,7 @@ export function JointCard({ data, model, door, which, readOnly }: {
 
       <h3 className="ch">What you see</h3>
       <div className="facts">
-        {jointFacts(model, door, which, data.species, data.swing).map((f) => (
+        {jointFacts(model, door, group, data.species, data.swing).map((f) => (
           <div key={f.k} className={f.bad ? 'fact bad' : 'fact'}>
             <span className="fk">{f.k}</span>
             <span className="fv">{f.v}</span>

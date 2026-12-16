@@ -9,10 +9,10 @@ import { change, starter } from './fixtures.js'
 // engine moves when the number is nudged, what follows it by a link, and both parts of every
 // joint that follows it.
 
-const STILES = ['brd_stile_l', 'brd_stile_r']
-const MID_RAILS = ['brd_rail_mid', 'brd_rail_mid__1']
-const RAILS = ['brd_rail_top', 'brd_rail_bottom', ...MID_RAILS]
-const PANELS = ['brd_panel', 'brd_panel__1', 'brd_panel__2']
+const STILES = ['brd_three_panel_1', 'brd_three_panel_2']
+const MID_RAILS = ['brd_three_panel_6', 'brd_three_panel_7']
+const RAILS = ['brd_three_panel_3', 'brd_three_panel_4', ...MID_RAILS]
+const PANELS = ['brd_three_panel_8', 'brd_three_panel_9', 'brd_three_panel_10']
 
 const sorted = (ids: string[]): string[] => [...ids].sort()
 
@@ -21,8 +21,8 @@ describe('partsUsing', () => {
 
   it("the door's width moves the rails, the panels and the right stile, not the left stile", () => {
     const parts = partsUsing(m, 'size.0')
-    expect(sorted(parts)).toEqual(sorted(['brd_stile_r', ...RAILS, ...PANELS]))
-    expect(parts).not.toContain('brd_stile_l')
+    expect(sorted(parts)).toEqual(sorted(['brd_three_panel_2', ...RAILS, ...PANELS]))
+    expect(parts).not.toContain('brd_three_panel_1')
   })
 
   it("the door's thickness: stiles, rails, and the panels, which move to stay centred", () => {
@@ -43,7 +43,7 @@ describe('partsUsing', () => {
     const door = readDoor(m)
     if (!door) throw new Error('expected a door')
     const stubbed = change(m, jointKindOps(m, door, 'top', 'stub'))
-    expect(sorted(partsUsing(stubbed, 'tenon_t'))).toEqual(sorted([...STILES, 'brd_rail_bottom', ...MID_RAILS]))
+    expect(sorted(partsUsing(stubbed, 'tenon_t'))).toEqual(sorted([...STILES, 'brd_three_panel_4', ...MID_RAILS]))
   })
 
   it('the groove depth: stiles (the mirrored one too), rails and panels', () => {

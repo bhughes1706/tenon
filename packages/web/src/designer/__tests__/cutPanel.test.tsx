@@ -4,7 +4,7 @@ import { makeEmptyModel } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
+import type { Door, JointKind } from '../model/door.js'
 import { jointKindOps, numberOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
 import { change, starter } from './fixtures.js'
@@ -19,6 +19,10 @@ const SHALLOW = 'At its driest it sits 7/32″ into each groove; it needs at lea
 const NO_HARDWARE = 'Nothing on the door yet. Drag hardware from the bottom of the screen onto a face.'
 const SWING = "Panels allow for a 4% seasonal swing in the wood's moisture. Change it in Settings."
 const CUP = 'Flush cup pull, 2″ round'
+// The rows' names: the names of the parts each holds, each once.
+const STILES = 'Left stile, Right stile'
+const MIDS = 'Lock rail, Intermediate rail'
+const PANELS = 'Panel, bottom section, Panel, middle section, Panel, top section'
 
 const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()
@@ -93,8 +97,8 @@ afterEach(() => {
 })
 
 const doorOf = (m: Model): Door => readDoor(m)!
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
-const placement = (id: string, face: 'front' | 'back', on = 'brd_stile_l') => ({
+const withKind = (m: Model, key: string, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), key, kind))
+const placement = (id: string, face: 'front' | 'back', on = 'brd_three_panel_1') => ({
   op: 'add_hardware',
   placement: {
     id,
@@ -125,11 +129,11 @@ describe('the table', () => {
   it('has five rows for the three-panel door, with the digest’s sizes and no ″ in a size cell', async () => {
     await open()
     expect(rows().map(written)).toEqual([
-      ['Stiles', '2', '80', '5', '1 3/4'],
+      [STILES, '2', '80', '5', '1 3/4'],
       ['Top rail', '1', '38', '5', '1 3/4'],
       ['Bottom rail', '1', '38', '10', '1 3/4'],
-      ['Middle rails', '2', '38', '5', '1 3/4'],
-      ['Panels', '3', '32 7/8', '19 1/32', '1/2'],
+      [MIDS, '2', '38', '5', '1 3/4'],
+      [PANELS, '3', '32 7/8', '19 1/32', '1/2'],
     ])
     for (const r of rows()) for (const c of [...r.querySelectorAll('td.n')]) expect(c.textContent).not.toContain('″')
     expect(rows().every((r) => r.querySelector('th')!.getAttribute('scope') === 'row')).toBe(true)
@@ -137,13 +141,13 @@ describe('the table', () => {
 
   it('reads a size cell out as the number, not as its stacked pieces', async () => {
     await open()
-    const cells = [...rowOf('Panels').querySelectorAll('td.n')]
+    const cells = [...rowOf(PANELS).querySelectorAll('td.n')]
     expect(cells.map((c) => c.getAttribute('aria-label'))).toEqual(['32 7/8', '19 1/32', '1/2'])
   })
 
   it('writes the notes under each name, in the digest’s words', async () => {
     await open()
-    expect(rowNotes(rowOf('Stiles'))).toEqual([
+    expect(rowNotes(rowOf(STILES))).toEqual([
       'Groove 1/2″ wide, 1/2″ deep on the inside edge',
       'Mortises 1/2″ wide, 3″ deep; see the stile layout below',
     ])
@@ -152,7 +156,7 @@ describe('the table', () => {
       'Tenon 3 3/8″ wide, 3″ long, 1/2″ thick; haunch 1 1/8″ wide, 1/2″ long, at each end',
       'Groove 1/2″ wide, 1/2″ deep along the bottom edge',
     ])
-    expect(rowNotes(rowOf('Panels'))).toEqual([
+    expect(rowNotes(rowOf(PANELS))).toEqual([
       'Glued from 4 strips, grain along the length',
       'Sized for stock cut dry, as in a heated shop in winter; allows 5/16″ for movement, flat-sawn',
       'Pin each panel at mid-height through each stile, so it stays centred and keeps 11/32″ in every groove',
@@ -170,10 +174,10 @@ describe('the table', () => {
 
   it('shows the panels’ warning in orange when the groove is 3/8″ deep, in the digest’s sentence', async () => {
     await open(change(pocket(), numberOps(pocket(), 'groove_d', 0.375)))
-    const warn = rowOf('Panels').querySelector('.rwarn')!
+    const warn = rowOf(PANELS).querySelector('.rwarn')!
     expect(warn.textContent).toBe(SHALLOW)
     expect(warn.textContent).not.toMatch(/sawn:/) // not the engine's connector wording
-    for (const r of rows()) if (r !== rowOf('Panels')) expect(r.querySelector('.rwarn')).toBeNull()
+    for (const r of rows()) if (r !== rowOf(PANELS)) expect(r.querySelector('.rwarn')).toBeNull()
   })
 
   it('has no warning on a door whose panels hold well', async () => {
@@ -185,14 +189,14 @@ describe('the table', () => {
 describe('rows and parts', () => {
   it('clicking a row’s name picks the first part of it and closes the close-up', async () => {
     const { user } = await open()
-    act(() => screenState().set({ joint: { which: 'top', yaw: -32, pitch: 22 }, why: { x: 1, y: 1, stack: [] } }))
+    act(() => screenState().set({ joint: { key: 'top', yaw: -32, pitch: 22 }, why: { x: 1, y: 1, stack: [] } }))
 
-    await user.click(within(rowOf('Panels') as HTMLElement).getByRole('button', { name: 'Panels' }))
-    expect(screenState().pick).toEqual({ part: 'brd_panel' })
+    await user.click(within(rowOf(PANELS) as HTMLElement).getByRole('button', { name: PANELS }))
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_8' })
     expect(screenState().joint).toBeNull()
     expect(screenState().why).toBeNull()
 
-    for (const [name, id] of [['Stiles', 'brd_stile_l'], ['Top rail', 'brd_rail_top'], ['Bottom rail', 'brd_rail_bottom'], ['Middle rails', 'brd_rail_mid']]) {
+    for (const [name, id] of [[STILES, 'brd_three_panel_1'], ['Top rail', 'brd_three_panel_3'], ['Bottom rail', 'brd_three_panel_4'], [MIDS, 'brd_three_panel_6']]) {
       await user.click(within(rowOf(name) as HTMLElement).getByRole('button', { name }))
       expect(screenState().pick).toEqual({ part: id })
     }
@@ -208,21 +212,21 @@ describe('rows and parts', () => {
 
   it('hovering a row sets hoverRow, and leaving clears it; the row is .hot', async () => {
     const { user } = await open()
-    await user.hover(rowOf('Panels'))
+    await user.hover(rowOf(PANELS))
     expect(screenState().hoverRow).toBe('panels')
-    expect(rowOf('Panels').className).toContain('hot')
-    expect(rowOf('Stiles').className).not.toContain('hot')
+    expect(rowOf(PANELS).className).toContain('hot')
+    expect(rowOf(STILES).className).not.toContain('hot')
 
-    await user.hover(rowOf('Stiles'))
+    await user.hover(rowOf(STILES))
     expect(screenState().hoverRow).toBe('stiles')
-    await user.unhover(rowOf('Stiles'))
+    await user.unhover(rowOf(STILES))
     expect(screenState().hoverRow).toBeNull()
     expect(rows().some((r) => r.className.includes('hot'))).toBe(false)
   })
 
-  it('the picked part’s row is .picked, a copy’s too', async () => {
+  it('the picked part’s row is .picked, whichever of its boards is picked', async () => {
     await open()
-    for (const [id, name] of [['brd_panel', 'Panels'], ['brd_panel__1', 'Panels'], ['brd_stile_r', 'Stiles'], ['brd_rail_mid__1', 'Middle rails'], ['brd_rail_top', 'Top rail']]) {
+    for (const [id, name] of [['brd_three_panel_8', PANELS], ['brd_three_panel_9', PANELS], ['brd_three_panel_2', STILES], ['brd_three_panel_7', MIDS], ['brd_three_panel_3', 'Top rail']]) {
       act(() => screenState().set({ pick: { part: id } }))
       expect(rows().filter((r) => r.className.includes('picked')).map((r) => r.querySelector('th button')!.textContent)).toEqual([name])
     }
@@ -236,16 +240,16 @@ describe('rows and parts', () => {
     expect(written(rowOf(name)).slice(0, 2)).toEqual([name, '2'])
 
     await user.click(within(rowOf(name) as HTMLElement).getByRole('button', { name }))
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
     expect(rows().filter((r) => r.className.includes('picked')).map((r) => r.querySelector('th button')!.textContent)).toEqual(['Top rail'])
   })
 
   it('a picked row stays picked while the mouse is on it (the pick wins over hover)', async () => {
     const { user } = await open()
-    act(() => screenState().set({ pick: { part: 'brd_panel' } }))
-    await user.hover(rowOf('Panels'))
-    expect(rowOf('Panels').className).toContain('picked')
-    expect(rowOf('Panels').className).not.toContain('hot')
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_8' } }))
+    await user.hover(rowOf(PANELS))
+    expect(rowOf(PANELS).className).toContain('picked')
+    expect(rowOf(PANELS).className).not.toContain('hot')
   })
 })
 
@@ -256,13 +260,13 @@ describe('after a change', () => {
 
     setWidth('36')
     expect(model().piece!.size[0]).toBe(36)
-    expect(flashed()).toEqual(['Top rail', 'Bottom rail', 'Middle rails', 'Panels'])
-    expect(rowOf('Stiles').className).not.toMatch(/flash/)
+    expect(flashed()).toEqual(['Top rail', 'Bottom rail', MIDS, PANELS])
+    expect(rowOf(STILES).className).not.toMatch(/flash/)
     expect(rowOf('Top rail').className).toMatch(/flash[AB]/)
 
     const strip = stripOf()!
     expect(strip.textContent).toBe(
-      'What changed in the cut list' + 'Top rail: 32″ long (was 38″)' + 'Bottom rail: 32″ long (was 38″)' + 'Middle rails: 32″ long (was 38″)' + 'and 1 more',
+      'What changed in the cut list' + 'Top rail: 32″ long (was 38″)' + 'Bottom rail: 32″ long (was 38″)' + `${MIDS}: 32″ long (was 38″)` + 'and 1 more',
     )
     expect(within(strip).getByText('What changed in the cut list').tagName).toBe('STRONG')
     expect(strip.className).toBe('changed')
@@ -289,8 +293,8 @@ describe('after a change', () => {
     await open()
     setWidth('36')
     expect(written(rowOf('Top rail'))).toEqual(['Top rail', '1', '32', '5', '1 3/4'])
-    expect(written(rowOf('Panels'))[2]).toBe('26 7/8')
-    expect(written(rowOf('Stiles'))[2]).toBe('80')
+    expect(written(rowOf(PANELS))[2]).toBe('26 7/8')
+    expect(written(rowOf(STILES))[2]).toBe('80')
     noNaN()
     await settled()
   })
@@ -299,7 +303,7 @@ describe('after a change', () => {
     await open()
     setWidth('36')
     const spans = [...stripOf()!.querySelectorAll('span')].map((s) => s.textContent)
-    expect(spans).toEqual(['Top rail: 32″ long (was 38″)', 'Bottom rail: 32″ long (was 38″)', 'Middle rails: 32″ long (was 38″)', 'and 1 more'])
+    expect(spans).toEqual(['Top rail: 32″ long (was 38″)', 'Bottom rail: 32″ long (was 38″)', `${MIDS}: 32″ long (was 38″)`, 'and 1 more'])
     expect(hasMore(1)).toBeTruthy()
     await settled()
   })
@@ -364,15 +368,15 @@ describe('the stile layout (story stick)', () => {
     expect([...tables()[1].querySelectorAll('thead th')].map((h) => h.textContent)).toEqual(['Rail', 'Rail edges', 'Mortises'])
     expect(sticks()).toEqual([
       ['Bottom rail', '0 to 10', '2 3/8 to 4 3/4, 7 1/8 to 9 1/2'],
-      ['Middle rail', '28 11/32 to 33 11/32', '28 27/32 to 32 27/32'],
-      ['Middle rail 2', '51 21/32 to 56 21/32', '52 5/32 to 56 5/32'],
+      ['Lock rail', '28 11/32 to 33 11/32', '28 27/32 to 32 27/32'],
+      ['Intermediate rail', '51 21/32 to 56 21/32', '52 5/32 to 56 5/32'],
       ['Top rail', '75 to 80', '75 1/2 to 78 7/8'],
     ])
     expect(tables()[1].textContent).not.toContain('″')
   })
 
   it('says None when every joint is a stub, and the note is only the measure', async () => {
-    const stubs = (['top', 'bottom', 'mid'] as const).reduce((m, w) => withKind(m, w, 'stub'), pocket())
+    const stubs = ['top', 'bottom', 'sec_three_panel_1'].reduce((m, key) => withKind(m, key, 'stub'), pocket())
     await open(stubs)
     expect(sticks().map((r) => r[2])).toEqual(['None', 'None', 'None', 'None'])
     expect(cut().querySelector('.layn')!.textContent).toBe('Inches up from the bottom of each stile.')
@@ -425,13 +429,13 @@ describe('the hardware list', () => {
       placement: {
         id: 'hwp_edge',
         type: { kind: 'edge_pull', name: 'Edge pull', size: [3.5, 1, 0.125], unit_cost: null, supplier: null },
-        on: 'brd_stile_r',
+        on: 'brd_three_panel_2',
         face: 'right',
         u: { from: 'min', dist: 36 },
         v: { from: 'min', dist: 0.875 },
       },
     }
-    await open(change(pocket(), [placement('hwp_a', 'front'), edge, placement('hwp_b', 'front', 'brd_stile_r')]))
+    await open(change(pocket(), [placement('hwp_a', 'front'), edge, placement('hwp_b', 'front', 'brd_three_panel_2')]))
     const hrows = [...hwTable()!.querySelectorAll('tbody tr')]
     expect(hrows.map((r) => [r.querySelector('th button')!.textContent, r.children[1].textContent, r.children[2].textContent])).toEqual([
       [CUP, '2', 'Left stile, front; Right stile, front'],
@@ -442,7 +446,7 @@ describe('the hardware list', () => {
   it('clicking a hardware row picks its first piece and closes the close-up; the row is .picked', async () => {
     const m = change(pocket(), [placement('hwp_cup_front', 'front'), placement('hwp_cup_back', 'back')])
     const { user } = await open(m)
-    act(() => screenState().set({ joint: { which: 'top', yaw: -32, pitch: 22 }, why: { x: 1, y: 1, stack: [] } }))
+    act(() => screenState().set({ joint: { key: 'top', yaw: -32, pitch: 22 }, why: { x: 1, y: 1, stack: [] } }))
 
     await user.click(within(hwTable() as HTMLElement).getByRole('button', { name: CUP }))
     expect(screenState().pick).toEqual({ hw: 'hwp_cup_front' })
@@ -452,7 +456,7 @@ describe('the hardware list', () => {
 
     act(() => screenState().set({ pick: { hw: 'hwp_cup_back' } }))
     expect(hwTable()!.querySelector('tbody tr')!.className).toContain('picked')
-    act(() => screenState().set({ pick: { part: 'brd_stile_l' } }))
+    act(() => screenState().set({ pick: { part: 'brd_three_panel_1' } }))
     expect(hwTable()!.querySelector('tbody tr')!.className).not.toContain('picked')
   })
 

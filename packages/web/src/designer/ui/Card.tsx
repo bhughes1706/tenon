@@ -11,8 +11,8 @@ import type { Model } from '@tenon/core'
 import { Select } from '../../ui/kit.js'
 import { useSpecies } from '../../lib/speciesApi.js'
 import { lower, sentence } from '../model/cutView.js'
-import { railOf } from '../model/door.js'
-import type { Door, DoorPart, RailWhich } from '../model/door.js'
+import { closeUpRail, groupOf } from '../model/door.js'
+import type { Door, DoorPart } from '../model/door.js'
 import { speciesOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
@@ -76,20 +76,21 @@ function Wood({ data, door }: { data: DesignerData; door: Door }) {
   )
 }
 
-// Where a part sits on the door, in the digest's words; a copy says it is one.
+// Where a part sits on the door, in the digest's words. A middle rail is one of the rails evenly
+// spaced across the whole door (its root split); the screen has no words yet for other dividers.
 function placeOf(door: Door, part: DoorPart): string {
-  const copy = part.copyOf !== null
   switch (part.role) {
     case 'stile':
       return part.which === 'right' ? PLACES.right : PLACES.left
     case 'rail': {
-      if (part.which !== 'mid') return part.which === 'bottom' ? PLACES.bottom : PLACES.top
-      const n = door.nums.mid_rails ?? railOf(door, 'mid')?.ids.length ?? 1
-      const where = `${n} middle rail${n === 1 ? '' : 's'}, spaced evenly between the bottom and top rails.`
-      return where + (copy ? ' This one is a copy: a change here changes all of them.' : '')
+      if (part.which !== 'divider') return part.which === 'bottom' ? PLACES.bottom : PLACES.top
+      const root = door.block.type === 'frame' ? door.block.root : null
+      if (!root || part.section !== root.id || root.split?.spacing.kind !== 'even') return ''
+      const n = root.split.dividers.length
+      return `${n} middle rail${n === 1 ? '' : 's'}, spaced evenly between the bottom and top rails.`
     }
     case 'panel':
-      return PLACES.panel + (copy ? ' This one is a copy: a change here changes every panel.' : '')
+      return PLACES.panel
     case 'slab':
       return PLACES.slab
     default:
@@ -101,10 +102,11 @@ function placeOf(door: Door, part: DoorPart): string {
 function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; model: Model; door: Door; part: DoorPart; readOnly: boolean }) {
   const { board } = part
   const wood = sentence(woodOf(data, board.species))
-  const thick = part.role === 'panel' || part.role === 'other' ? board.dims.t : door.size[2]
+  const thick = part.role === 'stile' || part.role === 'rail' || part.role === 'mullion' || part.role === 'slab' ? door.size[2] : board.dims.t
   const sub = `${wood}, ${inT(thick)} thick${part.role === 'panel' ? `, ${board.sawn === 'quarter' ? 'quartersawn' : 'flat-sawn'}` : ''}`
   const place = placeOf(door, part)
   const source = door.partById[part.source]?.board ?? board
+  const group = groupOf(door, part.id)
   return (
     <section className="card">
       <Head title={part.name} link={WHOLE_DOOR} />
@@ -112,9 +114,9 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
       {place && <p className="place">{place}</p>}
       {!readOnly && (
         <>
-          {part.role === 'rail' && part.which && <RailCard model={model} door={door} which={part.which as RailWhich} />}
+          {part.role === 'rail' && group && <RailCard model={model} door={door} group={group.key} />}
           {part.role === 'slab' && <Strips board={source} />}
-          {part.role === 'panel' && <PanelCard data={data} door={door} />}
+          {part.role === 'panel' && <PanelCard data={data} part={part} />}
           <NoteEditor door={door} partId={part.id} />
         </>
       )}
@@ -161,8 +163,8 @@ export function Card({ readOnly }: { readOnly: boolean }) {
   const { model, door } = data
   if (!model) return null
 
-  if (door && joint && railOf(door, joint.which)) {
-    return <JointCard data={data} model={model} door={door} which={joint.which} readOnly={readOnly} />
+  if (door && joint && closeUpRail(door, joint.key)) {
+    return <JointCard data={data} model={model} door={door} group={joint.key} readOnly={readOnly} />
   }
   const hw = pick && 'hw' in pick ? pick.hw : null
   if (door && hw && model.hardware.some((h) => h.id === hw)) return <HardwareCard model={model} door={door} id={hw} readOnly={readOnly} />

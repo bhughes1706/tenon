@@ -1,7 +1,7 @@
-// The stile's story stick (digest §5): every rail with the edges it spans and the mortises it
-// needs, measured up from the bottom of the stile. The rail edges are the rail boards' own
-// extents; the mortises are the tenon bands of the engine's joint layout (jointLayout). Pure: no
-// React. The screen writes the numbers with frac and says "None" for a row with no mortises.
+// The stile's story stick (digest §5): every rail into the stiles with the edges it spans and the
+// mortises it needs, measured up from the bottom of the stile. The rail edges are the rail boards'
+// own extents; the mortises are the tenon bands of the engine's joint layout (jointLayout). Pure:
+// no React. The screen writes the numbers with frac and says "None" for a row with no mortises.
 
 import type { Model } from '@tenon/core'
 import type { Door } from './door.js'
@@ -21,10 +21,11 @@ export function storyStick(model: Model, door: Door): { note: string; rows: Stic
   const stileGroove = grooveOf(door.stileL ? door.partById[door.stileL]?.board : undefined)?.depth ?? 0
 
   const rows: StickRow[] = []
-  for (const rail of door.rails) {
-    for (const id of rail.ids) {
+  for (const rail of door.groups) {
+    for (const [i, id] of rail.ids.entries()) {
       const part = door.partById[id]
-      if (!part) continue
+      // Only a rail into the stiles is on the stile's stick (a rail between mullions isn't).
+      if (!part || model.joints.find((j) => j.id === rail.joints[i].left)?.a !== door.stileL) continue
       const end = railEnd(model, door, rail, id)
       // A mortise is cut deeper than the groove; a stub tenon only fills the groove, a butt joint
       // has nothing to receive. A loose tenon is always mortised into both boards.

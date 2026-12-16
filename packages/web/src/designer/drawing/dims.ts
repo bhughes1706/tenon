@@ -19,8 +19,8 @@
 
 import { fitPanel, hardwareBox, localAxisAlong, worldAABB } from '@tenon/core'
 import type { Board, CutlistSpecies, Explain, ExplainTerm, Model, Op, Vec3 } from '@tenon/core'
-import { railOf } from '../model/door.js'
-import type { Door, DoorPart, DoorRail, RailWhich } from '../model/door.js'
+import { closeUpRail, groupOf, groupWord, panelBeside } from '../model/door.js'
+import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { frac, r32 } from '../model/inches.js'
 import { haunchDepth, railEnd } from '../model/joinery.js'
 import { bearingWhy, haunchWhy, railLengthWhy, whyForAxis } from '../model/why.js'
@@ -61,7 +61,6 @@ const AXES = ['x', 'y', 'z'] as const
 const DIM_KEYS = ['l', 'w', 't'] as const
 const DIM_WORDS = ['length', 'width', 'thickness'] as const
 const ZERO: Vec3 = [0, 0, 0]
-const RAIL_NAMES: Record<RailWhich, string> = { top: 'Top rail', bottom: 'Bottom rail', mid: 'Middle rail' }
 
 // Where hardware is measured from (the mockup's DOOR_EDGE).
 const DOOR_EDGE: Record<0 | 1, Record<'min' | 'max', string>> = {
@@ -198,7 +197,7 @@ function endLabel(rail: DoorRail | undefined, tok: NumTok): Label | null {
 function railDims(model: Model, explain: Explain, door: Door, part: DoorPart, box: Box, rightEdge: number): Dim[] {
   const ax = explain[part.id]?.x
   if (ax?.rule !== 'span') return boardDims(model, explain, door, part.board, box)
-  const rail = door.rails.find((r) => r.ids.includes(part.id))
+  const rail = groupOf(door, part.id) ?? undefined
   const why = railLengthWhy(model, explain, door, part.id)
   const toks = why.tokens.filter((t): t is NumTok => t.t === 'num')
   const engagements = ax.terms.filter((t): t is Engagement => t.kind === 'engagement')
@@ -226,7 +225,7 @@ function railDims(model: Model, explain: Explain, door: Door, part: DoorPart, bo
   if (ends.lo.label || ends.hi.label) {
     out.push(dimOf('rail-length', [x0, ye, zf], [x1, ye, zf], off, 1, follows(why.result, `${part.name} length`, why)))
   }
-  const width = sizeLabel(model, explain, door, part.board, 1, `${RAIL_NAMES[rail?.which ?? 'top']} width`)
+  const width = sizeLabel(model, explain, door, part.board, 1, `${rail ? groupWord(rail) : 'Top rail'} width`)
   out.push(dimOf('rail-width', [rightEdge, box.min[1], zf], [rightEdge, box.max[1], zf], [1, 0, 0], 0, width))
   return out
 }
@@ -323,6 +322,9 @@ export function doorDims(model: Model, door: Door | null, explain: Explain, pick
         }
         case 'panel':
           return panelDims(model, explain, door, part, box)
+        case 'mullion':
+        case 'glass':
+        case 'stop':
         case 'other':
           return boardDims(model, explain, door, part.board, box)
         case 'slab':
@@ -350,16 +352,18 @@ const DEEP = ['mt', 'twin', 'loose']
 export function jointDims(
   model: Model,
   door: Door,
-  which: RailWhich,
+  key: string,
   mode: JointMode,
   scene: JointScene,
   species: Record<string, CutlistSpecies>,
   swing: number,
 ): Dim[] {
-  const rail = railOf(door, which)
-  const stile = door.stileL ? door.partById[door.stileL] : undefined
+  const rail = closeUpRail(door, key)
+  const joint = rail && model.joints.find((j) => j.id === rail.joints[0]?.left)
+  const stile = joint ? door.partById[joint.a] : undefined // what the rail's left end goes into
   const railPart = rail ? door.partById[rail.ids[0]] : undefined
   if (door.kind !== 'frame' || !rail || !stile || !railPart) return []
+  const { which } = rail
 
   const m = scene.meta
   const S = stile.box
@@ -385,7 +389,6 @@ export function jointDims(
 
   // The tenon, centred where rail and stile overlap across the thickness (as jointScene draws it).
   const end = railEnd(model, door, rail)
-  const joint = model.joints.find((j) => j.id === rail.joints.left)
   if (end && joint) {
     const { lay } = end
     const mid = (Math.max(R.min[2], S.min[2]) + Math.min(R.max[2], S.max[2])) / 2
@@ -415,13 +418,13 @@ export function jointDims(
     // The haunch, up the rail's end at its tip. Left out when the model doesn't say how long it
     // runs, as jointScene leaves it out.
     const hd = haunchDepth(end)
-    if (lay.haunchBand && hd !== null && which !== 'mid') {
+    if (lay.haunchBand && hd !== null && which !== 'divider') {
       const [h0, h1] = lay.haunchBand
-      const key = `haunch:${which}`
+      const hkey = `haunch:${which}`
       const label: Label =
         rail.haunchLen !== null
-          ? yours(h1 - h0, 'Haunch width', key)
-          : { ...follows(h1 - h0, 'Haunch width', haunchWhy(model, door, which)), key }
+          ? yours(h1 - h0, 'Haunch width', hkey)
+          : { ...follows(h1 - h0, 'Haunch width', haunchWhy(model, door, which)), key: hkey }
       out.push(dimOf('haunch-width', [sw - hd, h0, zt], [sw - hd, h1, zt], [-1, 0, 0], 0, label, { stepper: STEPPER.haunch }))
     }
   }
@@ -435,7 +438,7 @@ export function jointDims(
   const stileW = ownSize(model, stile.board, 0, 'Stile width')
   out.push(dimOf('stile-width', [sx0, m.sy1, S.min[2]], [m.sIn, m.sy1, S.min[2]], [0, 1, 0], 1, stileW))
 
-  const panel = door.panelSource ? door.partById[door.panelSource] : undefined
+  const panel = panelBeside(door, railPart.id) // the one jointScene draws
   const pEnd = which !== 'bottom' ? m.sy0 : m.sy1
   const pOff: Vec3 = [0, which !== 'bottom' ? -1 : 1, 0]
   const PZ = panel ? [panel.box.min[2], panel.box.max[2]] : null

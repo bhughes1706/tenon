@@ -45,7 +45,7 @@ const chips = () => within(stage()).queryAllByRole('button', { name: /\. Click t
 const faces = () => [...stage().querySelectorAll<SVGPathElement>('path[data-part]')]
 const face = (part: string, axis: number, sign: number) =>
   stage().querySelector<SVGPathElement>(`path[data-part="${part}"][data-axis="${axis}"][data-sign="${sign}"]`)!
-const stileFront = () => face('brd_stile_l', 2, 1)
+const stileFront = () => face('brd_three_panel_1', 2, 1)
 
 // The tray's items, as [name, note]; one by its name.
 const items = () => within(tray()).queryAllByRole('button')
@@ -158,12 +158,12 @@ describe('the tray (digest §1.6)', () => {
 
   it('pressing an item, or Enter on one, leaves the close-up and keeps the pick', async () => {
     const { user } = await open()
-    await user.click(face('brd_rail_top', 2, 1))
+    await user.click(face('brd_three_panel_3', 2, 1))
     act(() => openJoint('top'))
     expect(screenState().joint).not.toBeNull()
     await user.pointer({ keys: '[MouseLeft>]', target: item('Knob') })
     expect(screenState().joint).toBeNull()
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
     await user.pointer({ keys: '[/MouseLeft]', target: item('Knob') })
     expect(pressed()).toEqual(['Knob'])
 
@@ -183,7 +183,7 @@ describe('placing (digest §2.12)', () => {
     expect(p).toEqual({
       id: expect.stringMatching(/^hwp_/),
       type: CUP,
-      on: 'brd_stile_l',
+      on: 'brd_three_panel_1',
       face: 'front',
       u: { from: 'min', dist: 2.5 },
       v: { from: 'min', dist: 40 },
@@ -224,7 +224,7 @@ describe('placing (digest §2.12)', () => {
     expect(api.applyModelOps).toHaveBeenCalledTimes(1)
   })
 
-  it('a click on a panel or on a copy is refused in the engine’s words, without its locator, and disarms', async () => {
+  it('a click on a panel is refused in the engine’s words, without its locator, and disarms', async () => {
     const { user, api } = await open()
     // The engine's refusal of hardware on that board: where it is on doesn't change it.
     const LOCATOR = 'ops[0] (add_hardware): '
@@ -235,8 +235,8 @@ describe('placing (digest §2.12)', () => {
       return raw.slice(LOCATOR.length)
     }
     for (const [part, says] of [
-      ['brd_panel', /^Panel is a floating panel\. Hardware goes on a stile/],
-      ['brd_rail_mid__1', /^Middle rail 2 is copy 1 of Middle rail; change Middle rail instead\./],
+      ['brd_three_panel_8', /^Panel, bottom section is a floating panel\. Hardware goes on a stile/],
+      ['brd_three_panel_10', /^Panel, top section is a floating panel\. Hardware goes on a stile/],
     ] as const) {
       await user.click(item('Flush cup pull'))
       const target = face(part, 2, 1)
@@ -272,7 +272,7 @@ describe('placing (digest §2.12)', () => {
     expect(stileFront().getAttribute('fill')).not.toBe(DROP_FILL)
     expect(pressed()).toEqual([]) // a drag doesn't arm
     expect(model().hardware).toEqual([
-      { id: expect.stringMatching(/^hwp_/), type: CUP, on: 'brd_stile_l', face: 'front', u: { from: 'min', dist: 2.5 }, v: { from: 'min', dist: 40 } },
+      { id: expect.stringMatching(/^hwp_/), type: CUP, on: 'brd_three_panel_1', face: 'front', u: { from: 'min', dist: 2.5 }, v: { from: 'min', dist: 40 } },
     ])
     expect(screenState().pick).toEqual({ hw: model().hardware[0].id })
     await settled()
@@ -312,8 +312,8 @@ describe('the hardware card (digest §4.6)', () => {
     const at = (on: string, u: number, id = makeHardwarePlacementId()): HardwarePlacement => ({
       id, type: CUP, on, face: 'front', u: { from: u < 21 ? 'min' : 'max', dist: u < 21 ? u : 42 - u }, v: { from: 'min', dist: 7 },
     })
-    const cup = at('brd_stile_l', 2.5)
-    const other = at('brd_stile_r', 39.5)
+    const cup = at('brd_three_panel_1', 2.5)
+    const other = at('brd_three_panel_2', 39.5)
     const m = change(pocket(), [{ op: 'add_hardware', placement: cup }, { op: 'add_hardware', placement: other }])
     const evaluated = evaluateRules(m).model
     const expected = hardwareWarnings({ ...evaluated, hardware: [cup] })

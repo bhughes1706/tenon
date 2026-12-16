@@ -5,11 +5,13 @@
 // applyOps, and every board whose box moved is lit, the rules' copies included. To those are
 // added the boards that follow the number by a link (a groove depth moves no box), a mirror
 // following its source's links (its dims and grooves are its source's), and both boards of every
-// joint that follows it (a tenon thickness). Worked out once per model object.
+// joint that follows it (a tenon thickness). The middle rails' count ('mid_rails', the numbers
+// column's row) is no number: it is nudged as the column's + changes it, by a layout edit. Worked
+// out once per model object.
 
-import { applyOps, validateOps, worldAABB } from '@tenon/core'
-import type { Board, Model } from '@tenon/core'
-import { numberOps } from './doorOps.js'
+import { applyOps, randomIds, SHOP_DEFAULTS, validateOps, worldAABB } from '@tenon/core'
+import type { Board, Model, Op } from '@tenon/core'
+import { midRailCount, midRailsOps, numberOps } from './doorOps.js'
 
 const NUDGE = 1 / 16 // in
 const MOVED = 1e-9 // in
@@ -46,8 +48,10 @@ function findParts(model: Model, key: string): string[] {
   return model.boards.filter((b) => used.has(b.id)).map((b) => b.id)
 }
 
-// The number's value now: one of the piece's sizes (size.0–2) or a named number.
+// The number's value now: one of the piece's sizes (size.0–2), the middle rails' count, or a
+// named number.
 function valueOf(model: Model, key: string): number | undefined {
+  if (key === MID_RAILS) return midRailCount(model) ?? undefined
   const size = /^size\.([012])$/.exec(key)
   if (size) return model.piece?.size[Number(size[1])]
   return model.piece?.numbers.find((n) => n.name === key)?.value
@@ -61,13 +65,19 @@ export const isCount = (model: Model, key: string): boolean =>
 function nudged(model: Model, key: string): Set<string> {
   const now = valueOf(model, key)
   if (now === undefined) return new Set()
-  const step = isCount(model, key) ? 1 : NUDGE
+  const step = key === MID_RAILS || isCount(model, key) ? 1 : NUDGE
   for (const value of [now + step, now - step]) {
-    const checked = validateOps(numberOps(model, key, value), model)
+    const checked = validateOps(opsFor(model, key, value), model)
     if (!checked.ok) continue
     return movedBoards(model, applyOps(model, checked.ops).model)
   }
   return new Set()
+}
+
+const MID_RAILS = 'mid_rails'
+
+function opsFor(model: Model, key: string, value: number): Op[] {
+  return key === MID_RAILS ? midRailsOps(model, value, SHOP_DEFAULTS, randomIds) : numberOps(model, key, value)
 }
 
 function movedBoards(before: Model, after: Model): Set<string> {

@@ -4,7 +4,7 @@ import { fitPanel, makeEmptyModel } from '@tenon/core'
 import type { HardwarePlacement, Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import type { ModelMeta } from '../../lib/jobsApi.js'
-import { readDoor } from '../model/door.js'
+import { railOf, readDoor } from '../model/door.js'
 import { frac } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { SPECIES, starter, SWING } from './fixtures.js'
@@ -158,6 +158,9 @@ afterEach(() => {
 })
 
 const hardwareNow = (id: string) => model().hardware.find((h) => h.id === id)!
+// The cut rows of the middle rails and the panels, by the names of the parts each holds.
+const MIDS = 'Lock rail, Intermediate rail'
+const PANELS = 'Panel, bottom section, Panel, middle section, Panel, top section'
 
 describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door from the same style', () => {
   it('walks every step through the screen, and the engine accepts each one', async () => {
@@ -169,7 +172,7 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     await user.click(within(stage()).getByRole('button', { name: 'Doors shelf' }))
     const shelf = await screen.findByRole('dialog', { name: 'Doors shelf' })
     // The empty piece itself becomes the door (no second piece is made).
-    await waitFor(() => expect(within(shelf).getAllByRole('button', { name: START })).toHaveLength(3))
+    await waitFor(() => expect(within(shelf).getAllByRole('button', { name: START })).toHaveLength(9)) // the nine starters
     const three = within(shelf).getByRole('img', { name: 'Three-panel door, front view' }).closest('.item') as HTMLElement
     await user.click(within(three).getByRole('button', { name: START }))
 
@@ -193,13 +196,13 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
       'Height, 80″. Click to change.',
       'Thickness, 1 3/4″. Click to change.',
     ])
-    await user.click(facePath('brd_rail_bottom', 2, 1))
+    await user.click(facePath('brd_three_panel_4', 2, 1))
     expect(title()).toBe('Bottom rail')
     const pressedJoints = () =>
       [...card().querySelectorAll('.jb')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.querySelector('.jl')!.textContent)
     expect(pressedJoints()).toEqual(['Double tenons'])
     expect(says('Middle rails')).toBe('Middle rails, 2. Click to change.')
-    expect(written('Panels')[0]).toBe('3')
+    expect(written(PANELS)[0]).toBe('3')
     expect(readDoor(model())!.panels).toHaveLength(3)
 
     await type(user, 'Height', '84')
@@ -213,20 +216,20 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     await type(user, 'Width', '36')
     expect(written('Top rail').slice(0, 2)).toEqual(['1', '32'])
     expect(written('Bottom rail').slice(0, 2)).toEqual(['1', '32'])
-    expect(written('Middle rails').slice(0, 2)).toEqual(['2', '32'])
-    expect(written('Panels').slice(0, 2)).toEqual(['3', '26 7/8'])
+    expect(written(MIDS).slice(0, 2)).toEqual(['2', '32'])
+    expect(written(PANELS).slice(0, 2)).toEqual(['3', '26 7/8'])
     expect(strip()!.textContent).toBe(
       'What changed in the cut list' +
         'Top rail: 32″ long (was 38″)' +
         'Bottom rail: 32″ long (was 38″)' +
-        'Middle rails: 32″ long (was 38″)' +
+        `${MIDS}: 32″ long (was 38″)` +
         'and 1 more',
     )
     expect(screenState().changed!.items).toEqual([
       'Top rail: 32″ long (was 38″)',
       'Bottom rail: 32″ long (was 38″)',
-      'Middle rails: 32″ long (was 38″)',
-      'Panels: 26 7/8″ long (was 32 7/8″)',
+      `${MIDS}: 32″ long (was 38″)`,
+      `${PANELS}: 26 7/8″ long (was 32 7/8″)`,
     ])
     await settled()
 
@@ -235,7 +238,7 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     await waitFor(() => expect(within(tray()).getAllByRole('button').length).toBeGreaterThan(0))
     const hangers: string[] = []
     for (const along of [0.15, 0.85]) {
-      const hanger = await place(user, 'Pocket door hanger', ['brd_rail_top', 1, 1], along)
+      const hanger = await place(user, 'Pocket door hanger', ['brd_three_panel_3', 1, 1], along)
       expect(sub()).toBe('On the top rail, top edge')
       await typeDistance(user, /^From the (left|right) edge of the door, .*Click to change\.$/, '6')
       hangers.push(hanger.id)
@@ -248,7 +251,7 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
 
     //    Flush cup pulls on the leading stile's front and back at 36″: clicked on its front, the
     //    height typed, then put on the back with the card's button.
-    const cup = await place(user, 'Flush cup pull', ['brd_stile_r', 2, 1])
+    const cup = await place(user, 'Flush cup pull', ['brd_three_panel_2', 2, 1])
     await typeDistance(user, /^From the bottom of the door, .*Click to change\.$/, '36')
     expect(places()[0]).toBe('36″ up from the bottom of the door, 2 1/2″ from the right edge of the door.')
     await user.click(within(card()).getByRole('button', { name: 'Put one on the other face too' }))
@@ -256,12 +259,12 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     expect(await screen.findByText('Put a flush cup pull on the back face too, in the same place.')).toBeTruthy()
     const cups = model().hardware.filter((h) => h.type.kind === 'flush_pull')
     expect(cups.map((h) => [h.on, h.face, h.u, h.v])).toEqual([
-      ['brd_stile_r', cup.face, { from: 'max', dist: 2.5 }, { from: 'min', dist: 36 }],
-      ['brd_stile_r', cup.face === 'front' ? 'back' : 'front', { from: 'max', dist: 2.5 }, { from: 'min', dist: 36 }],
+      ['brd_three_panel_2', cup.face, { from: 'max', dist: 2.5 }, { from: 'min', dist: 36 }],
+      ['brd_three_panel_2', cup.face === 'front' ? 'back' : 'front', { from: 'max', dist: 2.5 }, { from: 'min', dist: 36 }],
     ])
 
     //    An edge pull on the leading stile's edge.
-    await place(user, 'Edge pull', ['brd_stile_r', 0, 1])
+    await place(user, 'Edge pull', ['brd_three_panel_2', 0, 1])
     expect(sub()).toBe('On the right stile, right edge')
     await settled()
 
@@ -279,7 +282,7 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     expect(api.docs.get(id)!.hardware).toEqual(model().hardware)
 
     // 5. The panels in the cut list: glued from 4 strips, with 5/16″ allowed for movement.
-    expect(rowNotes('Panels')).toEqual(
+    expect(rowNotes(PANELS)).toEqual(
       expect.arrayContaining(['Glued from 4 strips, grain along the length', expect.stringMatching(/allows 5\/16″ for movement/)]),
     )
 
@@ -306,18 +309,20 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     expect(model().piece!.size).toEqual([15, 30, 0.75])
     const nums = Object.fromEntries(model().piece!.numbers.map((n) => [n.name, n.value]))
     expect(nums).toMatchObject({
-      stile_w: 2.25, top_rail_w: 2.25, bottom_rail_w: 2.75, mid_rail_w: 2.25, mid_rails: 1,
+      stile_w: 2.25, top_rail_w: 2.25, bottom_rail_w: 2.75, mid_rail_w: 2.25,
       panel_t: 0.25, groove_d: 0.375, groove_w: 0.25, tenon_len: 1.25, tenon_t: 0.25,
     })
-    //    Rails 13 long: the top, the bottom and one middle rail.
-    expect(cutRows().map(rowName)).toEqual(['Stiles', 'Top rail', 'Bottom rail', 'Middle rail', 'Panels'])
+    //    Rails 13 long: the top, the bottom and one middle rail (on a door this short, "Middle rail").
+    const door = readDoor(model())!
+    expect(railOf(door, 'sec_three_panel_1')!.ids).toHaveLength(1)
+    const panels = 'Panel, lower section, Panel, upper section'
+    expect(cutRows().map(rowName)).toEqual(['Left stile, Right stile', 'Top rail', 'Bottom rail', 'Middle rail', panels])
     for (const rail of ['Top rail', 'Bottom rail', 'Middle rail']) expect(written(rail).slice(0, 2)).toEqual(['1', '13'])
     //    Two panels, each cut to the blank the engine fits.
-    const door = readDoor(model())!
     expect(door.panels).toHaveLength(2)
-    const panel = door.partById[door.panelSource!].board
+    const panel = door.partById[door.panels[0]].board
     const blank = fitPanel(panel, SPECIES[panel.species], SWING)
-    expect(written('Panels')).toEqual(['2', frac(blank.l).s, frac(blank.w).s, frac(0.25).s])
+    expect(written(panels)).toEqual(['2', frac(blank.l).s, frac(blank.w).s, frac(0.25).s])
     //    The bottom rail is still on double tenons.
     await user.click(within(cut()).getByRole('button', { name: 'Bottom rail' }))
     expect(title()).toBe('Bottom rail')

@@ -19,7 +19,7 @@ const PHONE = '(max-width: 767px)'
 const CUP: HardwarePlacement = {
   id: 'hwp_cup',
   type: STARTER_HARDWARE.find((t) => t.kind === 'flush_pull')!,
-  on: 'brd_stile_r',
+  on: 'brd_three_panel_2',
   face: 'front',
   u: { from: 'max', dist: 2.5 },
   v: { from: 'min', dist: 36 },
@@ -75,7 +75,7 @@ async function open(model: Model = pocket()) {
   // The first test of the file waits for the designer chunk to load cold.
   await screen.findByRole('heading', { level: 1, name: 'Pocket door' }, { timeout: 5000 })
   await waitFor(() => expect(store().loading).toBe(false))
-  await waitFor(() => expect(faces('brd_rail_top').length).toBeGreaterThan(0))
+  await waitFor(() => expect(faces('brd_three_panel_3').length).toBeGreaterThan(0))
   return harness
 }
 
@@ -179,7 +179,7 @@ describe('the designer on a phone', () => {
     expect(within(cut).queryByRole('heading', { name: 'Hardware' })).toBeNull()
     expect(screen.queryByText(/Drag hardware/)).toBeNull()
 
-    await user.click(faces('brd_rail_top')[0])
+    await user.click(faces('brd_three_panel_3')[0])
     expect(stage().querySelector('.hint')!.textContent).toBe(
       'Drag to turn the door. The round buttons at the ends of the rail show its joint up close.',
     )
@@ -204,9 +204,9 @@ describe('the designer on a phone', () => {
 
   it('a picked rail shows its sizes and its card, with no joint choices, steppers or note editor', async () => {
     const { user } = await open()
-    await user.click(faces('brd_rail_top')[0])
+    await user.click(faces('brd_three_panel_3')[0])
 
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
     expect(title()).toBe('Top rail')
     expect(card().querySelector('.sub')!.textContent).toBe('White oak, 1 3/4″ thick')
     expect(card().querySelector('.place')!.textContent).toBe('Runs between the stiles, at the top of the door.')
@@ -226,9 +226,9 @@ describe('the designer on a phone', () => {
   it('a picked middle rail, panel and stile: no stepper, choice or note editor on any of them', async () => {
     const { user } = await open()
     for (const [part, name] of [
-      ['brd_rail_mid', 'Middle rail'],
-      ['brd_panel', 'Panel'],
-      ['brd_stile_l', 'Left stile'],
+      ['brd_three_panel_6', 'Lock rail'],
+      ['brd_three_panel_8', 'Panel, bottom section'],
+      ['brd_three_panel_1', 'Left stile'],
     ] as const) {
       await user.click(faces(part)[0])
       expect(title()).toBe(name)
@@ -261,10 +261,10 @@ describe('the designer on a phone', () => {
 
   it('a joint up close: its facts, with no choices and no steppers', async () => {
     const { user } = await open()
-    await user.click(faces('brd_rail_top')[0])
+    await user.click(faces('brd_three_panel_3')[0])
     await user.click(within(stage()).getAllByRole('button', { name: 'See the top rail joint up close' })[0])
 
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(title()).toBe('Top rail into the left stile')
     expect(cardButtons()).toEqual(['Back to the whole door'])
     expect(within(card()).queryByRole('group')).toBeNull()
@@ -282,7 +282,7 @@ describe('the designer on a phone', () => {
     await user.click(within(within(stage()).getByRole('group', { name: 'View' })).getByRole('button', { name: 'Front' }))
     expect(screenState().view).toEqual({ yaw: 0, pitch: 0 })
 
-    const target = faces('brd_rail_top')[0]
+    const target = faces('brd_three_panel_3')[0]
     await user.pointer([
       { keys: '[MouseLeft>]', target, coords: { clientX: 300, clientY: 300 } },
       { target, coords: { clientX: 320, clientY: 300 } },
@@ -294,7 +294,7 @@ describe('the designer on a phone', () => {
 
     const cut = within(side()).getByRole('region', { name: "What you'll cut" })
     await user.click(within(cut).getByRole('button', { name: 'Bottom rail' }))
-    expect(screenState().pick).toEqual({ part: 'brd_rail_bottom' })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_4' })
     expect(title()).toBe('Bottom rail')
     expect(store().undoStack).toHaveLength(0)
   })

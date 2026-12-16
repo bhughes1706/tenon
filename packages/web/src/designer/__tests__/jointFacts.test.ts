@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import type { Model } from '@tenon/core'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
+import type { Door, JointKind } from '../model/door.js'
 import { haunchOps, jointKindOps, numberOps, panelOps, throughOps } from '../model/doorOps.js'
 import { jointFacts } from '../model/jointFacts.js'
 import type { Fact } from '../model/jointFacts.js'
 import { change, SPECIES, SWING, starter } from './fixtures.js'
+
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
 // The close-up's "What you see" facts (digest §3.8), on the three-panel door: tenons 3″ × 1/2″ in
 // 1 3/4″ stock, groove 1/2″, panels 1/2″ with the grain across the door.
@@ -15,11 +17,11 @@ const must = <T>(v: T | null | undefined): T => {
   return v
 }
 const doorOf = (m: Model): Door => must(readDoor(m))
-const factsOf = (m: Model, which: RailWhich): Fact[] => jointFacts(m, doorOf(m), which, SPECIES, SWING)
+const factsOf = (m: Model, which: string): Fact[] => jointFacts(m, doorOf(m), which, SPECIES, SWING)
 const fact = (facts: Fact[], k: string): Fact => must(facts.find((f) => f.k === k))
 const keys = (facts: Fact[]): string[] => facts.map((f) => f.k)
 const withNumber = (m: Model, key: string, value: number): Model => change(m, numberOps(m, key, value))
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
+const withKind = (m: Model, which: string, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
 
 describe('jointFacts: the top rail, a tenon with a haunch', () => {
   const facts = factsOf(starter('Three-panel door'), 'top')
@@ -65,7 +67,7 @@ describe('jointFacts: the bottom rail, double tenons', () => {
 })
 
 describe('jointFacts: the middle rail has no haunch and no end of the stile', () => {
-  const facts = factsOf(starter('Three-panel door'), 'mid')
+  const facts = factsOf(starter('Three-panel door'), MID)
   it('lists a tenon and nothing about a haunch', () => {
     expect(fact(facts, 'Tenon').v).toBe('4″ wide, 3″ long, 1/2″ thick')
     expect(keys(facts)).not.toContain('Haunch')
@@ -146,7 +148,7 @@ describe('jointFacts: the panel in its groove', () => {
 
 describe('jointFacts: a haunch with no groove to say how long it is', () => {
   const base = starter('Three-panel door')
-  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_stile_l' ? { ...b, edge_grooves: [] } : b)) }
+  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_three_panel_1' ? { ...b, edge_grooves: [] } : b)) }
 
   it('leaves the haunch’s length out of the haunch and the end of the stile', () => {
     const facts = factsOf(bare, 'top')
@@ -162,7 +164,7 @@ describe('jointFacts: a haunch with no groove to say how long it is', () => {
 
   it('the joint’s own haunch depth is still used', () => {
     const joints = bare.joints.map((j) =>
-      j.type === 'mortise_tenon' && j.id.startsWith('jnt_top') ? { ...j, params: { ...j.params, haunch_depth: 3 / 8 } } : j,
+      j.type === 'mortise_tenon' && ['jnt_three_panel_1', 'jnt_three_panel_2'].includes(j.id) ? { ...j, params: { ...j.params, haunch_depth: 3 / 8 } } : j,
     )
     const facts = factsOf({ ...bare, joints }, 'top')
     expect(fact(facts, 'Haunch').v).toBe('1 1/8″ wide, 3/8″ long: it fills the groove to the end of the stile (a quarter of the rail)')
@@ -208,7 +210,7 @@ describe('jointFacts: through, haunch, stub, loose and butt', () => {
   })
 
   it('a loose tenon on a middle rail has no end of the stile', () => {
-    const facts = factsOf(withKind(base, 'mid', 'loose'), 'mid')
+    const facts = factsOf(withKind(base, MID, 'loose'), MID)
     expect(fact(facts, 'Loose tenon').v).toMatch(/^4″ wide, 5 15\/16″ long, 1\/2″ thick, in 3″ mortises/)
     expect(keys(facts)).not.toContain('End of the stile')
   })
@@ -224,12 +226,12 @@ describe('jointFacts: through, haunch, stub, loose and butt', () => {
   })
 
   it('a butt joint on a middle rail says only that it needs screws or dowels', () => {
-    const facts = factsOf(withKind(base, 'mid', 'butt'), 'mid')
+    const facts = factsOf(withKind(base, MID, 'butt'), MID)
     expect(facts[0]).toEqual({ k: 'Butt joint', v: 'No tenon: it needs screws or dowels to hold', bad: true })
   })
 
   it('a rail the door does not have has no facts', () => {
     const shaker = starter('Shaker cabinet door')
-    expect(jointFacts(shaker, doorOf(shaker), 'mid', SPECIES, SWING)).toEqual([])
+    expect(jointFacts(shaker, doorOf(shaker), MID, SPECIES, SWING)).toEqual([])
   })
 })

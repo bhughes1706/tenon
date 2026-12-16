@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { fitPanel, makeEmptyModel } from '@tenon/core'
+import { fitPanel, makeEmptyModel, seqIds, SHOP_DEFAULTS } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
 import { readDoor } from '../model/door.js'
-import { jointKindOps, panelOps, shapeNoteOps, speciesOps, stepMiddleRailsOps, throughOps } from '../model/doorOps.js'
+import { jointKindOps, midRailsOps, panelOps, shapeNoteOps, speciesOps, throughOps } from '../model/doorOps.js'
 import { parseIn, r32 } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { change, cutOf, SPECIES, starter, SWING } from './fixtures.js'
@@ -17,6 +17,7 @@ import { renderScreen } from './harness.js'
 
 const pocket = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
 const ID = 'mdl_three_panel_door'
+const MID = 'sec_three_panel_1' // the door's root section: its split is the middle rails
 const REMOVED = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
 const WHOLE_DOOR = 'Show the whole door'
 const NOTE_PLACEHOLDER = 'Arched top rail, 1 1/2 in rise'
@@ -102,7 +103,7 @@ describe('nothing picked: the whole piece', () => {
     expect(wood.value).toBe('spc_black_cherry')
     expect(sub()).toBe('42″ × 80″ × 1 3/4″, black cherry. Started from the Three-panel door on the Doors shelf.')
     // cherry moves less than oak, so the blank is wider (the strip's own words are Task 13's)
-    expect(screenState().changed!.items).toEqual(['Panels: 19 5/32″ wide (was 19 1/32″)'])
+    expect(screenState().changed!.items).toEqual(['Panel, bottom section, Panel, middle section, Panel, top section: 19 5/32″ wide (was 19 1/32″)'])
     await settled()
   })
 
@@ -120,7 +121,7 @@ describe('nothing picked: the whole piece', () => {
 
   it('the link goes back to it: Show the whole door unpicks', async () => {
     const { user } = await open()
-    await pick('brd_stile_l')
+    await pick('brd_three_panel_1')
     await user.click(within(card()).getByRole('button', { name: WHOLE_DOOR }))
     expect(screenState().pick).toBeNull()
     expect(title()).toBe('Pocket door')
@@ -130,7 +131,7 @@ describe('nothing picked: the whole piece', () => {
 describe('a stile', () => {
   it('the left stile: its wood and stock, where it runs, and a note to add', async () => {
     await open()
-    await pick('brd_stile_l')
+    await pick('brd_three_panel_1')
     expect(title()).toBe('Left stile')
     expect(sub()).toBe('White oak, 1 3/4″ thick')
     expect(place()).toBe('Runs the full height of the door on the left. The right stile mirrors it.')
@@ -141,7 +142,7 @@ describe('a stile', () => {
 
   it('the right stile mirrors it', async () => {
     await open()
-    await pick('brd_stile_r')
+    await pick('brd_three_panel_2')
     expect(title()).toBe('Right stile')
     expect(place()).toBe('Mirrors the left stile. Change either one and both change.')
   })
@@ -150,7 +151,7 @@ describe('a stile', () => {
 describe('a rail', () => {
   it('the top rail: both ends, five joints with what each adds, the one it has pressed', async () => {
     await open()
-    await pick('brd_rail_top')
+    await pick('brd_three_panel_3')
     expect(title()).toBe('Top rail')
     expect(sub()).toBe('White oak, 1 3/4″ thick')
     expect(place()).toBe('Runs between the stiles, at the top of the door.')
@@ -172,7 +173,7 @@ describe('a rail', () => {
   it('the bottom rail is a double tenon; a through door says what through adds', async () => {
     const m = pocket()
     await open(change(m, throughOps(m, readDoor(m)!, true)))
-    await pick('brd_rail_bottom')
+    await pick('brd_three_panel_4')
     expect(place()).toBe('Runs between the stiles, at the bottom of the door.')
     expect(joint('Double tenons').getAttribute('aria-pressed')).toBe('true')
     expect(jointGrid().slice(0, 2)).toEqual(['Tenon Through: adds 5″ at each end', 'Double tenons Through: adds 5″ at each end'])
@@ -180,7 +181,7 @@ describe('a rail', () => {
 
   it('Stub tenon: one batch, the top rail 33 long, the strip says so, and the joint opens up close', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_top')
+    await pick('brd_three_panel_3')
     const before = model()
     const undos = store().undoStack.length
     await user.click(joint('Stub tenon'))
@@ -189,11 +190,11 @@ describe('a rail', () => {
     expect(api.applyModelOps.mock.calls[0][0]).toBe(ID)
     expect(store().undoStack).toHaveLength(undos + 1)
     expect(model().joints).toEqual(change(before, jointKindOps(before, readDoor(before)!, 'top', 'stub')).joints)
-    expect(door().rails.find((r) => r.which === 'top')!.kind).toBe('stub')
+    expect(door().groups.find((r) => r.key === 'top')!.kind).toBe('stub')
     expect(cutRow('railTop')!.l).toBe(33)
     expect(screenState().changed!.items).toContain('Top rail: 33″ long (was 38″)')
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
-    expect(screenState().pick).toEqual({ part: 'brd_rail_top' })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().pick).toEqual({ part: 'brd_three_panel_3' })
     // the close-up's card stands in for the rail's while it is open
     expect(title()).toBe('Top rail into the left stile')
     expect(pressed('Joint')).toEqual(['Stub'])
@@ -202,28 +203,28 @@ describe('a rail', () => {
 
   it('the current joint only opens the close-up: no batch, no undo step', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_bottom')
+    await pick('brd_three_panel_4')
     await user.click(joint('Double tenons'))
-    expect(screenState().joint).toEqual({ which: 'bottom', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'bottom', yaw: -32, pitch: 22 })
     expect(api.applyModelOps).not.toHaveBeenCalled()
     expect(store().undoStack).toHaveLength(0)
   })
 
   it('“See this joint up close” opens that rail’s close-up without a batch', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_bottom')
+    await pick('brd_three_panel_4')
     await user.click(within(card()).getByRole('button', { name: 'See this joint up close' }))
-    expect(screenState().joint?.which).toBe('bottom')
+    expect(screenState().joint?.key).toBe('bottom')
     expect(api.applyModelOps).not.toHaveBeenCalled()
   })
 
   it('a joint the engine refuses leaves the door as it was, the refusal on Tenon length, and the close-up shut', async () => {
     // every rail butt-jointed, the tenon length set longer than the stile: a tenon on any rail is too long
     let m = pocket()
-    for (const which of ['top', 'bottom', 'mid'] as const) m = change(m, jointKindOps(m, readDoor(m)!, which, 'butt'))
+    for (const key of ['top', 'bottom', MID]) m = change(m, jointKindOps(m, readDoor(m)!, key, 'butt'))
     m = change(m, [{ op: 'set_number', name: 'tenon_len', value: 6 }])
     const { user, api } = await open(m)
-    await pick('brd_rail_top')
+    await pick('brd_three_panel_3')
     const before = model()
     await user.click(joint('Tenon'))
 
@@ -238,7 +239,7 @@ describe('a rail', () => {
 
   it('a door with no tenon numbers: the tenon’s size is what choosing it gives, a 1 5/16″ tenon', async () => {
     const { user } = await open(starter('Shaker cabinet door'), 'Shaker cabinet door')
-    await pick('brd_rail_top')
+    await pick('brd_shaker_3')
     expect(joint('Stub tenon').getAttribute('aria-pressed')).toBe('true')
     expect(jointGrid()[0]).toBe('Tenon Adds 1 5/16″ at each end')
     expect(jointGrid()[2]).toBe('Stub tenon Adds 3/8″, the groove depth')
@@ -251,30 +252,29 @@ describe('a rail', () => {
     await settled()
   })
 
-  it('a middle rail: “Both ends of every middle rail”, how many, and a copy says it is one', async () => {
+  it('a middle rail: “Both ends of every middle rail”, and how many', async () => {
     await open()
-    await pick('brd_rail_mid__1')
-    expect(title()).toBe('Middle rail 2')
+    await pick('brd_three_panel_7')
+    expect(title()).toBe('Intermediate rail')
     expect(heads()).toEqual(['Both ends of every middle rail', 'How many'])
-    expect(place()).toBe(
-      '2 middle rails, spaced evenly between the bottom and top rails. This one is a copy: a change here changes all of them.',
-    )
+    expect(place()).toBe('2 middle rails, spaced evenly between the bottom and top rails.')
     const how = within(card()).getByRole('button', { name: 'Middle rails, change' })
     expect(how.textContent).toBe('2')
     expect(how.className).toContain('yours')
     expect(within(card()).getByRole('button', { name: 'One fewer middle rail' })).toBeTruthy()
     expect(within(card()).getByRole('button', { name: 'One more middle rail' })).toBeTruthy()
 
-    await pick('brd_rail_mid')
-    expect(title()).toBe('Middle rail')
+    await pick('brd_three_panel_6')
+    expect(title()).toBe('Lock rail')
     expect(place()).toBe('2 middle rails, spaced evenly between the bottom and top rails.')
   })
 
   it('+ makes three middle rails; the count chip types the count in the column', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_mid')
+    await pick('brd_three_panel_6')
     await user.click(within(card()).getByRole('button', { name: 'One more middle rail' }))
-    expect(api.applyModelOps).toHaveBeenCalledWith(ID, expect.any(Number), [{ op: 'set_number', name: 'mid_rails', value: 3 }])
+    expect(api.applyModelOps).toHaveBeenCalledTimes(1)
+    expect(door().groups.find((r) => r.key === MID)!.ids).toHaveLength(3)
     expect(within(card()).getByRole('button', { name: 'Middle rails, change' }).textContent).toBe('3')
     expect(place()).toContain('3 middle rails, spaced evenly')
 
@@ -286,13 +286,13 @@ describe('a rail', () => {
 
   it('− at one middle rail removes it, as the column does: the toast, one panel, and the card goes back to the door', async () => {
     const { user } = await open()
-    await pick('brd_rail_mid')
+    await pick('brd_three_panel_6')
     const fewer = () => within(card()).getByRole('button', { name: 'One fewer middle rail' })
     await user.click(fewer())
-    expect(door().rails.find((r) => r.which === 'mid')!.ids).toHaveLength(1)
+    expect(door().groups.find((r) => r.key === MID)!.ids).toHaveLength(1)
     await user.click(fewer())
     await waitFor(() => expect(screenState().toast?.msg).toBe(REMOVED))
-    expect(door().rails.some((r) => r.which === 'mid')).toBe(false)
+    expect(door().groups.some((r) => r.key === MID)).toBe(false)
     expect(door().panels).toHaveLength(1)
     expect(screenState().pick).toBeNull() // the picked rail is gone
     expect(title()).toBe('Pocket door')
@@ -301,22 +301,22 @@ describe('a rail', () => {
 
   it('another writer takes the picked rail away: the card is the whole door’s, with no error', async () => {
     const { api } = await open()
-    await pick('brd_rail_mid__1')
+    await pick('brd_three_panel_7')
     const doc = api.docs.get(ID)!
-    await api.serverEdit(stepMiddleRailsOps(doc, readDoor(doc)!, -1))
+    await api.serverEdit(midRailsOps(doc, 1, SHOP_DEFAULTS, seqIds('t'))) // takes the second rail away
     expect(screenState().pick).toBeNull()
     expect(title()).toBe('Pocket door')
   })
 })
 
 describe('a panel', () => {
-  const panel = () => board('brd_panel')
+  const panel = () => board('brd_three_panel_8')
   const fit = () => fitPanel(panel(), SPECIES[panel().species], SWING)
 
   it('stock, when it is cut, the grain, strips, and the blank for each panel', async () => {
     await open()
-    await pick('brd_panel')
-    expect(title()).toBe('Panel')
+    await pick('brd_three_panel_8')
+    expect(title()).toBe('Panel, bottom section')
     expect(sub()).toBe('White oak, 1/2″ thick, flat-sawn')
     expect(place()).toBe('Fills the space between the rails and sits in the grooves.')
     expect(heads()).toEqual(['Stock', 'Cut when the stock is', 'Grain runs', 'Glued from', 'Blank for each panel'])
@@ -337,7 +337,7 @@ describe('a panel', () => {
 
   it('the equations are the engine’s numbers, and the across-the-grain ones add up (run.cjs #64)', async () => {
     await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     expect(eq('Across the grain')).toBe('18 11/32 + 2 × 1/2 − 5/16 = 19 1/32')
     expect(eq('Along the grain')).toBe('32 + 2 × 1/2 − 1/8 = 32 7/8')
     expect(eq('Movement')).toBe('18 11/32 × 10.5% ÷ 30 × 4% = 5/16')
@@ -360,7 +360,7 @@ describe('a panel', () => {
 
   it('the equations’ captions: what each number is, and the blank at the end', async () => {
     await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const captions = (name: string) => [...eqRow(name).querySelectorAll('.tok small')].map((s) => s.textContent)
     expect(captions('Across the grain')).toEqual(['opening height', '', 'groove depth', 'movement', 'blank'])
     expect(captions('Along the grain')).toEqual(['opening width', '', 'groove depth', '1/16″ at each end', 'blank'])
@@ -369,7 +369,7 @@ describe('a panel', () => {
 
   it('only the groove depth is yours; the other numbers are inert here', async () => {
     const { user } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const row = eqRow('Across the grain')
     const buttons = [...row.querySelectorAll('button')]
     expect(buttons.filter((b) => !b.disabled).map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -382,7 +382,7 @@ describe('a panel', () => {
 
   it('Quartersawn: it moves less, 3/16, and the blank is wider', async () => {
     const { user, api } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const before = model()
     await user.click(within(card()).getByRole('button', { name: 'Quartersawn' }))
     expect(api.applyModelOps).toHaveBeenCalledWith(
@@ -401,7 +401,7 @@ describe('a panel', () => {
 
   it('Cut when the stock is: in between halves the movement; humid drops the − and says so', async () => {
     const { user } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const cutAt = (name: string) => user.click(within(card()).getByRole('button', { name }))
 
     await cutAt('In between')
@@ -428,7 +428,7 @@ describe('a panel', () => {
 
   it('the bearing line: green and pinned at mid-height, with what an unpinned panel leaves', async () => {
     await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const line = card().querySelector('p.ok')!
     expect(line.textContent).toBe(
       'At its driest it still sits 11/32″ into each groove. Pin it at mid-height through each stile: unpinned, it could drop and leave 3/16″ in the top groove.',
@@ -439,7 +439,7 @@ describe('a panel', () => {
   it('a groove too shallow for the panel to hold turns the line orange, and says what to try', async () => {
     const m = change(pocket(), [{ op: 'set_number', name: 'groove_d', value: 3 / 8 }])
     await open(m)
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const line = card().querySelector('p.warn')!
     expect(line.textContent).toBe(
       'At its driest it sits 7/32″ into each groove; it needs at least 1/4″. Try quartersawn stock, a deeper groove or narrower panels. Pin it at mid-height through each stile: unpinned, it could drop and leave 1/16″ in the top groove.',
@@ -449,7 +449,7 @@ describe('a panel', () => {
 
   it('Grain runs up and down: the opening swaps, and there is nothing to unpin', async () => {
     const { user } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     await user.click(within(card()).getByRole('button', { name: 'Up and down' }))
     expect(pressed('Which way the panel grain runs')).toEqual(['Up and down'])
     expect(fit().crossGrainVertical).toBe(false)
@@ -469,7 +469,7 @@ describe('a panel', () => {
 
   it('Glued from: + and − step the strips', async () => {
     const { user } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     await user.click(within(card()).getByRole('button', { name: 'One more strip' }))
     expect(panel().glue_up?.strips).toBe(5)
     expect(card().querySelector('.cnt')!.textContent).toBe('5')
@@ -481,7 +481,7 @@ describe('a panel', () => {
 
   it('a choice the panel already has sends nothing', async () => {
     const { user, api } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     await user.click(within(card()).getByRole('button', { name: 'Flat-sawn' }))
     await user.click(within(card()).getByRole('button', { name: 'Dry' }))
     await user.click(within(card()).getByRole('button', { name: 'Across the door' }))
@@ -491,7 +491,7 @@ describe('a panel', () => {
 
   it('four undos put back the grain, how it is cut and how it is sawn (run.cjs #65–69)', async () => {
     const { user } = await open()
-    await pick('brd_panel')
+    await pick('brd_three_panel_8')
     const button = (name: string) => within(card()).getByRole('button', { name })
     await user.click(button('Quartersawn'))
     await user.click(button('Humid'))
@@ -509,7 +509,7 @@ describe('a panel', () => {
       })
     }
     await settled()
-    pick('brd_panel')
+    pick('brd_three_panel_8')
     expect(panel().sawn).toBe('flat')
     expect(panel().panel_fit!.cut_at).toBe('dry')
     expect(fit().crossGrainVertical).toBe(true)
@@ -519,27 +519,26 @@ describe('a panel', () => {
     expect(pressed('Which way the panel grain runs')).toEqual(['Across the door'])
   })
 
-  it('a copy: the same card, and the choices go to the first panel', async () => {
+  it('another panel: the same card, and the choices go to every panel', async () => {
     const { user } = await open()
-    await pick('brd_panel__1')
-    expect(title()).toBe('Panel 2')
-    expect(place()).toBe(
-      'Fills the space between the rails and sits in the grooves. This one is a copy: a change here changes every panel.',
-    )
+    await pick('brd_three_panel_9')
+    expect(title()).toBe('Panel, middle section')
+    expect(place()).toBe('Fills the space between the rails and sits in the grooves.')
     await user.click(within(card()).getByRole('button', { name: 'Quartersawn' }))
     expect(panel().sawn).toBe('quarter')
-    expect(board('brd_panel__1').sawn).toBe('quarter')
+    expect(board('brd_three_panel_9').sawn).toBe('quarter')
+    expect(board('brd_three_panel_10').sawn).toBe('quarter')
     await settled()
   })
 })
 
 describe('the slab', () => {
   const slabDoor = () => starter('Slab door', { fromLibraryId: 'lib_slab_door' })
-  const strips = () => board('brd_slab').glue_up?.strips
+  const strips = () => board('brd_slab_1').glue_up?.strips
 
   it('the “Door”: its wood and thickness, what it is, and the strips', async () => {
     await open(slabDoor(), 'Slab door')
-    await pick('brd_slab')
+    await pick('brd_slab_1')
     expect(title()).toBe('Door')
     expect(sub()).toBe('Black cherry, 3/4″ thick')
     expect(place()).toBe('One glued-up board the size of the whole door.')
@@ -550,7 +549,7 @@ describe('the slab', () => {
 
   it('+ and − step the strips between 1 and 12 and do nothing at the ends', async () => {
     const { user, api } = await open(slabDoor(), 'Slab door')
-    await pick('brd_slab')
+    await pick('brd_slab_1')
     const more = () => within(card()).getByRole('button', { name: 'One more strip' })
     const fewer = () => within(card()).getByRole('button', { name: 'One fewer strip' })
 
@@ -586,7 +585,7 @@ describe('a “shaped later” note', () => {
 
   it('is added with a link, an input with its hint, and Save note', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_top')
+    await pick('brd_three_panel_3')
     await add(user)
     expect(screenState().noteEdit).toBe(true)
     expect(within(card()).queryByRole('button', { name: ADD_NOTE })).toBeNull()
@@ -596,8 +595,8 @@ describe('a “shaped later” note', () => {
     const before = model()
     await user.type(input(), '  Arched, 1 1/2 rise ')
     await user.click(within(card()).getByRole('button', { name: 'Save note' }))
-    expect(api.applyModelOps).toHaveBeenCalledWith(ID, expect.any(Number), shapeNoteOps(readDoor(before)!, 'brd_rail_top', 'Arched, 1 1/2 rise'))
-    expect(noteOf('brd_rail_top')).toBe('Arched, 1 1/2 rise')
+    expect(api.applyModelOps).toHaveBeenCalledWith(ID, expect.any(Number), shapeNoteOps(readDoor(before)!, 'brd_three_panel_3', 'Arched, 1 1/2 rise'))
+    expect(noteOf('brd_three_panel_3')).toBe('Arched, 1 1/2 rise')
     expect(screenState().noteEdit).toBe(false)
     expect(within(card()).queryByRole('textbox')).toBeNull()
     expect(card().querySelector('.noteline')!.textContent).toBe('Shaped later: Arched, 1 1/2 riseChangeRemove')
@@ -609,21 +608,21 @@ describe('a “shaped later” note', () => {
 
   it('Enter saves; Change starts from the note; Remove takes it away, as one step each', async () => {
     const { user } = await open()
-    await pick('brd_stile_l')
+    await pick('brd_three_panel_1')
     await add(user)
     await user.type(input(), 'Cove the inside edge{Enter}')
-    expect(noteOf('brd_stile_l')).toBe('Cove the inside edge')
+    expect(noteOf('brd_three_panel_1')).toBe('Cove the inside edge')
     expect(store().undoStack).toHaveLength(1)
 
     await user.click(within(card()).getByRole('button', { name: 'Change' }))
     expect(input().value).toBe('Cove the inside edge')
     await user.clear(input())
     await user.type(input(), 'Bead the inside edge{Enter}')
-    expect(noteOf('brd_stile_l')).toBe('Bead the inside edge')
+    expect(noteOf('brd_three_panel_1')).toBe('Bead the inside edge')
     expect(store().undoStack).toHaveLength(2)
 
     await user.click(within(card()).getByRole('button', { name: 'Remove' }))
-    expect(noteOf('brd_stile_l')).toBeNull()
+    expect(noteOf('brd_three_panel_1')).toBeNull()
     expect(store().undoStack).toHaveLength(3)
     expect(within(card()).getByRole('button', { name: ADD_NOTE })).toBeTruthy()
     await settled()
@@ -631,7 +630,7 @@ describe('a “shaped later” note', () => {
 
   it('a blank note, or the one already there, only closes the editor', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_top')
+    await pick('brd_three_panel_3')
     await add(user)
     await user.type(input(), '   {Enter}')
     expect(screenState().noteEdit).toBe(false)
@@ -641,7 +640,7 @@ describe('a “shaped later” note', () => {
 
   it('Escape closes the editor through the screen’s one handler, without saving', async () => {
     const { user, api } = await open()
-    await pick('brd_rail_top')
+    await pick('brd_three_panel_3')
     await add(user)
     await user.type(input(), 'half a thought')
     const prevented = !fireEvent.keyDown(input(), { key: 'Escape' }) // the screen handled it: it called preventDefault
@@ -652,21 +651,23 @@ describe('a “shaped later” note', () => {
     expect(within(card()).getByRole('button', { name: ADD_NOTE })).toBeTruthy()
   })
 
-  it('on Middle rail 2 it is saved on the Middle rail, and either one shows it', async () => {
+  it('on the second middle rail it is saved on that rail alone: the rails are separate boards', async () => {
     const { user } = await open()
-    await pick('brd_rail_mid__1')
+    await pick('brd_three_panel_7')
     await add(user)
     await user.type(input(), 'Arched{Enter}')
-    expect(noteOf('brd_rail_mid')).toBe('Arched')
+    expect(noteOf('brd_three_panel_7')).toBe('Arched')
+    expect(noteOf('brd_three_panel_6')).toBeNull()
     expect(card().querySelector('.noteline')!.textContent).toContain('Shaped later: Arched')
-    await pick('brd_rail_mid')
-    expect(card().querySelector('.noteline')!.textContent).toContain('Shaped later: Arched')
+    await pick('brd_three_panel_6')
+    expect(card().textContent).not.toContain('Shaped later: Arched')
+    expect(within(card()).getByRole('button', { name: ADD_NOTE })).toBeTruthy()
     await settled()
   })
 
   it('a panel, a rail and the slab all take one; hardware and the whole piece do not', async () => {
     await open()
-    for (const id of ['brd_panel', 'brd_rail_bottom', 'brd_stile_r']) {
+    for (const id of ['brd_three_panel_8', 'brd_three_panel_4', 'brd_three_panel_2']) {
       await pick(id)
       expect(within(card()).getByRole('button', { name: ADD_NOTE })).toBeTruthy()
     }

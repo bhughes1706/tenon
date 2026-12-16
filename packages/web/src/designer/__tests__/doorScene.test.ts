@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { hardwareBox, makeEmptyModel, worldOBB } from '@tenon/core'
 import type { HardwarePlacement, Model, Vec3 } from '@tenon/core'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
+import type { Door, JointKind } from '../model/door.js'
 import { jointKindOps, shapeNoteOps, throughOps } from '../model/doorOps.js'
 import { railEnd } from '../model/joinery.js'
 import { LOOSE_RGB, METAL_RGB, PICK_RGB, drawDoor, woodRgb } from '../drawing/doorScene.js'
@@ -12,6 +12,8 @@ import { cam, dot, mix, shade } from '../drawing/projection.js'
 import type { Cam, Face, Shape } from '../drawing/projection.js'
 import { change, starter } from './fixtures.js'
 
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
+
 // The whole door as shapes (digest §2.6, §2.7, §7.3): every part's box from the engine, pulled
 // apart, the hidden tenons of a picked rail, groove decals, glue lines, badges and hardware.
 
@@ -20,7 +22,7 @@ const must = <T>(v: T | null | undefined): T => {
   return v
 }
 const doorOf = (m: Model): Door => must(readDoor(m))
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
+const withKind = (m: Model, which: string, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
 const opts = (o: Partial<DoorDrawOpts> = {}): DoorDrawOpts => ({
   apart: false,
   pick: null,
@@ -91,7 +93,7 @@ describe('drawDoor: how many faces show', () => {
 
 describe('drawDoor: every face is tagged', () => {
   it('with its part id, axis and sign, together and apart, hardware included', () => {
-    const model = change(three, [{ op: 'add_hardware', placement: pull('brd_stile_l') }])
+    const model = change(three, [{ op: 'add_hardware', placement: pull('brd_three_panel_1') }])
     const door = doorOf(model)
     for (const apart of [false, true]) {
       const d = drawDoor(model, door, opts({ apart }))
@@ -124,10 +126,10 @@ describe('drawDoor: the boxes', () => {
   it('colours the frame in its wood and the panels a little darker', () => {
     const d = draw(three)
     const oak = woodRgb('spc_white_oak')
-    expect(shapeOf(d, 'brd_stile_l').rgb).toEqual(oak)
-    expect(shapeOf(d, 'brd_panel').rgb).toEqual(oak.map((c) => c * 0.96))
-    expect(shapeOf(d, 'brd_stile_l').stroke).toBe(shade(oak, 0.48))
-    expect(shapeOf(d, 'brd_stile_l').strokeW).toBe(0.8)
+    expect(shapeOf(d, 'brd_three_panel_1').rgb).toEqual(oak)
+    expect(shapeOf(d, 'brd_three_panel_8').rgb).toEqual(oak.map((c) => c * 0.96))
+    expect(shapeOf(d, 'brd_three_panel_1').stroke).toBe(shade(oak, 0.48))
+    expect(shapeOf(d, 'brd_three_panel_1').strokeW).toBe(0.8)
   })
 })
 
@@ -135,28 +137,28 @@ describe('drawDoor: picked, lit and hovered (digest §7.3)', () => {
   const oak = woodRgb('spc_white_oak')
 
   it('draws the picked part lilac with a violet outline, its tenons too', () => {
-    const d = draw(three, { pick: { part: 'brd_rail_top' }, apart: true })
-    for (const s of d.shapes.filter((x) => x.id === 'brd_rail_top' || x.id.startsWith('brd_rail_top:'))) {
+    const d = draw(three, { pick: { part: 'brd_three_panel_3' }, apart: true })
+    for (const s of d.shapes.filter((x) => x.id === 'brd_three_panel_3' || x.id.startsWith('brd_three_panel_3:'))) {
       expect(s.rgb).toEqual(PICK_RGB)
       expect(s.stroke).toBe('#5B3FD1')
       expect(s.strokeW).toBe(1.7)
     }
-    expect(shapeOf(d, 'brd_rail_bottom').rgb).toEqual(oak)
+    expect(shapeOf(d, 'brd_three_panel_4').rgb).toEqual(oak)
   })
 
   it('mixes a lit part 55% toward lilac with a #6A50DA outline', () => {
-    const s = shapeOf(draw(three, { lit: new Set(['brd_stile_r']) }), 'brd_stile_r')
+    const s = shapeOf(draw(three, { lit: new Set(['brd_three_panel_2']) }), 'brd_three_panel_2')
     expect(s.rgb).toEqual(mix(oak, PICK_RGB, 0.55))
     expect([s.stroke, s.strokeW]).toEqual(['#6A50DA', 1.4])
   })
 
   it('outlines the hovered part dark', () => {
-    const s = shapeOf(draw(three, { hoverPart: 'brd_panel' }), 'brd_panel')
+    const s = shapeOf(draw(three, { hoverPart: 'brd_three_panel_8' }), 'brd_three_panel_8')
     expect([s.stroke, s.strokeW]).toEqual(['#20252B', 1.5])
   })
 
   it('fills the face hardware would drop on', () => {
-    const s = shapeOf(draw(three, { dropFace: { part: 'brd_stile_l', axis: 2, sign: 1 } }), 'brd_stile_l')
+    const s = shapeOf(draw(three, { dropFace: { part: 'brd_three_panel_1', axis: 2, sign: 1 } }), 'brd_three_panel_1')
     expect(s.faces.filter((f) => f.fill).map((f) => [f.axis, f.sign, f.fill])).toEqual([[2, 1, 'rgb(176,160,240)']])
   })
 })
@@ -167,22 +169,22 @@ describe('drawDoor: grooves and glue lines', () => {
 
   it('darkens each groove on the edge it is cut in, as wide as the groove, centred in the thickness', () => {
     const where = (part: string) => decalsOf(part).filter((s) => s.faces[0].pts.length === 4).map((s) => `${s.faces[0].axis}:${s.faces[0].sign}`)
-    expect(where('brd_stile_l')).toEqual(['0:1'])
-    expect(where('brd_stile_r')).toEqual(['0:-1'])
-    expect(where('brd_rail_top')).toEqual(['1:-1'])
-    expect(where('brd_rail_bottom')).toEqual(['1:1'])
-    expect(where('brd_rail_mid').sort()).toEqual(['1:-1', '1:1'])
-    const groove = boundsOf(decalsOf('brd_stile_l')[0].faces[0].pts)
+    expect(where('brd_three_panel_1')).toEqual(['0:1'])
+    expect(where('brd_three_panel_2')).toEqual(['0:-1'])
+    expect(where('brd_three_panel_3')).toEqual(['1:-1'])
+    expect(where('brd_three_panel_4')).toEqual(['1:1'])
+    expect(where('brd_three_panel_6').sort()).toEqual(['1:-1', '1:1'])
+    const groove = boundsOf(decalsOf('brd_three_panel_1')[0].faces[0].pts)
     closeBox(groove, { min: [5, 0, 0.625], max: [5, 80, 1.125] })
-    const rail = boundsOf(decalsOf('brd_rail_top')[0].faces[0].pts)
+    const rail = boundsOf(decalsOf('brd_three_panel_3')[0].faces[0].pts)
     closeBox(rail, { min: [5, 75, 0.625], max: [37, 75, 1.125] })
-    const s = decalsOf('brd_stile_l')[0]
+    const s = decalsOf('brd_three_panel_1')[0]
     expect(s.rgb).toEqual(woodRgb('spc_white_oak').map((c) => c * 0.62))
     expect(s.strokeW).toBe(0)
   })
 
   it('draws a panel’s glue lines along its grain on the front and back, 4 strips → 3 lines', () => {
-    const glue = decalsOf('brd_panel').filter((s) => s.faces[0].pts.length === 2)
+    const glue = decalsOf('brd_three_panel_8').filter((s) => s.faces[0].pts.length === 2)
     expect(glue.map((s) => `${s.faces[0].axis}:${s.faces[0].sign}`).sort()).toEqual(['2:-1', '2:1'])
     for (const s of glue) {
       expect(s.faces).toHaveLength(3)
@@ -204,9 +206,9 @@ describe('drawDoor: the hidden tenons of a picked rail', () => {
   const pts = (d: DoorDrawing): Vec3[] => d.hidden.flat()
 
   it('draws the top rail’s tenons inside the stiles as hidden segments (run.cjs #49)', () => {
-    const d = draw(three, { pick: { part: 'brd_rail_top' } })
+    const d = draw(three, { pick: { part: 'brd_three_panel_3' } })
     expect(d.hidden.length).toBeGreaterThan(0)
-    const lay = must(railEnd(three, doorOf(three), doorOf(three).rails[0])).lay
+    const lay = must(railEnd(three, doorOf(three), doorOf(three).groups[0])).lay
     const xs = new Set(pts(d).map((p) => +p[0].toFixed(9)))
     // A 3″ tenon and a haunch as deep as the stile's 1/2″ groove, at each end.
     expect([...xs].sort((a, b) => a - b)).toEqual([5 - lay.depth, 4.5, 5, 37, 37.5, 37 + lay.depth])
@@ -215,8 +217,8 @@ describe('drawDoor: the hidden tenons of a picked rail', () => {
   })
 
   it('with the stage’s camera, outlines only the faces turned toward the viewer, each edge once', () => {
-    const all = draw(three, { pick: { part: 'brd_rail_top' } }).hidden
-    const seen = draw(three, { pick: { part: 'brd_rail_top' }, cam: CORNER }).hidden
+    const all = draw(three, { pick: { part: 'brd_three_panel_3' } }).hidden
+    const seen = draw(three, { pick: { part: 'brd_three_panel_3' }, cam: CORNER }).hidden
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.length).toBeLessThan(all.length)
     // The mockup's 12 dashed faces (run.cjs #49): 4 boxes (a tenon and a haunch at each end) × 3
@@ -230,17 +232,17 @@ describe('drawDoor: the hidden tenons of a picked rail', () => {
     const edges = new Set(all.map(key))
     for (const s of seen) expect(edges.has(key(s))).toBe(true)
     // From the front, only each box's front face: 4 edges a box.
-    expect(draw(three, { pick: { part: 'brd_rail_top' }, cam: FRONT }).hidden).toHaveLength(16)
+    expect(draw(three, { pick: { part: 'brd_three_panel_3' }, cam: FRONT }).hidden).toHaveLength(16)
   })
 
   it('draws none with nothing picked, a stile picked, or the parts apart', () => {
     expect(draw(three).hidden).toEqual([])
-    expect(draw(three, { pick: { part: 'brd_stile_l' } }).hidden).toEqual([])
-    expect(draw(three, { pick: { part: 'brd_rail_top' }, apart: true }).hidden).toEqual([])
+    expect(draw(three, { pick: { part: 'brd_three_panel_1' } }).hidden).toEqual([])
+    expect(draw(three, { pick: { part: 'brd_three_panel_3' }, apart: true }).hidden).toEqual([])
   })
 
-  it('draws a middle rail copy’s own tenons', () => {
-    const d = draw(three, { pick: { part: 'brd_rail_mid__1' } })
+  it('draws the second middle rail’s own tenons', () => {
+    const d = draw(three, { pick: { part: 'brd_three_panel_7' } })
     const b = boundsOf(pts(d))
     expect(b.min[1]).toBeGreaterThan(51.6)
     expect(b.max[1]).toBeLessThan(56.7)
@@ -249,8 +251,8 @@ describe('drawDoor: the hidden tenons of a picked rail', () => {
   it('draws loose tenons running back into the rail as far as they go into the stile', () => {
     const model = withKind(three, 'top', 'loose')
     const door = doorOf(model)
-    const depth = must(railEnd(model, door, door.rails[0])).lay.depth
-    const d = drawDoor(model, door, opts({ pick: { part: 'brd_rail_top' } }))
+    const depth = must(railEnd(model, door, door.groups[0])).lay.depth
+    const d = drawDoor(model, door, opts({ pick: { part: 'brd_three_panel_3' } }))
     const left = pts(d).filter((p) => p[0] < 21)
     expect(Math.min(...left.map((p) => p[0]))).toBeCloseTo(5 - depth, 12)
     expect(Math.max(...left.map((p) => p[0]))).toBeCloseTo(5 + depth, 12)
@@ -258,7 +260,7 @@ describe('drawDoor: the hidden tenons of a picked rail', () => {
 
   it('has nothing to hide on a butt joint', () => {
     const model = withKind(three, 'top', 'butt')
-    expect(draw(model, { pick: { part: 'brd_rail_top' } }).hidden).toEqual([])
+    expect(draw(model, { pick: { part: 'brd_three_panel_3' } }).hidden).toEqual([])
   })
 })
 
@@ -268,21 +270,21 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
   const apart = draw(three, { apart: true })
 
   it('moves the stiles out 5 1/2″ each way and the panels forward 4 1/4″; the rails stay', () => {
-    closeBox(shapeBox(shapeOf(apart, 'brd_stile_l')), shift(door.partById.brd_stile_l.box, [-5.5, 0, 0]))
-    closeBox(shapeBox(shapeOf(apart, 'brd_stile_r')), shift(door.partById.brd_stile_r.box, [5.5, 0, 0]))
+    closeBox(shapeBox(shapeOf(apart, 'brd_three_panel_1')), shift(door.partById.brd_three_panel_1.box, [-5.5, 0, 0]))
+    closeBox(shapeBox(shapeOf(apart, 'brd_three_panel_2')), shift(door.partById.brd_three_panel_2.box, [5.5, 0, 0]))
     for (const id of door.panels) closeBox(shapeBox(shapeOf(apart, id)), shift(door.partById[id].box, [0, 0, 4.25]))
-    for (const id of door.rails.flatMap((r) => r.ids)) closeBox(shapeBox(shapeOf(apart, id)), shapeBox(shapeOf(together, id)))
+    for (const id of door.groups.flatMap((r) => r.ids)) closeBox(shapeBox(shapeOf(apart, id)), shapeBox(shapeOf(together, id)))
   })
 
   it('moves the stiles 2 1/2″ past the tips of through tenons', () => {
     const model = change(three, throughOps(three, doorOf(three), true))
     const d = draw(model, { apart: true })
-    closeBox(shapeBox(shapeOf(d, 'brd_stile_l')), shift(doorOf(model).partById.brd_stile_l.box, [-7.5, 0, 0]))
+    closeBox(shapeBox(shapeOf(d, 'brd_three_panel_1')), shift(doorOf(model).partById.brd_three_panel_1.box, [-7.5, 0, 0]))
   })
 
   it('sticks the top rail’s tenon and haunch out of both ends, at the engine’s bands', () => {
-    const lay = must(railEnd(three, door, door.rails[0])).lay
-    const tenons = apart.shapes.filter((s) => s.id.startsWith('brd_rail_top:'))
+    const lay = must(railEnd(three, door, door.groups[0])).lay
+    const tenons = apart.shapes.filter((s) => s.id.startsWith('brd_three_panel_3:'))
     expect(tenons.map((s) => s.kind)).toEqual(['tenon', 'tenon', 'tenon', 'tenon'])
     const boxes = tenons.map(shapeBox).sort((a, b) => a.min[0] - b.min[0] || a.min[1] - b.min[1])
     const z = { lo: 0.875 - lay.tenonThk / 2, hi: 0.875 + lay.tenonThk / 2 }
@@ -292,12 +294,12 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
     closeBox(boxes[1], { min: [4.5, haunch[0], z.lo], max: [5, haunch[1], z.hi] })
     closeBox(boxes[2], { min: [37, band[0], z.lo], max: [37 + lay.depth, band[1], z.hi] })
     closeBox(boxes[3], { min: [37, haunch[0], z.lo], max: [37.5, haunch[1], z.hi] })
-    for (const s of tenons) for (const f of s.faces) expect(f.part).toBe('brd_rail_top')
+    for (const s of tenons) for (const f of s.faces) expect(f.part).toBe('brd_three_panel_3')
   })
 
   it('gives double tenons both tenons, the haunch and the stub between, at each end', () => {
-    const lay = must(railEnd(three, door, door.rails[1])).lay
-    const tenons = apart.shapes.filter((s) => s.id.startsWith('brd_rail_bottom:'))
+    const lay = must(railEnd(three, door, door.groups[1])).lay
+    const tenons = apart.shapes.filter((s) => s.id.startsWith('brd_three_panel_4:'))
     expect(tenons).toHaveLength(8)
     const ys = tenons.filter((s) => shapeBox(s).max[0] < 21).map((s) => [shapeBox(s).min[1], shapeBox(s).max[1]])
     const bands = [...lay.tenonBands, must(lay.haunchBand), must(lay.gapBand)]
@@ -307,8 +309,8 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
   it('pulls loose tenons out with the rail, in their own colour', () => {
     const model = withKind(three, 'top', 'loose')
     const door2 = doorOf(model)
-    const depth = must(railEnd(model, door2, door2.rails[0])).lay.depth
-    const loose = draw(model, { apart: true }).shapes.filter((s) => s.id.startsWith('brd_rail_top:'))
+    const depth = must(railEnd(model, door2, door2.groups[0])).lay.depth
+    const loose = draw(model, { apart: true }).shapes.filter((s) => s.id.startsWith('brd_three_panel_3:'))
     expect(loose.map((s) => s.kind)).toEqual(['loose', 'loose'])
     for (const s of loose) expect(s.rgb).toEqual(LOOSE_RGB)
     const xs = loose.map(shapeBox).map((b) => [b.min[0], b.max[0]]).sort((a, b) => a[0] - b[0])
@@ -318,9 +320,9 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
   it('sticks a stub tenon out as deep as the groove and as thick as it is wide (Shaker)', () => {
     const shaker = starter('Shaker cabinet door')
     const sd = doorOf(shaker)
-    const lay = must(railEnd(shaker, sd, sd.rails[0])).lay
+    const lay = must(railEnd(shaker, sd, sd.groups[0])).lay
     expect(lay.stub).toBe(true)
-    const stubs = draw(shaker, { apart: true }).shapes.filter((s) => s.id.startsWith(`${sd.rails[0].ids[0]}:`))
+    const stubs = draw(shaker, { apart: true }).shapes.filter((s) => s.id.startsWith(`${sd.groups[0].ids[0]}:`))
     expect(stubs.map((s) => s.kind)).toEqual(['tenon', 'tenon'])
     for (const b of stubs.map(shapeBox)) {
       expect(b.max[0] - b.min[0]).toBeCloseTo(lay.depth, 9)
@@ -339,15 +341,12 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
 })
 
 describe('drawDoor: shaped-later badges', () => {
-  it('puts a badge at the centre of the front face of a part with a note, and of its copies', () => {
-    const model = change(three, shapeNoteOps(doorOf(three), 'brd_rail_mid__1', 'Arched top'))
+  it('puts a badge at the centre of the front face of a part with a note, and of that part alone', () => {
+    const model = change(three, shapeNoteOps(doorOf(three), 'brd_three_panel_7', 'Arched top'))
     const d = draw(model)
-    expect(d.badges.map((b) => [b.part, b.text])).toEqual([
-      ['brd_rail_mid', 'Shaped later: Arched top'],
-      ['brd_rail_mid__1', 'Shaped later: Arched top'],
-    ])
-    const body = shapeBox(shapeOf(d, 'brd_rail_mid__1'))
-    const at = d.badges[1].at
+    expect(d.badges.map((b) => [b.part, b.text])).toEqual([['brd_three_panel_7', 'Shaped later: Arched top']])
+    const body = shapeBox(shapeOf(d, 'brd_three_panel_7'))
+    const at = d.badges[0].at
     ;[(body.min[0] + body.max[0]) / 2, (body.min[1] + body.max[1]) / 2, body.max[2]].forEach((v, i) => expect(at[i]).toBeCloseTo(v, 12))
   })
 
@@ -358,7 +357,7 @@ describe('drawDoor: shaped-later badges', () => {
 
 describe('drawDoor: hardware', () => {
   it('draws a flush pull as a 20-sided prism at the engine’s hardware box', () => {
-    const placement = pull('brd_stile_l')
+    const placement = pull('brd_three_panel_1')
     const model = change(three, [{ op: 'add_hardware', placement }])
     const hw = must(draw(model).shapes.find((s) => s.kind === 'hw'))
     expect(hw.id).toBe('hwp_pull')
@@ -374,7 +373,7 @@ describe('drawDoor: hardware', () => {
   })
 
   it('draws a bar pull as a box, picked lilac', () => {
-    const placement = pull('brd_rail_top', 'bar_pull', [21, 77.5])
+    const placement = pull('brd_three_panel_3', 'bar_pull', [21, 77.5])
     const model = change(three, [{ op: 'add_hardware', placement }])
     const hw = must(draw(model, { pick: { hw: 'hwp_bar' } }).shapes.find((s) => s.kind === 'hw'))
     expect(hw.faces).toHaveLength(6)

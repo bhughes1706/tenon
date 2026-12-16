@@ -5,7 +5,6 @@ import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
 import { readDoor, railOf } from '../model/door.js'
-import type { RailWhich } from '../model/door.js'
 import { jointKindOps, throughOps } from '../model/doorOps.js'
 import { railLengthWhy } from '../model/why.js'
 import type { Why } from '../model/why.js'
@@ -22,6 +21,7 @@ const ID = 'mdl_three_panel_door'
 const REMOVED = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
 const INCHES = 'Tenon reads inches, like 41 1/2, 41-1/2 or 41.5.'
 const WHOLE = 'Type a whole number, like 2.'
+const MID = 'sec_three_panel_1' // the door's root section: its split is the middle rails
 
 const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()
@@ -35,7 +35,7 @@ const notes = () => within(column()).queryAllByText(/./, { selector: '.nnote' })
 const row = (label: string) => within(column()).getByText(label, { selector: '.nlab' }).closest('.nrow')!
 const input = (label: string) => within(column()).getByRole('textbox', { name: label }) as HTMLInputElement
 const chip = (label: string) => within(column()).getByRole('button', { name: new RegExp(`^${label}, .*Click to change\\.$`) })
-const midIds = () => railOf(door(), 'mid')?.ids ?? []
+const midIds = () => railOf(door(), MID)?.ids ?? []
 const panels = () => door().panels.length
 const cutRow = (key: string) => {
   const m = model()
@@ -69,7 +69,7 @@ const settled = () => waitFor(() => expect(store().saving).toBe(false))
 // The why behind the top rail's length, from the engine's explain: 38″ = 32″ + 3″ + 3″.
 function topRailWhy(): Why {
   const result = evaluateRules(model())
-  return railLengthWhy(result.model, result.explain, readDoor(result.model)!, 'brd_rail_top')
+  return railLengthWhy(result.model, result.explain, readDoor(result.model)!, 'brd_three_panel_3')
 }
 
 describe('the column', () => {
@@ -107,7 +107,7 @@ describe('the column', () => {
   it('a magnifier opens that joint up close without typing, and the magnifiers go while it is open', async () => {
     const { user } = await open()
     await user.click(within(column()).getByRole('button', { name: 'See the groove depth on a joint up close' }))
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(screenState().editing).toBeNull()
     expect(within(column()).queryAllByRole('button', { name: /on a joint up close$/ })).toEqual([])
   })
@@ -133,7 +133,7 @@ describe('typing a number', () => {
     await settled()
     expect(within(column()).queryByRole('textbox')).toBeNull()
     expect(chip('Width').getAttribute('aria-label')).toBe('Width, 36″. Click to change.')
-    expect(cutRow('mids')!.l).toBe(32)
+    expect(cutRow(`split:${MID}`)!.l).toBe(32)
   })
 
   it('starts from the number as it is, selected, and the same number again just closes the input', async () => {
@@ -167,21 +167,21 @@ describe('typing a number', () => {
   it('a joint size typed from the column opens its joint up close and keeps typing in the column', async () => {
     const { user } = await open()
     await user.click(chip('Tenon length'))
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
     expect(screenState().editing).toEqual({ key: 'tenon_len', src: 'col' })
     expect(input('Tenon length').value).toBe('3')
   })
 
   it('with a rail picked, the joint up close is that rail’s', async () => {
     const { user } = await open()
-    const opened: Record<string, RailWhich | undefined> = {}
-    for (const part of ['brd_rail_bottom', 'brd_rail_mid__1']) {
+    const opened: Record<string, string | undefined> = {}
+    for (const part of ['brd_three_panel_4', 'brd_three_panel_7']) {
       act(() => screenState().set({ pick: { part }, joint: null, editing: null }))
       await user.click(chip('Groove width'))
-      opened[part] = screenState().joint?.which
+      opened[part] = screenState().joint?.key
       await user.keyboard('{Escape}')
     }
-    expect(opened).toEqual({ brd_rail_bottom: 'bottom', brd_rail_mid__1: 'mid' })
+    expect(opened).toEqual({ brd_three_panel_4: 'bottom', brd_three_panel_7: MID })
   })
 })
 
@@ -256,19 +256,15 @@ describe('refusals', () => {
     await user.click(within(box).getByRole('button', { name: 'Make it a through tenon' }))
 
     expect(alert()).toBeNull()
-    expect(model().boards.find((b) => b.id === 'brd_rail_top')!.dims.l).toBe(42)
+    expect(model().boards.find((b) => b.id === 'brd_three_panel_3')!.dims.l).toBe(42)
     expect(door().nums.tenon_len).toBe(3) // the typed length is dropped
     expect(notes()).toContain('Through tenons: they run the full 5″ stile width.')
     await settled()
   })
 
-  it('0 for Middle rails offers “Remove the middle rail”, which leaves one panel', async () => {
+  it('0 for Middle rails removes them, as − at one does: one panel, and the toast', async () => {
     const { user } = await open()
     await type(user, 'Middle rails', '0')
-
-    const box = await screen.findByRole('alert')
-    expect(row('Middle rails').className).toContain('bad')
-    await user.click(within(box).getByRole('button', { name: 'Remove the middle rail' }))
 
     expect(alert()).toBeNull()
     expect(panels()).toBe(1)
@@ -316,7 +312,7 @@ describe('middle rails', () => {
 describe('which rows the column shows (digest §1.2)', () => {
   it('all butt joints: a note, and no tenon rows', async () => {
     let m = pocket()
-    for (const which of ['top', 'bottom', 'mid'] as const) m = change(m, jointKindOps(m, readDoor(m)!, which, 'butt'))
+    for (const key of ['top', 'bottom', MID]) m = change(m, jointKindOps(m, readDoor(m)!, key, 'butt'))
     await open(m)
     expect(notes()).toEqual(['Butt joints add no hidden length.'])
     expect(labels()).not.toContain('Tenon length')
@@ -456,7 +452,7 @@ describe('the why popover', () => {
     await user.click(screen.getAllByRole('button', { name: 'tenon, 3″. Click to change.' })[0])
     expect(screenState().why).toBeNull()
     expect(screenState().editing).toEqual({ key: 'tenon_len', src: 'col' })
-    expect(screenState().joint).toEqual({ which: 'top', yaw: -32, pitch: 22 })
+    expect(screenState().joint).toEqual({ key: 'top', yaw: -32, pitch: 22 })
   })
 
   it('plain numbers, percents and inert tokens', async () => {
@@ -518,7 +514,7 @@ describe('Escape (digest §2.14)', () => {
         shelfOpen: true,
         armed: CUP,
         noteEdit: true,
-        joint: { which: 'top', yaw: -32, pitch: 22 },
+        joint: { key: 'top', yaw: -32, pitch: 22 },
       }),
     )
     const open_ = () => {
@@ -586,7 +582,7 @@ describe('nonsense (review focus 4)', () => {
       ['Width', '', `Not changed. ${INCHES}OK`, true],
       ['Tenon length', '0', 'Not changed. Tenon length has to be more than 0.OK', true],
       ['Middle rails', '9'.repeat(400), `Not changed. ${WHOLE}OK`, true],
-      ['Middle rails', '1.5', /^Not changed\. Middle rails \(mid_rails\) is 1\.5, .*remove the middle rail\.Remove the middle railOK$/, false],
+      ['Middle rails', '1.5', `Not changed. ${WHOLE}OK`, true],
       ['Stile width', '1000', /^Not changed\. .*no room between.*OK$/, false],
     ]
     for (const [label, text, says, ours] of tries) {
@@ -607,7 +603,7 @@ describe('nonsense (review focus 4)', () => {
     const { user } = await open()
     await type(user, 'Width', '1000')
     expect(alert()).toBeNull()
-    expect(model().boards.find((b) => b.id === 'brd_rail_top')!.dims.l).toBe(996)
+    expect(model().boards.find((b) => b.id === 'brd_three_panel_3')!.dims.l).toBe(996)
     expect(chip('Width').getAttribute('aria-label')).toBe('Width, 1000″. Click to change.')
     noNaN()
     await settled()

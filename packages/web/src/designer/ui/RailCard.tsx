@@ -1,17 +1,18 @@
 // What a picked rail's card holds (digest §4.3): how both ends are joined, as five buttons that say
 // what each adds to the rail, "See this joint up close", and for a middle rail how many there are.
-// Choosing a joint is one commit (the rules copy it to every rail of the kind), and then the joint
-// opens up close (useChooseJoint, which the close-up's card shares). The sizes shown are the
-// door's own numbers; the engine works out every length.
+// Choosing a joint is one commit, on both ends of every rail of its group (the top rail, the
+// bottom rail, or the rails of one split), and then the joint opens up close (useChooseJoint,
+// which the close-up's card shares). The sizes shown are the door's own numbers; the engine works
+// out every length.
 
 import type { Model } from '@tenon/core'
 import { grooveOf } from '../model/joinery.js'
 import { railOf } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
-import { doorThrough, jointKindOps, stepMiddleRailsOps, tenonLen } from '../model/doorOps.js'
+import type { Door, JointKind } from '../model/door.js'
+import { doorThrough, jointKindOps, tenonLen } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
-import { MID_RAILS_EDIT, stileWidth, useNumberActions } from './NumbersColumn.js'
+import { stileWidth, useNumberActions, useStepMiddleRails } from './NumbersColumn.js'
 import { openJoint } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
 
@@ -74,19 +75,18 @@ export function JointIcon({ kind }: { kind: JointKind }) {
 // commit, its refusal about the tenon length for a tenon kind. Then the joint opens up close, if
 // the engine took it and no close-up is open: a choice made in the close-up leaves its view as
 // you turned it.
-export function useChooseJoint(): (which: RailWhich, current: JointKind, kind: JointKind) => void {
+export function useChooseJoint(): (group: string, current: JointKind, kind: JointKind) => void {
   const edit = useDoorEdit()
-  return (which, current, kind) => {
+  return (group, current, kind) => {
     const key = TENON_KINDS.includes(kind) ? 'tenon_len' : undefined
-    const took = current === kind || edit((m, d) => jointKindOps(m, d, which, kind), { key })
-    if (took && !useScreenStore.getState().joint) openJoint(which)
+    const took = current === kind || edit((m, d) => jointKindOps(m, d, group, kind), { key })
+    if (took && !useScreenStore.getState().joint) openJoint(group)
   }
 }
 
 function MiddleRails({ count }: { count: number }) {
-  const edit = useDoorEdit()
   const act = useNumberActions()
-  const step = (dir: -1 | 1) => edit((m, d) => stepMiddleRailsOps(m, d, dir), MID_RAILS_EDIT)
+  const step = useStepMiddleRails()
   return (
     <>
       <h3 className="ch">How many</h3>
@@ -105,17 +105,19 @@ function MiddleRails({ count }: { count: number }) {
   )
 }
 
-export function RailCard({ model, door, which }: { model: Model; door: Door; which: RailWhich }) {
+// `group`: the key of the rail's joint group (door.ts railOf).
+export function RailCard({ model, door, group }: { model: Model; door: Door; group: string }) {
   const choose = useChooseJoint()
-  const rail = railOf(door, which)
+  const rail = railOf(door, group)
   if (!rail) return null
+  const mids = rail.key === (door.block.type === 'frame' ? door.block.root.id : null) // the root's rails: the door's middle rails
 
   return (
     <>
-      <h3 className="ch">{which === 'mid' ? 'Both ends of every middle rail' : 'Both ends'}</h3>
+      <h3 className="ch">{rail.which === 'divider' ? 'Both ends of every middle rail' : 'Both ends'}</h3>
       <div className="joints">
         {JOINT_KINDS.map(({ key, label }) => (
-          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(which, rail.kind, key)}>
+          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(group, rail.kind, key)}>
             <JointIcon kind={key} />
             <span>
               <span className="jl">{label}</span> <span className="ja">{jointAdds(model, door, key)}</span>
@@ -124,11 +126,11 @@ export function RailCard({ model, door, which }: { model: Model; door: Door; whi
         ))}
       </div>
       <div className="rowbtns">
-        <button className="btn" onClick={() => openJoint(which)}>
+        <button className="btn" onClick={() => openJoint(group)}>
           See this joint up close
         </button>
       </div>
-      {which === 'mid' && <MiddleRails count={door.nums.mid_rails ?? rail.ids.length} />}
+      {mids && <MiddleRails count={rail.ids.length} />}
     </>
   )
 }

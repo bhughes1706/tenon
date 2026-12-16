@@ -1,7 +1,7 @@
 // The joint bar over the close-up, in place of the stage bar (digest §3.2, §3.10, §2.6): "Whole
 // door", how the joint is shown (Apart, Together, Cut in half), the close-up's own views (its
-// Corner is the view it opens at) and "Next joint": top, bottom, then the middle rail if the door
-// has one, and round, keeping the mode and the view. Each closes the why popover; none is an undo
+// Corner is the view it opens at) and "Next joint": top, bottom, then each split of rails the door
+// has, and round, keeping the mode and the view. Each closes the why popover; none is an undo
 // step. A view refits the drawing; the stage refits itself for a new mode or rail. Ported from
 // M:340-356 and the close-up's view handlers.
 
@@ -17,19 +17,20 @@ const MODES: readonly { mode: JointMode; name: string }[] = [
   { mode: 'cut', name: 'Cut in half' },
 ]
 const JOINT_VIEWS = VIEWS.map((v) => (v.name === 'Corner' ? { ...v, ...CLOSE_UP_VIEW } : v))
-const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', mid: 'middle rail' }
+const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', divider: 'middle rail' }
 
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.01
 
-export function JointBar({ door, which, onRefit }: { door: Door; which: RailWhich; onRefit(): void }) {
+// `group`: the key of the joint group up close (door.ts closeUpRail).
+export function JointBar({ door, group, onRefit }: { door: Door; group: string; onRefit(): void }) {
   const joint = useScreenStore((s) => s.joint)
   const mode = useScreenStore((s) => s.jointMode)
   const set = useScreenStore((s) => s.set)
   if (!joint) return null
 
-  const order = door.rails.map((r) => r.which) // top, bottom, then the middle rail
-  const next = order[(order.indexOf(which) + 1) % order.length]
-  const nextWords = next !== which ? `Next: ${RAIL_WORDS[next]}` : 'Next joint'
+  const order = door.groups.filter((g) => g.dir === 'rails') // the groups with a close-up: top, bottom, each split of rails
+  const next = order[(order.findIndex((g) => g.key === group) + 1) % order.length]
+  const nextWords = next && next.key !== group ? `Next: ${RAIL_WORDS[next.which]}` : 'Next joint'
 
   return (
     <div className="jbar">
@@ -50,7 +51,7 @@ export function JointBar({ door, which, onRefit }: { door: Door; which: RailWhic
             aria-pressed={near(joint.yaw, v.yaw) && near(joint.pitch, v.pitch)}
             onClick={() => {
               onRefit()
-              set({ joint: { which, yaw: v.yaw, pitch: v.pitch }, why: null })
+              set({ joint: { key: group, yaw: v.yaw, pitch: v.pitch }, why: null })
             }}
           >
             {v.name}
@@ -62,7 +63,7 @@ export function JointBar({ door, which, onRefit }: { door: Door; which: RailWhic
         className="btn"
         aria-label={nextWords}
         title={nextWords}
-        onClick={() => next !== which && set({ joint: { ...joint, which: next }, why: null, editing: null })}
+        onClick={() => next && next.key !== group && set({ joint: { ...joint, key: next.key }, why: null, editing: null })}
       >
         Next joint
       </button>

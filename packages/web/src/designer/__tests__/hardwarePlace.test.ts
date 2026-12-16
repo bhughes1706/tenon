@@ -46,13 +46,13 @@ const front = (part: string, x: number, y: number): FaceHit => ({ part, axis: 2,
 describe('placeFromHit (digest §2.12)', () => {
   it('a flush pull on the left stile’s front at (2.2, 36.9) snaps to the stile’s centre line and to 36″ up (run.cjs #70)', () => {
     const m = pocket()
-    const out = placeFromHit(m, readDoor(m), front('brd_stile_l', 2.2, 36.9), CUP)
+    const out = placeFromHit(m, readDoor(m), front('brd_three_panel_1', 2.2, 36.9), CUP)
     expect('ops' in out).toBe(true)
     const p = placementOf((out as { ops: Op[] }).ops)
     expect(p).toEqual({
       id: expect.stringMatching(/^hwp_/),
       type: CUP,
-      on: 'brd_stile_l',
+      on: 'brd_three_panel_1',
       face: 'front',
       u: { from: 'min', dist: 2.5 },
       v: { from: 'min', dist: 36 },
@@ -66,20 +66,20 @@ describe('placeFromHit (digest §2.12)', () => {
 
   it('a bar pull on the top rail at (20, 77.5): 20″ from the left edge, on the rail’s centre line', () => {
     const m = pocket()
-    const { p } = place(m, front('brd_rail_top', 20, 77.5), BAR)
+    const { p } = place(m, front('brd_three_panel_3', 20, 77.5), BAR)
     expect([p.face, p.u, p.v]).toEqual(['front', { from: 'min', dist: 20 }, { from: 'min', dist: 77.5 }])
     // 0.4″ off the rail's centre line still lands on it; 1″ off the door's centre doesn't snap to it
-    expect(place(m, front('brd_rail_top', 20, 77.9), BAR).p.v).toEqual({ from: 'min', dist: 77.5 })
+    expect(place(m, front('brd_three_panel_3', 20, 77.9), BAR).p.v).toEqual({ from: 'min', dist: 77.5 })
   })
 
   it('across, it snaps to the door’s centre and measures from the nearer edge; up, from the bottom, to 1/16″', () => {
     const m = pocket()
-    expect(place(m, front('brd_rail_top', 20.4, 77.5), BAR).p.u).toEqual({ from: 'min', dist: 21 })
+    expect(place(m, front('brd_three_panel_3', 20.4, 77.5), BAR).p.u).toEqual({ from: 'min', dist: 21 })
     // the right stile's centre line, 2 1/2″ in from the right edge (the digest's x 40)
-    expect(place(m, front('brd_stile_r', 40, 50), CUP).p.u).toEqual({ from: 'max', dist: 2.5 })
+    expect(place(m, front('brd_three_panel_2', 40, 50), CUP).p.u).toEqual({ from: 'max', dist: 2.5 })
     // 1.6″ from 36″ is too far to snap; away from a snap it rounds to 1/16″
-    expect(place(m, front('brd_stile_l', 2.5, 37.6), CUP).p.v).toEqual({ from: 'min', dist: 37.625 })
-    expect(place(m, front('brd_rail_bottom', 12.03, 4.97), BAR).p).toMatchObject({
+    expect(place(m, front('brd_three_panel_1', 2.5, 37.6), CUP).p.v).toEqual({ from: 'min', dist: 37.625 })
+    expect(place(m, front('brd_three_panel_4', 12.03, 4.97), BAR).p).toMatchObject({
       u: { from: 'min', dist: 12 },
       v: { from: 'min', dist: 5 },
     })
@@ -87,7 +87,7 @@ describe('placeFromHit (digest §2.12)', () => {
 
   it('an edge pull on the right stile’s outer edge: the face its rotation names, up the door, centred in the thickness', () => {
     const m = pocket()
-    const { model, p } = place(m, { part: 'brd_stile_r', axis: 0, sign: 1, point: [42, 40, 1.2] }, EDGE)
+    const { model, p } = place(m, { part: 'brd_three_panel_2', axis: 0, sign: 1, point: [42, 40, 1.2] }, EDGE)
     // The stile stands turned a quarter about z (and the right one is the left one's mirror image),
     // so the door's right edge is its local bottom.
     expect(p.face).toBe('bottom')
@@ -99,23 +99,20 @@ describe('placeFromHit (digest §2.12)', () => {
     expect(box.center[2]).toBeCloseTo(0.875, 9)
   })
 
-  it('a panel or a copy is refused in the engine’s words: the first error validateOps gives', () => {
+  it('a panel is refused in the engine’s words: the first error validateOps gives', () => {
     const m = pocket()
     const engine = (on: string): string =>
       validateOps([{ op: 'add_hardware', placement: { type: CUP, on, face: 'front', u: { from: 'min', dist: 20 }, v: { from: 'min', dist: 20 } } }], m)
         .errors[0]
-    const panel = placeFromHit(m, readDoor(m), front('brd_panel', 20, 20), CUP)
-    expect(panel).toEqual({ refusal: engine('brd_panel') })
-    expect(engine('brd_panel')).toMatch(/Panel is a floating panel/)
-    const copy = placeFromHit(m, readDoor(m), front('brd_rail_mid__1', 20, 54), CUP)
-    expect(copy).toEqual({ refusal: engine('brd_rail_mid__1') })
-    expect(engine('brd_rail_mid__1')).toMatch(/Middle rail 2 is copy 1 of Middle rail/)
+    const panel = placeFromHit(m, readDoor(m), front('brd_three_panel_8', 20, 20), CUP)
+    expect(panel).toEqual({ refusal: engine('brd_three_panel_8') })
+    expect(engine('brd_three_panel_8')).toMatch(/Panel, bottom section is a floating panel/)
   })
 })
 
 describe('otherFaceOps (run.cjs #72–73)', () => {
   it('puts a twin on the back face, in the same place, until one is there', () => {
-    const { model, p } = place(pocket(), front('brd_stile_l', 2.2, 36.9), CUP)
+    const { model, p } = place(pocket(), front('brd_three_panel_1', 2.2, 36.9), CUP)
     const ops = otherFaceOps(model, p.id)
     expect(ops).not.toBeNull()
     const twin = placementOf(ops!)
@@ -129,7 +126,7 @@ describe('otherFaceOps (run.cjs #72–73)', () => {
   })
 
   it('an item on an edge, or one the model doesn’t have, has no other face', () => {
-    const { model, p } = place(pocket(), { part: 'brd_stile_r', axis: 0, sign: 1, point: [42, 40, 1] }, EDGE)
+    const { model, p } = place(pocket(), { part: 'brd_three_panel_2', axis: 0, sign: 1, point: [42, 40, 1] }, EDGE)
     expect(otherFaceOps(model, p.id)).toBeNull()
     expect(otherFaceOps(model, 'hwp_nothing')).toBeNull()
   })
@@ -137,7 +134,7 @@ describe('otherFaceOps (run.cjs #72–73)', () => {
 
 describe('hardwareWords (digest §4.6, run.cjs #71)', () => {
   it('a cup on the left stile: the face, then up the stile, then across it', () => {
-    const { model, p } = place(pocket(), front('brd_stile_l', 2.2, 36.9), CUP)
+    const { model, p } = place(pocket(), front('brd_three_panel_1', 2.2, 36.9), CUP)
     expect(hardwareWords(model, readDoor(model), p.id)).toEqual({
       sub: 'On the left stile, front face',
       place: '36″ up from the bottom of the door, 2 1/2″ from the left edge of the door.',
@@ -145,12 +142,12 @@ describe('hardwareWords (digest §4.6, run.cjs #71)', () => {
   })
 
   it('a bar pull on the top rail: along the rail first; an edge pull: up, then centred in the thickness', () => {
-    const bar = place(pocket(), front('brd_rail_top', 20, 77.5), BAR)
+    const bar = place(pocket(), front('brd_three_panel_3', 20, 77.5), BAR)
     expect(hardwareWords(bar.model, readDoor(bar.model), bar.p.id)).toEqual({
       sub: 'On the top rail, front face',
       place: '20″ from the left edge of the door, 77 1/2″ up from the bottom of the door.',
     })
-    const edge = place(pocket(), { part: 'brd_stile_r', axis: 0, sign: 1, point: [42, 40, 1.2] }, EDGE)
+    const edge = place(pocket(), { part: 'brd_three_panel_2', axis: 0, sign: 1, point: [42, 40, 1.2] }, EDGE)
     expect(hardwareWords(edge.model, readDoor(edge.model), edge.p.id)).toEqual({
       sub: 'On the right stile, right edge',
       place: '40″ up from the bottom of the door, centred in the thickness.',
@@ -158,7 +155,7 @@ describe('hardwareWords (digest §4.6, run.cjs #71)', () => {
   })
 
   it('distances from the far edges: from the right edge, and down from the top', () => {
-    const { model, p } = place(pocket(), front('brd_stile_r', 39.5, 36), CUP)
+    const { model, p } = place(pocket(), front('brd_three_panel_2', 39.5, 36), CUP)
     const moved = evaluateRules(change(model, [{ op: 'update_hardware', id: p.id, patch: { v: { from: 'max', dist: 44 } } }])).model
     expect(hardwareWords(moved, readDoor(moved), p.id)).toEqual({
       sub: 'On the right stile, front face',
@@ -169,7 +166,7 @@ describe('hardwareWords (digest §4.6, run.cjs #71)', () => {
 
 describe('hardwareDistanceOps', () => {
   it('moves one distance, keeping the edge it is measured from', () => {
-    const { model, p } = place(pocket(), front('brd_stile_l', 2.2, 36.9), CUP)
+    const { model, p } = place(pocket(), front('brd_three_panel_1', 2.2, 36.9), CUP)
     expect(hardwareDistanceOps(model, p.id, 'v', 30)).toEqual([
       { op: 'update_hardware', id: p.id, patch: { v: { from: 'min', dist: 30 } } },
     ])
@@ -198,10 +195,10 @@ describe('reading the pointer', () => {
       for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
       return el
     }
-    expect(faceOf(path({ 'data-part': 'brd_stile_l', 'data-axis': '2', 'data-sign': '1' }))).toEqual({ part: 'brd_stile_l', axis: 2, sign: 1 })
-    expect(faceOf(path({ 'data-part': 'brd_stile_r', 'data-axis': '0', 'data-sign': '-1' }))).toEqual({ part: 'brd_stile_r', axis: 0, sign: -1 })
+    expect(faceOf(path({ 'data-part': 'brd_three_panel_1', 'data-axis': '2', 'data-sign': '1' }))).toEqual({ part: 'brd_three_panel_1', axis: 2, sign: 1 })
+    expect(faceOf(path({ 'data-part': 'brd_three_panel_2', 'data-axis': '0', 'data-sign': '-1' }))).toEqual({ part: 'brd_three_panel_2', axis: 0, sign: -1 })
     expect(faceOf(path({ 'data-part': 'hw:hwp_1', 'data-axis': '2', 'data-sign': '1' }))).toBeNull()
-    expect(faceOf(path({ 'data-part': 'brd_stile_l' }))).toBeNull()
+    expect(faceOf(path({ 'data-part': 'brd_three_panel_1' }))).toBeNull()
     expect(faceOf(document.createElement('div'))).toBeNull()
     expect(faceOf(null)).toBeNull()
   })
@@ -212,15 +209,15 @@ describe('reading the pointer', () => {
     const c = cam(30, 14)
     const pr = { s: 7, ox: 300, oy: 650 }
     // the left stile's box as drawn, pulled apart: out along x by the tenon's 3″ and 2 1/2″
-    const shapes: Shape[] = [{ id: 'brd_stile_l', kind: 'part', faces: [{ pts: [[-5.5, 0, 0], [-0.5, 80, 1.75]], n: [0, 0, 1], part: 'brd_stile_l', axis: 2, sign: 1 }], rgb: [0, 0, 0], stroke: '', strokeW: 0 }]
+    const shapes: Shape[] = [{ id: 'brd_three_panel_1', kind: 'part', faces: [{ pts: [[-5.5, 0, 0], [-0.5, 80, 1.75]], n: [0, 0, 1], part: 'brd_three_panel_1', axis: 2, sign: 1 }], rgb: [0, 0, 0], stroke: '', strokeW: 0 }]
     const [sx, sy] = project([-3, 36, 1.75], c, pr)
-    const hit = hitOnFace(shapes, m, door, true, { part: 'brd_stile_l', axis: 2, sign: 1 }, [sx, sy], c, pr)
-    expect(hit?.part).toBe('brd_stile_l')
+    const hit = hitOnFace(shapes, m, door, true, { part: 'brd_three_panel_1', axis: 2, sign: 1 }, [sx, sy], c, pr)
+    expect(hit?.part).toBe('brd_three_panel_1')
     expect(hit!.point[0]).toBeCloseTo(2.5, 9)
     expect(hit!.point[1]).toBeCloseTo(36, 9)
     expect(hit!.point[2]).toBeCloseTo(1.75, 9)
-    expect(hitOnFace(shapes, m, door, true, { part: 'brd_rail_top', axis: 2, sign: 1 }, [sx, sy], c, pr)).toBeNull()
+    expect(hitOnFace(shapes, m, door, true, { part: 'brd_three_panel_3', axis: 2, sign: 1 }, [sx, sy], c, pr)).toBeNull()
     // seen edge on, a face has no point to give
-    expect(hitOnFace(shapes, m, door, true, { part: 'brd_stile_l', axis: 2, sign: 1 }, [sx, sy], cam(90, 0), pr)).toBeNull()
+    expect(hitOnFace(shapes, m, door, true, { part: 'brd_three_panel_1', axis: 2, sign: 1 }, [sx, sy], cam(90, 0), pr)).toBeNull()
   })
 })

@@ -8,7 +8,7 @@ import type { Model, Op } from '@tenon/core'
 import { EXTERNAL_TOAST, RECONNECTED_TOAST, useModelStore } from '../../lib/modelStore.js'
 import { describeChanges } from '../model/changes.js'
 import type { CutRowView } from '../model/cutView.js'
-import { railOf } from '../model/door.js'
+import { closeUpRail } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import { useScreenStore } from '../screenStore.js'
 import type { ScreenState } from '../screenStore.js'
@@ -31,7 +31,7 @@ function stillThere(s: ScreenState, model: Model | null, door: Door | null): Par
       : model?.hardware.some((h) => h.id === pick.hw)
     if (!there) Object.assign(out, { pick: null, noteEdit: false })
   }
-  if (joint && !(door && railOf(door, joint.which))) out.joint = null
+  if (joint && !(door && closeUpRail(door, joint.key))) out.joint = null
   return out
 }
 

@@ -6,7 +6,6 @@
 
 import { create } from 'zustand'
 import type { HardwareType } from '@tenon/core'
-import type { RailWhich } from './model/door.js'
 import type { Why } from './model/why.js'
 import type { JointMode } from './drawing/jointScene.js'
 
@@ -21,7 +20,7 @@ export interface ScreenState {
   refusalKey: string | null // the row a store refusal belongs to
   view: { yaw: number; pitch: number }
   apart: boolean
-  joint: { which: RailWhich; yaw: number; pitch: number } | null
+  joint: { key: string; yaw: number; pitch: number } | null // the joint group up close (door.ts railOf)
   jointMode: JointMode
   armed: Armed | null // the tray item a click on a face places
   dropFace: { part: string; axis: number; sign: number } | null // the face a dragged item is over

@@ -2,13 +2,13 @@
 // way the grain runs, how many strips it is glued from, and the arithmetic of the blank each
 // panel is cut to. Every number is fitPanel's: the opening to 1/32″ (the one it works from), the
 // groove depth, the movement, and the blank at the end of each sum. The screen writes the sums
-// and the words; it works out none of them. A choice goes to the first panel, and its copies
-// follow. The slab door has strips too, so `Strips` is the slab card's as well.
+// and the words; it works out none of them. The card is the picked panel's; a choice goes to every
+// panel of the door. The slab door has strips too, so `Strips` is the slab card's as well.
 
 import { fitPanel } from '@tenon/core'
 import type { Board, FittedPanel } from '@tenon/core'
 import { CUT_SAYS, shallowText } from '../model/cutView.js'
-import type { Door } from '../model/door.js'
+import type { DoorPart } from '../model/door.js'
 import { panelGrain, panelOps, stepStripsOps } from '../model/doorOps.js'
 import { inT, r32 } from '../model/inches.js'
 import { MIN_BEARING } from '../model/joinery.js'
@@ -101,10 +101,11 @@ function Segs<T extends string>({ label, value, options, onPick }: {
   )
 }
 
-// "Glued from − 4 strips +": one to twelve; at either end the button does nothing.
+// "Glued from − 4 strips +": one to twelve, from the board's own; at either end the button does
+// nothing.
 export function Strips({ board }: { board: Board }) {
   const edit = useDoorEdit()
-  const step = (dir: -1 | 1) => edit((m, d) => stepStripsOps(m, d, dir))
+  const step = (dir: -1 | 1) => edit((m, d) => stepStripsOps(m, d, dir, board.id))
   return (
     <>
       <h3 className="ch">Glued from</h3>
@@ -124,11 +125,10 @@ export function Strips({ board }: { board: Board }) {
 
 const noDrill = (): void => undefined // a white number here is inert (inertFollows)
 
-export function PanelCard({ data, door }: { data: DesignerData; door: Door }) {
+export function PanelCard({ data, part }: { data: DesignerData; part: DoorPart }) {
   const edit = useDoorEdit()
   const act = useNumberActions()
-  const panel = door.panelSource ? door.partById[door.panelSource]?.board : undefined
-  if (!panel) return null
+  const panel = part.board
 
   const fit = fitPanel(panel, data.species[panel.species], data.swing)
   const fitted = panel.panel_fit !== null && fit.crossGrainAxis !== null

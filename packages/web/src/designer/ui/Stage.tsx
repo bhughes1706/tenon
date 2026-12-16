@@ -35,7 +35,7 @@ import { TWEEN_MS, easeOut, tweenFrame } from '../drawing/tween.js'
 import type { Frame } from '../drawing/tween.js'
 import { partsUsing } from '../model/affected.js'
 import type { CutRowView } from '../model/cutView.js'
-import { railOf } from '../model/door.js'
+import { closeUpRail, groupOf } from '../model/door.js'
 import type { Door, RailWhich } from '../model/door.js'
 import { faceOf, hitOnFace } from '../model/hardwarePlace.js'
 import type { HitAt, HitFace } from '../model/hardwarePlace.js'
@@ -63,7 +63,7 @@ const HINT = {
   rail: 'Drag to turn the door. The round buttons at the ends of the rail show its joint up close.',
   joint: 'Drag to turn the joint. Dashed lines are hidden edges.',
 }
-const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', mid: 'middle rail' }
+const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', divider: 'middle rail' }
 
 type Drag = {
   x0: number
@@ -73,17 +73,17 @@ type Drag = {
   moved: boolean
   part: string | null
   face: HitFace | null // the face pressed on, for an armed item
-  joint: RailWhich | null // the rail whose close-up the drag turns; null: the whole door
+  joint: string | null // the joint group whose close-up the drag turns; null: the whole door
 }
 type Anim = { from: Frame; t0: number }
 
 // The close-up on screen: the joint asked for, on a frame door that has its rail.
 const closeUpOf = (d: DesignerData, joint: ScreenState['joint']): ScreenState['joint'] =>
-  joint && d.door?.kind === 'frame' && railOf(d.door, joint.which) ? joint : null
+  joint && d.door?.kind === 'frame' && closeUpRail(d.door, joint.key) ? joint : null
 
 // What kind of drawing the piece makes: an edit eases only between two of a kind.
 const kindOf = (d: DesignerData, joint: ScreenState['joint']): string =>
-  `${d.door?.kind ?? 'boards'}|${closeUpOf(d, joint)?.which ?? ''}`
+  `${d.door?.kind ?? 'boards'}|${closeUpOf(d, joint)?.key ?? ''}`
 
 // ── What is drawn ───────────────────────────────────────────────────────────
 
@@ -103,11 +103,11 @@ function frameOf(d: DesignerData, o: DoorDrawOpts): Frame | null {
 }
 
 // A rail's joint up close: its solids and hidden lines, and the close-up's sizes and steppers.
-function jointFrameOf(d: DesignerData, which: RailWhich, mode: JointMode, c: Cam): Frame | null {
+function jointFrameOf(d: DesignerData, group: string, mode: JointMode, c: Cam): Frame | null {
   const { model, door } = d
   if (!model || !door) return null
-  const scene = jointScene(model, door, which, mode, d.species, d.swing, c)
-  const dims = jointDims(model, door, which, mode, scene, d.species, d.swing)
+  const scene = jointScene(model, door, group, mode, d.species, d.swing, c)
+  const dims = jointDims(model, door, group, mode, scene, d.species, d.swing)
   return { shapes: scene.shapes, hidden: scene.dashed, decals: [], badges: [], dims }
 }
 
@@ -115,13 +115,14 @@ function jointFrameOf(d: DesignerData, which: RailWhich, mode: JointMode, c: Cam
 // None while a joint is open.
 function pinsOf(door: Door | null, frame: Frame, pick: DoorDrawOpts['pick'], open: boolean, c: Cam, pr: Projected) {
   const id = open ? undefined : pick?.part
-  const rail = id ? door?.rails.find((r) => r.ids.includes(id)) : undefined
+  const found = id && door ? groupOf(door, id) : null
+  const rail = found && door && closeUpRail(door, found.key) // a rail across the door: it has a close-up
   const shape = rail && frame.shapes.find((s) => s.id === id)
   if (door?.kind !== 'frame' || !rail || !shape) return []
   const { min, max } = boundsOf(shape)
   return [min[0], max[0]].map((x, i) => {
     const [px, py] = project([x, (min[1] + max[1]) / 2, max[2]], c, pr)
-    return { key: i, x: Math.round(px), y: Math.round(py), which: rail.which }
+    return { key: i, x: Math.round(px), y: Math.round(py), group: rail.key, which: rail.which }
   })
 }
 
@@ -230,7 +231,8 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   }, [anim])
 
   const closeUp = closeUpOf(data, joint)
-  const which = closeUp?.which ?? null
+  const which = closeUp?.key ?? null // the joint group up close
+  const closeRail = which && door ? closeUpRail(door, which) : null
   const turn = closeUp ?? view
   const c = useMemo(() => cam(turn.yaw, turn.pitch), [turn.yaw, turn.pitch])
   const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? []), [model, hoverNum, hoverRow, data.cutRows])
@@ -296,7 +298,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
       const to = { yaw: d.yaw + dx * YAW_PER_PX, pitch: Math.max(held.min, Math.min(held.max, d.pitch + dy * PITCH_PER_PX)) }
       const why = first ? { why: null } : {}
       if (!d.joint) screen().set({ view: to, ...why })
-      else if (screen().joint?.which === d.joint) screen().set({ joint: { which: d.joint, ...to }, ...why })
+      else if (screen().joint?.key === d.joint) screen().set({ joint: { key: d.joint, ...to }, ...why })
       return
     }
     if (which) return // up close, parts don't light
@@ -341,8 +343,8 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
             viewBox={`0 0 ${stage.w} ${stage.h}`}
             role="img"
             aria-label={
-              which
-                ? `Close-up of the ${closeUpTitle(which).toLowerCase()}. Drag to turn it.`
+              closeRail
+                ? `Close-up of the ${closeUpTitle(closeRail.which).toLowerCase()}. Drag to turn it.`
                 : `Drawing of the ${model.name.toLowerCase()}. Drag to turn it; click a part to pick it.`
             }
             onPointerDown={onDown}
@@ -388,7 +390,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
           {pins.map((p) => {
             const words = `See the ${RAIL_WORDS[p.which]} joint up close`
             return (
-              <button key={p.key} className="pin" style={{ left: p.x, top: p.y }} aria-label={words} title={words} onClick={() => openJoint(p.which)}>
+              <button key={p.key} className="pin" style={{ left: p.x, top: p.y }} aria-label={words} title={words} onClick={() => openJoint(p.group)}>
                 <svg viewBox="0 0 20 20" aria-hidden="true">
                   <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M12.6 12.6 17 17" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
@@ -396,7 +398,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
               </button>
             )
           })}
-          {which && door ? <JointBar door={door} which={which} onRefit={refit} /> : <StageBar onRefit={refit} />}
+          {which && door ? <JointBar door={door} group={which} onRefit={refit} /> : <StageBar onRefit={refit} />}
           {(which || armed || pins.length > 0 || !readOnly) && (
             <div className={armed && !which ? 'hint armed' : 'hint'}>
               <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail : HINT.door}</span>

@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateRules, fitPanel, makeEmptyModel } from '@tenon/core'
+import { evaluateRules, fitPanel, makeEmptyModel, removeSplit, seqIds, SHOP_DEFAULTS } from '@tenon/core'
 import type { Board, CutlistSpecies, Model } from '@tenon/core'
 import { readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
-import { jointKindOps, numberOps, removeMiddleRailOps, throughOps } from '../model/doorOps.js'
+import { jointKindOps, midRailsOps, numberOps, throughOps } from '../model/doorOps.js'
 import { r32 } from '../model/inches.js'
 import { bearingWhy, haunchWhy, railLengthWhy, whyForAxis } from '../model/why.js'
 import type { Tok, Why } from '../model/why.js'
 import { change, starter } from './fixtures.js'
+
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
 // The why trees (digest §2.5): the arithmetic behind a size that follows, built from the
 // engine's explain, on the three-panel door (42 × 80 × 1 3/4, stiles 5, top rail 5, bottom
@@ -38,6 +40,8 @@ const brief = (toks: Tok[]): Brief[] =>
 const Y = (v: number, label: string, key: string, unit = 'in'): Brief => ({ v, kind: 'yours', label, key, unit })
 const F = (v: number, label: string, unit = 'in'): Brief => ({ v, kind: 'follows', label, unit })
 const C = (v: number, label = '', unit = 'n'): Brief => ({ v, kind: 'const', label, unit })
+// Tokens with their values to 1e-6, for trees whose numbers are thirds.
+const near = (b: Brief[]): Brief[] => b.map((t) => (typeof t === 'string' ? t : { ...t, v: Math.round(t.v * 1e6) / 1e6 }))
 
 // The k-th number token of a tree.
 const numTok = (w: Why, k: number): Extract<Tok, { t: 'num' }> => {
@@ -106,7 +110,7 @@ describe('railLengthWhy', () => {
   const between = [Y(42, 'door width', 'size.0'), '−', Y(5, 'stile', 'stile_w'), '−', Y(5, 'stile', 'stile_w')]
 
   it('the top rail: between the stiles, and a tenon at each end', () => {
-    const w = railLengthWhy(model, explain, door, 'brd_rail_top')
+    const w = railLengthWhy(model, explain, door, 'brd_three_panel_3')
     expect(w.title).toBe('Top rail length')
     expect(w.result).toBe(38)
     expect(w.unit).toBe('in')
@@ -118,7 +122,7 @@ describe('railLengthWhy', () => {
   })
 
   it('the bottom rail has double tenons', () => {
-    const w = railLengthWhy(model, explain, door, 'brd_rail_bottom')
+    const w = railLengthWhy(model, explain, door, 'brd_three_panel_4')
     expect(w.title).toBe('Bottom rail length')
     expect(w.result).toBe(38)
     expect(brief(w.tokens)).toEqual([
@@ -130,8 +134,8 @@ describe('railLengthWhy', () => {
     ])
   })
 
-  it('every middle rail is titled "Middle rail length", a copy too', () => {
-    for (const id of ['brd_rail_mid', 'brd_rail_mid__1']) {
+  it('every middle rail is titled "Middle rail length"', () => {
+    for (const id of ['brd_three_panel_6', 'brd_three_panel_7']) {
       const w = railLengthWhy(model, explain, door, id)
       expect(w.title).toBe('Middle rail length')
       expect(w.result).toBe(38)
@@ -142,14 +146,14 @@ describe('railLengthWhy', () => {
 
   it('a stub tenon is as deep as the groove, at both ends', () => {
     const stubbed = read(change(m, jointKindOps(m, door, 'top', 'stub')))
-    const w = railLengthWhy(stubbed.model, stubbed.explain, stubbed.door, 'brd_rail_top')
+    const w = railLengthWhy(stubbed.model, stubbed.explain, stubbed.door, 'brd_three_panel_3')
     expect(w.result).toBe(33)
     expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', Y(0.5, STUB, 'groove_d'), '+', Y(0.5, STUB, 'groove_d')])
   })
 
   it('a through tenon is the stile width, and drills to it', () => {
     const through = read(change(m, throughOps(m, door, true)))
-    for (const id of ['brd_rail_top', 'brd_rail_bottom']) {
+    for (const id of ['brd_three_panel_3', 'brd_three_panel_4']) {
       const w = railLengthWhy(through.model, through.explain, through.door, id)
       expect(w.result).toBe(42)
       expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', F(5, THROUGH), '+', F(5, THROUGH)])
@@ -164,7 +168,7 @@ describe('railLengthWhy', () => {
 
   it('a loose tenon and a butt joint add nothing: square ends', () => {
     const loose = read(change(m, jointKindOps(m, door, 'top', 'loose')))
-    const lw = railLengthWhy(loose.model, loose.explain, loose.door, 'brd_rail_top')
+    const lw = railLengthWhy(loose.model, loose.explain, loose.door, 'brd_three_panel_3')
     expect(lw.result).toBe(32)
     expect(brief(lw.tokens)).toEqual([
       F(32, 'between the stiles'),
@@ -174,16 +178,16 @@ describe('railLengthWhy', () => {
       C(0, 'loose tenon, square end', 'in'),
     ])
     const butt = read(change(m, jointKindOps(m, door, 'top', 'butt')))
-    const bw = railLengthWhy(butt.model, butt.explain, butt.door, 'brd_rail_top')
+    const bw = railLengthWhy(butt.model, butt.explain, butt.door, 'brd_three_panel_3')
     expect(bw.result).toBe(32)
     expect(brief(bw.tokens)).toEqual([F(32, 'between the stiles'), '+', C(0, 'butt joint', 'in'), '+', C(0, 'butt joint', 'in')])
   })
 
   it("a tenon's length is each joint's own: an unlinked right end is not tenon_len's", () => {
     // the right joint keeps its 3″ depth but no longer follows tenon_len
-    const unlinked = read(change(m, [{ op: 'set_links', target: 'jnt_top_r', links: { 'params.depth': null } }]))
-    expect(unlinked.model.joints.find((j) => j.id === 'jnt_top_r')?.links['params.depth']).toBeUndefined()
-    const w = railLengthWhy(unlinked.model, unlinked.explain, unlinked.door, 'brd_rail_top')
+    const unlinked = read(change(m, [{ op: 'set_links', target: 'jnt_three_panel_2', links: { 'params.depth': null } }]))
+    expect(unlinked.model.joints.find((j) => j.id === 'jnt_three_panel_2')?.links['params.depth']).toBeUndefined()
+    const w = railLengthWhy(unlinked.model, unlinked.explain, unlinked.door, 'brd_three_panel_3')
     expect(w.result).toBe(38)
     expect(brief(w.tokens)).toEqual([F(32, 'between the stiles'), '+', Y(3, 'tenon', 'tenon_len'), '+', F(3, 'tenon')])
     expect(numTok(w, 2).key).toBeUndefined()
@@ -195,8 +199,8 @@ describe('whyForAxis on the door', () => {
   const { model, explain, door } = read(m)
   const height = [Y(80, 'door height', 'size.1'), '−', Y(5, 'top rail', 'top_rail_w'), '−', Y(10, 'bottom rail', 'bottom_rail_w')]
 
-  it("the panel's height, between the middle rails", () => {
-    const w = must(whyForAxis(model, explain, door, 'brd_panel', 'y', 'Opening height'))
+  it('the middle rails divide the gap: the frame less its rails, over the panels', () => {
+    const w = must(whyForAxis(model, explain, door, 'brd_three_panel_6', 'y', 'Opening height'))
     expect(w.title).toBe('Opening height')
     expect(w.result).toBeCloseTo(55 / 3, 12)
     expect(w.unit).toBe('in')
@@ -207,48 +211,56 @@ describe('whyForAxis on the door', () => {
     expect(together.title).toBe('Middle rails together')
     expect(together.result).toBe(10)
     expect(together.unit).toBe('in')
-    expect(brief(together.tokens)).toEqual([Y(2, 'middle rails', 'mid_rails', 'n'), '×', Y(5, 'middle rail width', 'mid_rail_w')])
+    expect(brief(together.tokens)).toEqual([C(2, 'middle rails'), '×', Y(5, 'middle rail width', 'mid_rail_w')])
     expect(evaluate(together.tokens)).toBe(10)
 
     const panels = drill(w, 4)
     expect(panels.title).toBe('Panels')
     expect(panels.result).toBe(3)
     expect(panels.unit).toBe('n')
-    expect(brief(panels.tokens)).toEqual([Y(2, 'middle rails', 'mid_rails', 'n'), '+', C(1)])
+    expect(brief(panels.tokens)).toEqual([C(2, 'middle rails'), '+', C(1)])
+
+    const other = must(whyForAxis(model, explain, door, 'brd_three_panel_7', 'y', 'Opening height'))
+    expect(brief(other.tokens)).toEqual(brief(w.tokens))
   })
 
-  it('every panel, and the middle rail itself, give the same gap', () => {
-    const panel = must(whyForAxis(model, explain, door, 'brd_panel', 'y', 'Opening height'))
-    for (const id of ['brd_panel__1', 'brd_panel__2', 'brd_rail_mid']) {
+  it("each panel's height is the space between the rails beside it, and every one is the gap", () => {
+    const want: Record<string, Brief[]> = {
+      brd_three_panel_8: [F(85 / 3, 'Lock rail bottom edge'), '−', Y(10, 'bottom rail', 'bottom_rail_w')],
+      brd_three_panel_9: [F(155 / 3, 'Intermediate rail bottom edge'), '−', F(100 / 3, 'Lock rail top edge')],
+      brd_three_panel_10: [Y(80, 'door height', 'size.1'), '−', Y(5, 'top rail', 'top_rail_w'), '−', F(170 / 3, 'Intermediate rail top edge')],
+    }
+    for (const [id, tokens] of Object.entries(want)) {
       const w = must(whyForAxis(model, explain, door, id, 'y', 'Opening height'))
-      expect(brief(w.tokens)).toEqual(brief(panel.tokens))
-      expect(w.result).toBeCloseTo(panel.result, 12)
+      expect(near(brief(w.tokens))).toEqual(near(tokens))
+      expect(w.result).toBeCloseTo(55 / 3, 12)
     }
   })
 
   it('one middle rail is "1 middle rail"', () => {
-    const one = read(change(m, numberOps(m, 'mid_rails', 1)))
-    const w = must(whyForAxis(one.model, one.explain, one.door, 'brd_panel', 'y', 'Opening height'))
+    const one = read(change(m, midRailsOps(m, 1, SHOP_DEFAULTS, seqIds('t'))))
+    const w = must(whyForAxis(one.model, one.explain, one.door, 'brd_three_panel_6', 'y', 'Opening height'))
     expect(w.result).toBe(30)
     expect(brief(w.tokens)).toEqual(['(', ...height, '−', F(5, '1 middle rail'), ')', '÷', F(2, 'panels', 'n')])
+    expect(must(whyForAxis(one.model, one.explain, one.door, 'brd_three_panel_8', 'y', 'Opening height')).result).toBe(30)
   })
 
   it('with no middle rail, the opening is the frame less its rails: no division', () => {
-    const none = read(change(m, removeMiddleRailOps(m, door)))
-    const w = must(whyForAxis(none.model, none.explain, none.door, 'brd_panel', 'y', 'Opening height'))
+    const none = read(change(m, removeSplit(m, 'blk_three_panel_1', MID, SHOP_DEFAULTS, seqIds('t'))))
+    const w = must(whyForAxis(none.model, none.explain, none.door, must(none.door.panels[0]), 'y', 'Opening height'))
     expect(w.result).toBe(65)
     expect(brief(w.tokens)).toEqual(height)
   })
 
   it("the panel's width is the door's less both stiles", () => {
-    const w = must(whyForAxis(model, explain, door, 'brd_panel', 'x', 'Opening width'))
+    const w = must(whyForAxis(model, explain, door, 'brd_three_panel_8', 'x', 'Opening width'))
     expect(w.title).toBe('Opening width')
     expect(w.result).toBe(32)
     expect(brief(w.tokens)).toEqual([Y(42, 'door width', 'size.0'), '−', Y(5, 'stile', 'stile_w'), '−', Y(5, 'stile', 'stile_w')])
   })
 
   it("a stile's length and thickness are the door's; the mirrored stile's too", () => {
-    for (const id of ['brd_stile_l', 'brd_stile_r']) {
+    for (const id of ['brd_three_panel_1', 'brd_three_panel_2']) {
       const len = must(whyForAxis(model, explain, door, id, 'y', 'Stile length'))
       expect(len.title).toBe('Stile length')
       expect(len.result).toBe(80)
@@ -260,7 +272,7 @@ describe('whyForAxis on the door', () => {
   })
 
   it("an axis the rules don't size has no why: the panel's thickness", () => {
-    expect(whyForAxis(model, explain, door, 'brd_panel', 'z', 'Panel thickness')).toBeNull()
+    expect(whyForAxis(model, explain, door, 'brd_three_panel_8', 'z', 'Panel thickness')).toBeNull()
   })
 })
 
@@ -286,7 +298,7 @@ describe('haunchWhy', () => {
 
 describe('bearingWhy', () => {
   const { model } = read(starter('Three-panel door'))
-  const panel = board(model, 'brd_panel')
+  const panel = board(model, 'brd_three_panel_8')
   const fitted = fitPanel(panel, OAK, 4)
 
   it('the groove depth less half the movement', () => {
@@ -333,12 +345,12 @@ describe('exact sums', () => {
       read(change(m, throughOps(m, base.door, true))),
       read(change(m, jointKindOps(m, base.door, 'top', 'loose'))),
       read(change(m, jointKindOps(m, base.door, 'top', 'butt'))),
-      read(change(m, removeMiddleRailOps(m, base.door))),
+      read(change(m, removeSplit(m, 'blk_three_panel_1', MID, SHOP_DEFAULTS, seqIds('t')))),
       read(change(m, numberOps(m, 'size.0', 36.4375))),
     ]
     const trees: Why[] = []
     for (const { model, explain, door } of variants) {
-      for (const r of door.rails) for (const id of r.ids) trees.push(railLengthWhy(model, explain, door, id))
+      for (const r of door.groups) for (const id of r.ids) trees.push(railLengthWhy(model, explain, door, id))
       for (const id of door.panels) {
         trees.push(must(whyForAxis(model, explain, door, id, 'x', 'Opening width')))
         trees.push(must(whyForAxis(model, explain, door, id, 'y', 'Opening height')))
@@ -355,7 +367,10 @@ describe('exact sums', () => {
       for (const t of w.tokens) if (t.t === 'num' && t.why) visit(t.why)
     }
     trees.forEach(visit)
-    const sums = all.filter((w) => shownSum(w.tokens) !== null && w.unit === 'in')
+    // A sum of terms on the 1/32″ grid: the pocket door's panels sit between rails spaced in
+    // thirds, and thirds shown to 1/32″ need not add up.
+    const exact = (w: Why): boolean => w.tokens.every((t) => t.t === 'op' || r32(t.v) === t.v)
+    const sums = all.filter((w) => shownSum(w.tokens) !== null && w.unit === 'in' && exact(w))
     expect(sums.length).toBeGreaterThan(60)
     for (const w of sums) expect([w.title, shownSum(w.tokens)]).toEqual([w.title, r32(w.result)])
     // and the rest, worked out in full, come to their results

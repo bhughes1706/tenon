@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { removeSplit } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { readDoor } from '../model/door.js'
-import type { Door, JointKind, RailWhich } from '../model/door.js'
-import { jointKindOps, removeMiddleRailOps, throughOps } from '../model/doorOps.js'
+import type { Door, JointKind } from '../model/door.js'
+import { jointKindOps, throughOps } from '../model/doorOps.js'
 import { frac } from '../model/inches.js'
 import { storyStick } from '../model/storyStick.js'
 import { change, starter } from './fixtures.js'
@@ -16,7 +17,8 @@ const must = <T>(v: T | null | undefined): T => {
 }
 const doorOf = (m: Model): Door => must(readDoor(m))
 const stickOf = (m: Model) => storyStick(m, doorOf(m))
-const withKind = (m: Model, which: RailWhich, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), which, kind))
+const withKind = (m: Model, group: string, kind: JointKind): Model => change(m, jointKindOps(m, doorOf(m), group, kind))
+const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
 // A row the way the screen writes it: numbers through frac, no ″ mark, "a to b" joined with ", ".
 const span = (a: [number, number]): string => `${frac(a[0]).s} to ${frac(a[1]).s}`
@@ -26,11 +28,11 @@ const written = (m: Model): [string, string, string][] =>
 describe('storyStick: the three-panel door', () => {
   const model = starter('Three-panel door')
 
-  it('has one row per rail, copies included, from the bottom up, in the digest’s numbers', () => {
+  it('has one row per rail, from the bottom up, in the digest’s numbers', () => {
     expect(written(model)).toEqual([
       ['Bottom rail', '0 to 10', '2 3/8 to 4 3/4, 7 1/8 to 9 1/2'],
-      ['Middle rail', '28 11/32 to 33 11/32', '28 27/32 to 32 27/32'],
-      ['Middle rail 2', '51 21/32 to 56 21/32', '52 5/32 to 56 5/32'],
+      ['Lock rail', '28 11/32 to 33 11/32', '28 27/32 to 32 27/32'],
+      ['Intermediate rail', '51 21/32 to 56 21/32', '52 5/32 to 56 5/32'],
       ['Top rail', '75 to 80', '75 1/2 to 78 7/8'],
     ])
   })
@@ -72,7 +74,7 @@ describe('storyStick: the three-panel door', () => {
   })
 
   it('all stubs: no mortises, and the note is only the measure', () => {
-    const stubs = (['top', 'bottom', 'mid'] as const).reduce((m, w) => withKind(m, w, 'stub'), model)
+    const stubs = ['top', 'bottom', MID].reduce((m, w) => withKind(m, w, 'stub'), model)
     const stick = stickOf(stubs)
     expect(stick.rows).toHaveLength(4)
     for (const r of stick.rows) expect(r.mortises).toEqual([])
@@ -85,8 +87,7 @@ describe('storyStick: the three-panel door', () => {
   })
 
   it('a door with no middle rail has two rows', () => {
-    const one = change(model, [{ op: 'set_number', name: 'mid_rails', value: 1 }])
-    const none = change(one, removeMiddleRailOps(one, doorOf(one)))
+    const none = change(model, removeSplit(model, 'blk_three_panel_1', MID))
     expect(stickOf(none).rows.map((r) => r.name)).toEqual(['Bottom rail', 'Top rail'])
   })
 })

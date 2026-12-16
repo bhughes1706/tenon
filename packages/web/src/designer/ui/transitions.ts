@@ -12,7 +12,6 @@
 // None of these is an undo step: they change only the screen's own state.
 
 import { useModelStore } from '../../lib/modelStore.js'
-import type { RailWhich } from '../model/door.js'
 import { useScreenStore } from '../screenStore.js'
 import type { Armed, ScreenState } from '../screenStore.js'
 
@@ -28,10 +27,11 @@ export function dismissRefusals(): void {
   if (store.refusal) store.dismissRefusal()
 }
 
-// `which` rail's joint up close, from the corner. The caller knows the door has that rail.
-export function openJoint(which: RailWhich): void {
+// The joint of the group `key` (door.ts railOf) up close, from the corner. The caller knows the
+// door has that group.
+export function openJoint(key: string): void {
   dismissRefusals()
-  screen().set({ joint: { which, ...CLOSE_UP_VIEW }, why: null, editing: null, armed: null })
+  screen().set({ joint: { key, ...CLOSE_UP_VIEW }, why: null, editing: null, armed: null })
 }
 
 // Back to the whole door, the pick kept. The hardware tray calls this when an item is reached for.
