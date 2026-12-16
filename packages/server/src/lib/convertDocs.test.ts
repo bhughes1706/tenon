@@ -319,13 +319,26 @@ describe('convertDocs', () => {
 
 // The starters, which the same start-up seeds once conversion is done (seedStarterLibrary).
 describe('the starter library across a start', () => {
-  // A door saved under the pocket door's name with one size changed: the old starter's stiles, 4″ not 5″.
-  const resizedPocketDoor = (): Model => {
-    const door = oldThreePanelDoor('mdl_RESIZED0001')
-    const checked = validateOps([{ op: 'set_number', name: 'stile_w', value: 4 }], door)
+  // The old pocket door with `ops` applied, as a library item kept it at version 2: no copies, rev 0.
+  const savedWith = (id: string, ops: unknown[]): Model => {
+    const door = oldThreePanelDoor(id)
+    const checked = validateOps(ops, door)
     if (!checked.ok) throw new Error(checked.errors.join(' | '))
     const m = applyOps(door, checked.ops).model
     return { ...m, rev: 0, doc_version: 2, boards: m.boards.filter((b) => !b.generated), joints: m.joints.filter((j) => !j.generated) }
+  }
+  // A door saved under the pocket door's name with one size changed: the old starter's stiles, 4″ not 5″.
+  const resizedPocketDoor = (): Model => savedWith('mdl_RESIZED0001', [{ op: 'set_number', name: 'stile_w', value: 4 }])
+  const backwards = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(backwards)
+      : v !== null && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, backwards(x)]))
+        : v
+  // What seeding says: the lines it logs.
+  const sayings = () => {
+    const lines: string[] = []
+    return { lines, log: { info: (m: string) => lines.push(m) } }
   }
   const KEYS = ['three_panel', 'shaker', 'two_side', 'four_panel', 'five_panel', 'six_panel', 'two_over_one', 'glass_over_panel', 'slab']
   const doors = () =>
@@ -338,8 +351,9 @@ describe('the starter library across a start', () => {
 
   it("old untouched starters are replaced by the nine; a user's saved door is converted, kept", () => {
     const data = databaseAtSix((db) => {
-      // The three starters as the first seeding left them: one moment for all, no key.
-      for (const [i, { name, doc }] of oldStarters().entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, doc, T0, T0)
+      // The three starters as the first seeding left them: one moment for all, no key. The second
+      // is written with every object's keys the other way round: property order is not content.
+      for (const [i, { name, doc }] of oldStarters().entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, i === 1 ? backwards(doc) : doc, T0, T0)
       putItem(db, 'lib_OLDHARDWARE', 'hardware', 'Old knob', { name: 'Old knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null }, T0, T0)
       // Brian's own. A door saved under a starter's name and changed (one size), whose dates match
       // the starters' (it was saved and never touched again): it is not a starter, so it stays (R33).
@@ -354,7 +368,19 @@ describe('the starter library across a start', () => {
 
     // Seeding adds the nine doors; the hardware shelf was not empty, so it is left alone. Of the
     // old starters it replaces only the three that are still exactly what the first seeding made.
-    expect(seedStarterLibrary()).toBe(9)
+    const { lines, log } = sayings()
+    expect(seedStarterLibrary(log)).toBe(9)
+    // It says what it removed and which old-named rows it kept, by id and name, for the journal.
+    expect(lines.filter((l) => l.includes('replaced'))).toEqual([
+      'starter library: replaced the untouched old starter "Three-panel door" (lib_OLDSTART000)',
+      'starter library: replaced the untouched old starter "Shaker cabinet door" (lib_OLDSTART001)',
+      'starter library: replaced the untouched old starter "Slab door" (lib_OLDSTART002)',
+    ])
+    expect(lines.filter((l) => l.includes('kept'))).toHaveLength(3)
+    expect(lines.join('\n')).toMatch(/kept "Three-panel door" \(lib_RESIZED0001\): .*differs/)
+    expect(lines.join('\n')).toMatch(/kept "Slab door" \(lib_UNREADABLE1\): .*can't be read/)
+    expect(lines.join('\n')).toMatch(/kept "Slab door" \(lib_MYSLAB00001\): .*changed since/)
+    expect(lines.join('\n')).not.toContain('lib_MYPOCKET001') // not an old name: not mentioned
     const shelf = doors()
     const ids = shelf.map((i) => i.id)
     for (let i = 0; i < 3; i++) expect(ids).not.toContain(`lib_OLDSTART00${i}`) // the old starters are gone
@@ -389,6 +415,45 @@ describe('the starter library across a start', () => {
       expect(d.boards.some((b) => b.generated)).toBe(false)
       expect(d.piece?.from).toBeNull()
     }
+    db.close()
+  })
+
+  it('a door that differs from an old starter in only one thing is kept, whatever that thing is', () => {
+    // Saved as new items under the starter's own name (so their dates match too), each changed in
+    // one way the sizes don't show: the wood, a bit of hardware, a part's name (R33b).
+    const variants: [string, unknown[]][] = [
+      ['lib_SPECIES0001', [{ op: 'update_board', id: 'brd_stile_l', patch: { species: 'spc_black_cherry' } }]],
+      [
+        'lib_HARDWARE001',
+        [{
+          op: 'add_hardware',
+          placement: {
+            id: 'hwp_knob_one', type: { name: 'Knob', kind: 'knob', size: [1, 1, 1] }, on: 'brd_stile_r',
+            face: 'front', u: { from: 'min', dist: 2 }, v: { from: 'min', dist: 40 },
+          },
+        }],
+      ],
+      ['lib_PARTNAME001', [{ op: 'update_board', id: 'brd_rail_top', patch: { name: 'Crown rail' } }]],
+    ]
+    const data = databaseAtSix((db) => {
+      for (const [i, { name, doc }] of oldStarters().entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, doc, T0, T0)
+      for (const [id, ops] of variants) putItem(db, id, 'doors', 'Three-panel door', savedWith(`mdl_${id.slice(4)}`, ops), T0, T0)
+    })
+    const db = openDb(data)
+
+    const { lines, log } = sayings()
+    expect(seedStarterLibrary(log)).toBe(15) // the nine doors, and the hardware shelf was empty
+    const shelf = doors()
+    expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(variants.map(([id]) => id))
+    for (let i = 0; i < 3; i++) expect(shelf.map((s) => s.id)).not.toContain(`lib_OLDSTART00${i}`) // the real ones are replaced
+    for (const [id] of variants) expect(lines.join('\n')).toMatch(new RegExp(`kept "Three-panel door" \\(${id}\\)`))
+    expect(lines.filter((l) => l.includes('replaced'))).toHaveLength(3)
+
+    // Each is still its own door, converted, with the change it had.
+    const species = docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_SPECIES0001'"))
+    expect(species.boards.find((b) => b.id === 'brd_stile_l')?.species).toBe('spc_black_cherry')
+    expect(docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_HARDWARE001'")).hardware.map((h) => h.id)).toEqual(['hwp_knob_one'])
+    expect(docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_PARTNAME001'")).boards.find((b) => b.id === 'brd_rail_top')?.name).toBe('Crown rail')
     db.close()
   })
 

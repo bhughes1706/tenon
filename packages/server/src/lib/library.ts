@@ -214,22 +214,55 @@ export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
 // or still as the first seeding left it (three doors with no starter_key, and the hardware).
 const STARTERS_VERSION = 2
 
-// A door's boards as text to compare: each one's id and size, in id order, the rules' copies left
-// out (a shelf keeps none). Null for a doc that isn't a door's JSON.
-function boardsKey(boards: unknown): string | null {
-  if (!Array.isArray(boards)) return null
-  const rows: [string, unknown, unknown, unknown][] = []
-  for (const b of boards as { id?: unknown; dims?: { l?: unknown; w?: unknown; t?: unknown }; generated?: unknown }[]) {
-    if (typeof b?.id !== 'string' || typeof b.dims !== 'object' || b.dims === null) return null
-    if (b.generated == null) rows.push([b.id, b.dims.l, b.dims.w, b.dims.t])
+export type SeedLog = { info(message: string): void }
+const consoleLog: SeedLog = { info: (m) => console.log(m) }
+
+// Every key of every object in key order, so two documents with the same content give the same text
+// whatever order their properties came in. Arrays keep their order.
+const sorted = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(sorted)
+    : v !== null && typeof v === 'object'
+      ? Object.fromEntries(
+          Object.entries(v)
+            .sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))
+            .map(([k, x]) => [k, sorted(x)]),
+        )
+      : v
+
+// A door as text to compare with an old starter (R33b): the whole document except what differs from
+// one copy of the same door to the next: its meta, rev and id, its blocks (their ids are the
+// conversion's own), and the copies the rules make. So a door that differs in a board's wood or
+// name or place, a joint, an opening, a bit of hardware, a number or the piece's size is not the
+// starter, however alike its sizes.
+function fingerprint(model: Model): string {
+  const kept: Record<string, unknown> = {
+    ...model,
+    boards: model.boards.filter((x) => x.generated == null),
+    joints: model.joints.filter((x) => x.generated == null),
   }
-  return JSON.stringify(rows.sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0)))
+  for (const key of ['meta', 'rev', 'id', 'blocks']) delete kept[key]
+  return JSON.stringify(sorted(kept))
 }
 
-// What each of the three starters the first seeding made holds in its stored row now: its boards,
-// after the conversion at start (core builds them from the frozen op lists), by name.
-function oldStarterBoards(): Map<string, string> {
-  return new Map(oldStarters().map(({ name, doc }) => [name, boardsKey(upgradeDoc(doc).doc.boards) as string]))
+// What each of the three starters the first seeding made holds in its stored row now, by name:
+// core builds them from the frozen op lists, and upgradeDoc converts them as the start did.
+function oldStarterPrints(): Map<string, string> {
+  return new Map(oldStarters().map(({ name, doc }) => [name, fingerprint(upgradeDoc(doc).doc)]))
+}
+
+// Why an old-named row is not replaced, or null when it is the untouched old starter.
+function whyKept(row: { name: string; doc: string; created_at: string | null; updated_at: string | null }, prints: Map<string, string>): string | null {
+  if (row.created_at === null || row.created_at !== row.updated_at) return 'its dates show it was changed since it was made'
+  let stored: unknown
+  try {
+    stored = JSON.parse(row.doc)
+  } catch {
+    return "its document can't be read"
+  }
+  const parsed = ModelSchema.safeParse(stored)
+  if (!parsed.success) return "its document can't be read"
+  return fingerprint(parsed.data) === prints.get(row.name) ? null : 'it differs from the old starter (a board, joint, opening, hardware, number or size)'
 }
 
 function startersVersion(): number {
@@ -247,15 +280,17 @@ function startersVersion(): number {
 // way saving stores them. Below version 2 it:
 //   1. deletes the untouched old starters: Doors items with no starter_key, one of the three old
 //      names, created_at = updated_at (the first seeding made them in one moment, and saving over
-//      or renaming one moves updated_at), AND the boards of the old starter of that name (ids and
-//      sizes), so a door saved under the same name and changed, or one that can't be read, is
-//      never deleted on its name (Task 12, R33). What doesn't match stays, with no starter_key;
+//      or renaming one moves updated_at), AND the whole document of the old starter of that name
+//      (fingerprint above), so a door saved under the same name and changed in any way, or one
+//      that can't be read, is never deleted on its name (Task 12, R33 and R33b). What doesn't
+//      match stays, with no starter_key. Each one deleted, and each old-named row kept and why, is
+//      logged with its id and name once the transaction has committed;
 //   2. adds each of the nine whose key isn't on a shelf yet, with its starter_key;
 //   3. adds the hardware types only when the hardware shelf is empty;
 //   4. records version 2.
 // All in one transaction. At version 2 or above it does nothing, so a starter Brian deleted stays
 // deleted. Returns how many items it added.
-export function seedStarterLibrary(): number {
+export function seedStarterLibrary(log: SeedLog = consoleLog): number {
   const db = getDb()
   if (startersVersion() >= STARTERS_VERSION) return 0
 
@@ -264,23 +299,24 @@ export function seedStarterLibrary(): number {
     'INSERT INTO library_items (id, shelf, name, doc, thumbnail, created_at, updated_at, starter_key) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
   )
   let added = 0
+  const said: string[] = []
   db.transaction(() => {
-    const old = oldStarterBoards()
+    const prints = oldStarterPrints()
     const candidates = db
       .prepare(
-        `SELECT id, name, doc FROM library_items WHERE shelf = 'doors' AND starter_key IS NULL AND created_at = updated_at
-           AND name IN (${[...old.keys()].map(() => '?').join(', ')})`,
+        `SELECT id, name, doc, created_at, updated_at FROM library_items
+           WHERE shelf = 'doors' AND starter_key IS NULL AND name IN (${[...prints.keys()].map(() => '?').join(', ')})
+           ORDER BY created_at, rowid`,
       )
-      .all(...old.keys()) as { id: string; name: string; doc: string }[]
+      .all(...prints.keys()) as { id: string; name: string; doc: string; created_at: string | null; updated_at: string | null }[]
     for (const c of candidates) {
-      let stored: unknown
-      try {
-        stored = JSON.parse(c.doc)
-      } catch {
-        continue // can't be read, so it can't be shown to be the starter
+      const why = whyKept(c, prints)
+      if (why === null) {
+        db.prepare('DELETE FROM library_items WHERE id = ?').run(c.id)
+        said.push(`starter library: replaced the untouched old starter "${c.name}" (${c.id})`)
+      } else {
+        said.push(`starter library: kept "${c.name}" (${c.id}): ${why}`)
       }
-      const key = boardsKey((stored as { boards?: unknown } | null)?.boards)
-      if (key !== null && key === old.get(c.name)) db.prepare('DELETE FROM library_items WHERE id = ?').run(c.id)
     }
 
     const have = new Set(
@@ -303,6 +339,7 @@ export function seedStarterLibrary(): number {
     db.prepare("INSERT INTO settings (key, value) VALUES ('library_starters_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .run(JSON.stringify(STARTERS_VERSION))
   })()
+  for (const line of said) log.info(line)
   return added
 }
 
