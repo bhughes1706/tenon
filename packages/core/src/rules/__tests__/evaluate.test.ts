@@ -87,7 +87,7 @@ const SCENARIOS: { name: string; code: RuleErrorCode; build: () => Model }[] = [
       setBoard(frame(), 'brd_rail_top', {
         place: {
           kind: 'axes',
-          x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_gone', 'min') },
+          x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_gone', 'min'), extend: [0, 0] },
           y: { rule: 'at', mine: 'max', to: P('max'), offset: 0 },
           z: { rule: 'at', mine: 'min', to: P('min'), offset: 0 },
         },
@@ -211,8 +211,8 @@ const SCENARIOS: { name: string; code: RuleErrorCode; build: () => Model }[] = [
       setBoard(door(), 'brd_rail_mid', {
         place: {
           kind: 'axes',
-          x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
-          y: { rule: 'span', from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min') },
+          x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min'), extend: [0, 0] },
+          y: { rule: 'span', from: B('brd_rail_bot', 'max'), to: B('brd_rail_top', 'min'), extend: [0, 0] },
           z: { rule: 'repeat', count: 2, from: P('min'), to: P('max') },
         },
         links: {},
@@ -734,7 +734,7 @@ describe('evaluateRules: repeats, openings and fills', () => {
     // the span across the repeat is the one not along its thickness (x).
     const m = door()
     m.boards = m.boards.map((b) =>
-      b.place?.kind === 'axes' ? { ...b, place: { ...b.place, z: { rule: 'span', from: P('min'), to: P('max') } } } : b,
+      b.place?.kind === 'axes' ? { ...b, place: { ...b.place, z: { rule: 'span', from: P('min'), to: P('max'), extend: [0, 0] } } } : b,
     )
     const r = evaluateRules(m)
     expect(r.errors).toEqual([])
@@ -943,9 +943,9 @@ describe('hidden lengths lie along the span board’s length (spec §5.2)', () =
     return setBoard(m, 'brd_rail_top', {
       place: {
         kind: 'axes',
-        x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        x: { rule: 'span', from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min'), extend: [0, 0] },
         y: { rule: 'at', mine: 'max', to: P('max'), offset: 0 },
-        z: { rule: 'span', from: B('brd_stile_l', 'min'), to: B('brd_stile_l', 'max') },
+        z: { rule: 'span', from: B('brd_stile_l', 'min'), to: B('brd_stile_l', 'max'), extend: [0, 0] },
       },
     })
   }

@@ -73,11 +73,11 @@ function slabBoard(model: Model): Board | null {
 }
 
 // Where a rail stands on the door, from its y rule: against the top, against the bottom, or
-// repeated between them.
+// repeated (or divided) between them.
 function railWhich(b: Board): RailWhich | null {
   const y = axesOf(b)?.y
   if (!y) return null
-  if (y.rule === 'repeat') return 'mid'
+  if (y.rule === 'repeat' || y.rule === 'divide') return 'mid'
   if (y.rule !== 'at') return null
   if (y.mine === 'max' && isAnchor(y.to, 'piece', 'max')) return 'top'
   if (y.mine === 'min' && isAnchor(y.to, 'piece', 'min')) return 'bottom'

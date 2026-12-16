@@ -7,6 +7,9 @@
 //
 // The evaluator (rules/evaluate.ts) makes the copies; this module holds the arithmetic, its
 // explain terms, the refusals, and the board limit (spec §6: ≤ 100 boards per model).
+//
+// A `divide` rule (rules/divide.ts) is not a repeat: repeatAxes and repeatCount skip it, so a
+// divided board makes no copies, adds nothing to the board limit and has no gaps to fill.
 
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'

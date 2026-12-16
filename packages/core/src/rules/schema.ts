@@ -27,11 +27,47 @@ export type Anchor = z.infer<typeof AnchorSchema>
 
 const REPEAT_COUNT_MESSAGE =
   'a repeat count must be a whole number of at least 1; to have none, remove the repeated board instead'
+const DIVIDE_COUNT_MESSAGE = 'a divide count must be a whole number of at least 1'
+const DIVIDE_INDEX_MESSAGE = 'a divide index must be a whole number from 0 (the part nearest its first anchor)'
+
+// How the openings of a divide are sized (rules/divide.ts divideLayout). `from` is the end the
+// sequence starts at: a graduated step or ratio counts its openings from that end, and set openings
+// are the first ones from it, the last taking what is left.
+//   even       — every opening the same.
+//   graduated  — each opening a `step` larger than the one before it, or `ratio` times it; exactly
+//                one of the two.
+//   openings   — `sizes`, one for each divider (the opening after the last takes the rest).
+const SpacingFromSchema = z.enum(['min', 'max'])
+const GRADUATED_ONE_OF_MESSAGE = 'a graduated spacing has a step or a ratio, one of the two'
+export const SpacingSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('even') }).strict(),
+    z
+      .object({
+        kind: z.literal('graduated'),
+        step: z.number().finite().min(0).optional(),
+        ratio: z.number().finite().positive().optional(),
+        from: SpacingFromSchema,
+      })
+      .strict(),
+    z
+      .object({ kind: z.literal('openings'), sizes: z.array(z.number().finite().positive()), from: SpacingFromSchema })
+      .strict(),
+  ])
+  .superRefine((v, ctx) => {
+    if (v.kind === 'graduated' && (v.step === undefined) === (v.ratio === undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: GRADUATED_ONE_OF_MESSAGE })
+    }
+  })
+export type Spacing = z.infer<typeof SpacingSchema>
 
 // One rule per world axis of a board.
 //   at     — position only; the board keeps its own size on this axis.
 //   span   — position and size; the evaluator adds the hidden lengths (tenons) at each end.
+//            `extend` is how far the board then runs past `from` and `to` (negative: short of).
 //   repeat — `count` copies with equal gaps between `from`, the copies, and `to`.
+//   divide — position only: this board is part `index` (from 0, nearest `from`) of `count` parts,
+//            each its own board, spaced between `from` and `to` as `spacing` says.
 export const AxisRuleSchema = z.discriminatedUnion('rule', [
   z
     .object({
@@ -41,13 +77,30 @@ export const AxisRuleSchema = z.discriminatedUnion('rule', [
       offset: z.number().default(0),
     })
     .strict(),
-  z.object({ rule: z.literal('span'), from: AnchorSchema, to: AnchorSchema }).strict(),
+  z
+    .object({
+      rule: z.literal('span'),
+      from: AnchorSchema,
+      to: AnchorSchema,
+      extend: z.tuple([z.number().finite(), z.number().finite()]).default([0, 0]),
+    })
+    .strict(),
   z
     .object({
       rule: z.literal('repeat'),
       count: z.number().int(REPEAT_COUNT_MESSAGE).min(1, REPEAT_COUNT_MESSAGE),
       from: AnchorSchema,
       to: AnchorSchema,
+    })
+    .strict(),
+  z
+    .object({
+      rule: z.literal('divide'),
+      index: z.number().int(DIVIDE_INDEX_MESSAGE).min(0, DIVIDE_INDEX_MESSAGE),
+      count: z.number().int(DIVIDE_COUNT_MESSAGE).min(1, DIVIDE_COUNT_MESSAGE),
+      from: AnchorSchema,
+      to: AnchorSchema,
+      spacing: SpacingSchema,
     })
     .strict(),
 ])

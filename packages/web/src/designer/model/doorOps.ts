@@ -408,9 +408,9 @@ export function addMiddleRailOps(model: Model, door: Door): Op[] {
     panel_fit: null,
     place: {
       kind: 'axes',
-      x: { rule: 'span', from: edge(door.stileL, 'max'), to: edge(door.stileR, 'min') },
+      x: { rule: 'span', from: edge(door.stileL, 'max'), to: edge(door.stileR, 'min'), extend: [0, 0] },
       y: { rule: 'repeat', count: 1, from: edge(bottom.ids[0], 'max'), to: edge(top.ids[0], 'min') },
-      z: { rule: 'span', from: edge('piece', 'min'), to: edge('piece', 'max') },
+      z: { rule: 'span', from: edge('piece', 'min'), to: edge('piece', 'max'), extend: [0, 0] },
     },
     links,
     generated: null,

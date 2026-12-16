@@ -125,7 +125,7 @@ function sourceOf(model: Model, b: Board): Board {
 }
 
 // Whether the rules size a board on a world axis (a span, or a panel filling its opening); a
-// mirror is sized as its source is, off its mirror axis. `at`, `repeat` and `mirror` place it.
+// mirror is sized as its source is, off its mirror axis. `at`, `repeat`, `divide` and `mirror` place it.
 function rulesSize(explain: Explain, b: Board, axis: Axis): boolean {
   const key = AXES[axis]
   const p = b.place

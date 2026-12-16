@@ -53,10 +53,29 @@ function ruleWords(m: Model, r: AxisRule, key: AxisKey): string {
       return `${key}: its ${EDGE_WORDS[key][r.mine]} at ${anchorWords(m, r.to, key)}${shift}`
     }
     case 'span':
-      return `${key}: spans from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}`
+      return `${key}: spans from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}${extendWords(m, r, key)}`
     case 'repeat':
       return `${key}: repeats ${r.count} times from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}`
+    case 'divide':
+      return (
+        `${key}: part ${r.index + 1} of ${r.count}, spaced between ` +
+        `${anchorWords(m, r.from, key)} and ${anchorWords(m, r.to, key)}`
+      )
   }
+}
+
+// ", running 1/2″ past Left stile's right edge and 1/4″ short of Right stile's left edge": what a
+// span's extend adds to its words, nothing for an extend of 0.
+function extendWords(m: Model, r: Extract<AxisRule, { rule: 'span' }>, key: AxisKey): string {
+  const [lo, hi] = r.extend ?? [0, 0]
+  const ends = [
+    [lo, r.from],
+    [hi, r.to],
+  ] as const
+  const runs = ends
+    .filter(([e]) => e !== 0)
+    .map(([e, a]) => `${fmtInches(Math.abs(e))} ${e > 0 ? 'past' : 'short of'} ${anchorWords(m, a, key)}`)
+  return runs.length === 0 ? '' : `, running ${runs.join(' and ')}`
 }
 
 // "x: spans from Left stile's right edge to Right stile's left edge; y: …", "it mirrors Left
@@ -219,7 +238,7 @@ function drivenDims(m: Model, b: Board, p: Placement): { keys: DimKey[]; why: st
         return [
           {
             keys: [DIM_KEYS[localAxisAlong(b, i)]],
-            why: `its ${key} span from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}`,
+            why: `its ${key} span from ${anchorWords(m, r.from, key)} to ${anchorWords(m, r.to, key)}${extendWords(m, r, key)}`,
           },
         ]
       })
@@ -458,7 +477,9 @@ export function setLinksRefusals(
       out.push(
         `${target.board.name}'s ${path} can't follow a number. A part's dims.l, dims.w and dims.t; ` +
           `edge_grooves.<n>.depth, .width and .offset; panel_fit.groove_depth and panel_fit.groove_width; and ` +
-          `place.<x|y|z>.offset (an at rule), place.<x|y|z>.count (a repeat) and place.across.offset can.`,
+          `place.<x|y|z>.offset (an at rule), place.<x|y|z>.count (a repeat), place.<x|y|z>.extend.0 and ` +
+          `place.<x|y|z>.extend.1 (a span), place.<x|y|z>.spacing.step, place.<x|y|z>.spacing.ratio and ` +
+          `place.<x|y|z>.spacing.sizes.<n> (a divide) and place.across.offset can.`,
       )
     } else if (target.kind === 'joint' && !isLinkPath('joint', path, target.joint.type)) {
       const j = target.joint

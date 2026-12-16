@@ -9,9 +9,10 @@
 //      in it.
 //   5. Evaluate each ruled board against the already-evaluated state:
 //        axes   — `at` places an edge, `span` sizes and places with the joints' hidden
-//                 lengths along the board's length (rules/hidden.ts), `repeat` places the
-//                 board as copy 0 and makes copies 1..count−1, each with copies of its
-//                 joints (rules/repeat.ts);
+//                 lengths along the board's length (rules/hidden.ts) and its `extend` past the
+//                 anchors, `repeat` places the board as copy 0 and makes copies 1..count−1,
+//                 each with copies of its joints (rules/repeat.ts), `divide` places the board
+//                 as one part of a split, each part its own board (rules/divide.ts);
 //        mirror — a reflected copy of another board;
 //        fills  — a panel sized to its opening (rules/openings.ts), and a copy for each
 //                 further opening, sitting on the frame's groove or where `across` puts it.
@@ -56,6 +57,15 @@ import {
   repeatTooShort,
   type RepeatLayout,
 } from './repeat.js'
+import {
+  divideLayout,
+  divideNotAPart,
+  divideRefusal,
+  divideTerms,
+  isDivideProblem,
+  type DivideLayout,
+  type DivideRule,
+} from './divide.js'
 import { grooveSeat, openingDetails, type GrooveSeat, type OpeningDetail } from './openings.js'
 
 export type RuleErrorCode =
@@ -64,7 +74,7 @@ export type RuleErrorCode =
   | 'RULE_TENON_TOO_LONG' | 'RULE_GROOVE_TOO_DEEP'
   | 'RULE_SPAN_JOINT_UNSUPPORTED' | 'RULE_STUB_NO_GROOVE' | 'RULE_REPEAT_NEEDS_SPAN' | 'RULE_OPENING_EMPTY'
   | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_FILL_NO_GROOVE' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT'
-  | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE'
+  | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE' | 'RULE_DIVIDE_TOO_SHORT'
 
 // Each error names the parts (by name in `msg`, by id in `boards`/`joints`) and says what to
 // change (spec §11.4). An error about named numbers (a loop, a rule that can't be worked out)
@@ -75,8 +85,9 @@ export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; j
 //   at     — value = the coordinate of the board's `mine` edge = the anchor + its offset; a
 //            `number` term is the offset when it is linked.
 //   span   — value = the board's size on the axis = (second anchor − first anchor) + each
-//            `engagement`; a `number` term right after an engagement is the number that
-//            engagement follows (tenon length, groove depth), not another summand.
+//            `engagement` + each `extend`; a `number` term right after an engagement or an
+//            extend is the number that one follows (tenon length, groove depth, a linked
+//            extend), not another summand. An extend of 0 has no term.
 //   mirror — value = the reflected centre (piece size − the source's centre); the term is the
 //            source's centre.
 //   repeat — value = the gap between `from`, the copies and `to` (each copy's place follows
@@ -84,6 +95,10 @@ export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; j
 //            term is the copies (`count` of them, `value` their sizes together), the second
 //            the division (`count` = copies + 1 gaps, `value` = each gap). So value =
 //            (to − from − copies.value) ÷ division.count: "(75 − 10 − 2 × 5) ÷ 3".
+//   divide — value = where the board's low edge stands on the axis. terms are a repeat's:
+//            [from anchor, to anchor, the dividers (`count` of them, `value` their sizes
+//            together), the openings (`count` = dividers + 1, `value` = the even share of the
+//            room, each opening's size only when the spacing is even)].
 //   fills  — on the two axes of the opening, value = its size there, which is the panel's
 //            dim: [lo anchor, hi anchor] for a rect opening and across a repeat's gaps, and
 //            the repeat's own terms (above) along them. The axis across the opening is
@@ -94,8 +109,13 @@ export type ExplainTerm =
   | { kind: 'anchor'; board: string; at: 'min' | 'max' | 'mid'; value: number }
   | { kind: 'number'; name: string; value: number }
   | { kind: 'engagement'; joint: string; end: 'lo' | 'hi'; value: number } // a tenon, stub or housing
+  | { kind: 'extend'; end: 'lo' | 'hi'; value: number } // a span's run past (or short of, negative) an anchor
   | { kind: 'gap'; count: number; value: number } // a repeat's copies, or its division into gaps
-export type AxisExplain = { rule: 'at' | 'span' | 'repeat' | 'mirror' | 'fills'; value: number; terms: ExplainTerm[] }
+export type AxisExplain = {
+  rule: 'at' | 'span' | 'repeat' | 'divide' | 'mirror' | 'fills'
+  value: number
+  terms: ExplainTerm[]
+}
 export type Explain = Record<string, Partial<Record<'x' | 'y' | 'z', AxisExplain>>>
 
 export type RuleResult = { model: Model; errors: RuleError[]; explain: Explain }
@@ -242,9 +262,22 @@ function evaluateBoard(st: EvalState, id: string): void {
   if (errors.length > 0) {
     // one error per cause: a board placed against a missing piece on three axes is told once
     const seen = new Set<string>()
-    st.errors.push(...errors.filter((e) => !seen.has(e.msg) && seen.add(e.msg)))
+    for (const e of errors.filter((x) => !seen.has(x.msg) && seen.add(x.msg))) pushError(st, e)
     st.failed.add(id)
   }
+}
+
+// The parts of one split share the room, their size and their count, so each of them comes to the
+// same refusal: it is told once, naming every part it stopped.
+const SHARED_CAUSE: RuleErrorCode[] = ['RULE_DIVIDE_TOO_SHORT']
+
+function pushError(st: EvalState, e: RuleError): void {
+  const told = SHARED_CAUSE.includes(e.code) ? st.errors.find((x) => x.code === e.code && x.msg === e.msg) : undefined
+  if (!told) {
+    st.errors.push(e)
+    return
+  }
+  told.boards = [...new Set([...(told.boards ?? []), ...(e.boards ?? [])])]
 }
 
 const isError = <T extends object>(r: T | RuleError): r is RuleError => 'code' in r
@@ -288,8 +321,9 @@ function placeAt(
   return { pos, explain: { rule: 'at', value: edge, terms } }
 }
 
-type SpanAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; lo: Located; hi: Located }
+type SpanAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; lo: Located; hi: Located; extend: [number, number] }
 type RepeatAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; count: number; from: Located; to: Located }
+type DivideAxis = { i: Axis; key: AxisKey; dim: 'l' | 'w' | 't'; rule: DivideRule; from: Located; to: Located }
 
 function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { kind: 'axes' }>): RuleError[] {
   if (!isAxisAligned(board)) return [notAligned(board)]
@@ -300,6 +334,7 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
   const explain: Partial<Record<AxisKey, AxisExplain>> = {}
   const errors: RuleError[] = []
   const spans: SpanAxis[] = []
+  const divides: DivideAxis[] = []
   let repeat: RepeatAxis | null = null
 
   for (const i of [0, 1, 2] as const) {
@@ -320,7 +355,8 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
       if (isError(lo)) errors.push(lo)
       if (isError(hi)) errors.push(hi)
       if (isError(lo) || isError(hi)) continue
-      if (rule.rule === 'span') spans.push({ i, key, dim, lo, hi })
+      if (rule.rule === 'span') spans.push({ i, key, dim, lo, hi, extend: rule.extend ?? [0, 0] })
+      else if (rule.rule === 'divide') divides.push({ i, key, dim, rule, from: lo, to: hi })
       else repeat = { i, key, dim, count: rule.count, from: lo, to: hi }
     }
   }
@@ -341,10 +377,28 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
       if (layout.gap <= ROOM_EPS) errors.push(repeatTooShort(st.model, board, repeat.i, repeat.from, repeat.to, layout))
     }
   }
+  // A divide stands as one part of its split (rules/divide.ts), with the board's own size.
+  const parts: { d: DivideAxis; size: number; lay: DivideLayout }[] = []
+  for (const d of divides) {
+    const notAPart = divideNotAPart(board, d.rule)
+    if (notAPart) {
+      errors.push(notAPart)
+      continue
+    }
+    const size = dims[d.dim]
+    const lay = divideLayout(d.from.value, d.to.value, d.rule.count, size, d.rule.spacing)
+    if (isDivideProblem(lay)) errors.push(divideRefusal(board, d.key, d.rule, d.from, d.to, size, lay))
+    else parts.push({ d, size, lay })
+  }
   if (errors.length > 0) return errors
   if (repeat && layout) {
     pos[repeat.i] = layout.lo[0] + layout.size / 2
     explain[repeat.key] = { rule: 'repeat', value: layout.gap, terms: repeatTerms(repeat.from, repeat.to, layout) }
+  }
+  for (const { d, size, lay } of parts) {
+    const lo = lay.lo[d.rule.index]
+    pos[d.i] = lo + size / 2
+    explain[d.key] = { rule: 'divide', value: lo, terms: divideTerms(d.from, d.to, d.rule.count, size) }
   }
 
   // The joints are found from where the board will be: a provisional box between the
@@ -356,8 +410,8 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
   const provisional: Board = { ...board, dims: { ...dims }, transform: { pos: [...pos], rot: board.transform.rot } }
   for (const s of spans) {
     const terms: ExplainTerm[] = [s.lo.term, s.hi.term]
-    let lo = s.lo.value
-    let hi = s.hi.value
+    let lo = s.lo.value - s.extend[0]
+    let hi = s.hi.value + s.extend[1]
     for (const end of ['lo', 'hi'] as const) {
       const anchorBoard = s[end].board
       if (!anchorBoard) continue
@@ -370,6 +424,12 @@ function evaluateAxes(st: EvalState, board: Board, place: Extract<Placement, { k
       else hi += e.value
       if (e.joint) terms.push({ kind: 'engagement', joint: e.joint, end, value: e.value })
       if (e.number) terms.push({ kind: 'number', name: e.number.name, value: e.number.value })
+    }
+    terms.push(...extendTerms(st.model, board, `place.${s.key}.extend`, s.extend))
+    // a board that stops short of its anchors can stop short of having any length
+    if (hi - lo <= ROOM_EPS) {
+      errors.push(spanShortened(board, s))
+      continue
     }
     dims[s.dim] = hi - lo
     pos[s.i] = (lo + hi) / 2
@@ -499,7 +559,8 @@ function evaluateFills(st: EvalState, board: Board, place: Extract<Placement, { 
 }
 
 // The axis across the opening, placed by the panel's `across` rule: `at` keeps the panel's
-// thickness, `span` sets it; a repeat across an opening makes no sense.
+// thickness, `span` sets it (running past its anchors by its `extend`); a repeat or a divide across
+// an opening makes no sense.
 function placeAcross(
   st: EvalState,
   board: Board,
@@ -511,15 +572,16 @@ function placeAcross(
     const r = placeAt(st, board, rule, n, size, 'place.across.offset')
     return isError(r) ? { errors: [r] } : { pos: r.pos, size, explain: r.explain }
   }
-  if (rule.rule === 'repeat') {
+  if (rule.rule === 'repeat' || rule.rule === 'divide') {
     return {
       errors: [
         {
           code: 'RULE_REPEAT_NEEDS_SPAN',
           boards: [board.id],
           msg:
-            `${board.name} fills an opening, so it can't repeat across it. Set where it sits across the ` +
-            `opening to at or span, or leave that out so ${board.name} sits on the frame's groove.`,
+            `${board.name} fills an opening, so it can't ${rule.rule === 'repeat' ? 'repeat' : 'be one of several parts'} ` +
+            `across it. Set where it sits across the opening to at or span, or leave that out so ` +
+            `${board.name} sits on the frame's groove.`,
         },
       ],
     }
@@ -529,14 +591,31 @@ function placeAcross(
   const errors = [lo, hi].filter(isError)
   if (isError(lo) || isError(hi)) return { errors }
   const key = AXES[n]
-  if (hi.value - lo.value <= ROOM_EPS) {
-    return { errors: [spanTooShort(board, { i: n, key, dim: DIM_KEYS[localAxisAlong(board, n)], lo, hi })] }
-  }
+  const extend = rule.extend ?? [0, 0]
+  const s: SpanAxis = { i: n, key, dim: DIM_KEYS[localAxisAlong(board, n)], lo, hi, extend }
+  if (hi.value - lo.value <= ROOM_EPS) return { errors: [spanTooShort(board, s)] }
+  const from = lo.value - extend[0]
+  const to = hi.value + extend[1]
+  if (to - from <= ROOM_EPS) return { errors: [spanShortened(board, s)] }
   return {
-    pos: (lo.value + hi.value) / 2,
-    size: hi.value - lo.value,
-    explain: { rule: 'span', value: hi.value - lo.value, terms: [lo.term, hi.term] },
+    pos: (from + to) / 2,
+    size: to - from,
+    explain: { rule: 'span', value: to - from, terms: [lo.term, hi.term, ...extendTerms(st.model, board, 'place.across.extend', extend)] },
   }
+}
+
+// The explain terms of a span's extend: one for each end that runs past or short of its anchor,
+// with the number it follows right after it when it is linked (`path` is the placement's path
+// to the extend, `.0` and `.1` the ends).
+function extendTerms(model: Model, board: Board, path: string, extend: [number, number]): ExplainTerm[] {
+  const terms: ExplainTerm[] = []
+  ;(['lo', 'hi'] as const).forEach((end, k) => {
+    if (extend[k] === 0) return
+    terms.push({ kind: 'extend', end, value: extend[k] })
+    const n = linkedNumber(model, board.links, `${path}.${k}`)
+    if (n) terms.push({ kind: 'number', name: n.name, value: n.value })
+  })
+  return terms
 }
 
 // On the frame's groove (rules/openings.ts grooveSeat).
@@ -656,6 +735,21 @@ function spanTooShort(board: Board, s: SpanAxis): RuleError {
     code: 'RULE_SPAN_TOO_SHORT',
     boards: [board.id, ...anchors.map((b) => b.id)],
     msg: `${board.name} has no room between ${describeBound(s.lo, s.key)} and ${describeBound(s.hi, s.key)}. ${fix}`,
+  }
+}
+
+// A span whose extend stops it short of its anchors by more than it spans (and its tenons add).
+function spanShortened(board: Board, s: SpanAxis): RuleError {
+  const short = [
+    s.extend[0] < 0 && `${fmtInches(-s.extend[0])} short of ${describeBound(s.lo, s.key)}`,
+    s.extend[1] < 0 && `${fmtInches(-s.extend[1])} short of ${describeBound(s.hi, s.key)}`,
+  ].filter((w): w is string => typeof w === 'string')
+  return {
+    code: 'RULE_SPAN_TOO_SHORT',
+    boards: [board.id, ...boardsOf([s.lo, s.hi]).map((b) => b.id)],
+    msg:
+      `${board.name} would have no length left: it runs ${listNames(short)}, which leaves nothing of its span. ` +
+      `Make it run less short of them, or make the parts it spans between further apart.`,
   }
 }
 

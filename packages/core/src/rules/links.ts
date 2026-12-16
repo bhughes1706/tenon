@@ -11,7 +11,7 @@ import type { Model } from '../model.js'
 import { BoardDimsSchema, EdgeGrooveSchema, PanelFitSchema, type Board } from '../board.js'
 import { JOINT_PARAM_SCHEMAS, JOINT_TYPES, type Joint, type JointType } from '../joint.js'
 import { fmtInches } from '../cutlist/format.js'
-import type { NamedNumber } from './schema.js'
+import type { NamedNumber, Spacing } from './schema.js'
 import type { RuleError, RuleResult } from './evaluate.js'
 import { resolveNumberRules } from './numberRules.js'
 
@@ -25,6 +25,9 @@ type BoardPath =
   | { kind: 'panel_fit'; key: 'groove_depth' | 'groove_width' }
   | { kind: 'offset'; axis: AxisName | 'across' }
   | { kind: 'count'; axis: AxisName }
+  | { kind: 'extend'; axis: AxisName; end: 0 | 1 }
+  | { kind: 'step' | 'ratio'; axis: AxisName }
+  | { kind: 'size'; axis: AxisName; index: number }
 
 function parseBoardPath(path: string): BoardPath | null {
   let m = /^dims\.([lwt])$/.exec(path)
@@ -36,6 +39,12 @@ function parseBoardPath(path: string): BoardPath | null {
   m = /^place\.([xyz])\.(offset|count)$/.exec(path)
   if (m) return m[2] === 'offset' ? { kind: 'offset', axis: m[1] as AxisName } : { kind: 'count', axis: m[1] as AxisName }
   if (path === 'place.across.offset') return { kind: 'offset', axis: 'across' }
+  m = /^place\.([xyz])\.extend\.([01])$/.exec(path)
+  if (m) return { kind: 'extend', axis: m[1] as AxisName, end: Number(m[2]) as 0 | 1 }
+  m = /^place\.([xyz])\.spacing\.(step|ratio)$/.exec(path)
+  if (m) return { kind: m[2] as 'step' | 'ratio', axis: m[1] as AxisName }
+  m = /^place\.([xyz])\.spacing\.sizes\.(0|[1-9]\d*)$/.exec(path)
+  if (m) return { kind: 'size', axis: m[1] as AxisName, index: Number(m[2]) }
   return null
 }
 
@@ -126,13 +135,14 @@ function linkBoardField(m: Model, board: Board, path: string, name: string): Rul
     boards: [board.id],
     msg: `${board.name} has no ${describeField(board, target)} for ${ref(n)} to set (${why}). Remove that link.`,
   })
-  const notPositive = (): RuleError => ({
+  const tooLow = (shown: string, need: string): RuleError => ({
     code: 'RULE_BAD_LINK',
     boards: [board.id],
     msg:
-      `${ref(n)} is ${fmtInches(v)}, but ${board.name}'s ${describeField(board, target)} must be more ` +
-      `than 0. Set ${n.label} to more than 0.`,
+      `${ref(n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
+      `Set ${n.label} to ${need}.`,
   })
+  const notPositive = (): RuleError => tooLow(fmtInches(v), 'more than 0')
 
   switch (target.kind) {
     case 'dims': {
@@ -178,6 +188,43 @@ function linkBoardField(m: Model, board: Board, path: string, name: string): Rul
       }
       if (!Number.isInteger(v) || v < 1) return badCount(board, v, n)
       rule.count = v
+      return null
+    }
+    case 'extend': {
+      const p = board.place
+      const rule = p?.kind === 'axes' ? p[target.axis] : undefined
+      if (!rule || rule.rule !== 'span') {
+        return missing(rule ? `its ${target.axis} rule is ${rule.rule}, which has no extend` : `it has no ${target.axis} rule`)
+      }
+      if (!Number.isFinite(v)) return tooLow(String(v), 'a length')
+      rule.extend = target.end === 0 ? [v, rule.extend?.[1] ?? 0] : [rule.extend?.[0] ?? 0, v]
+      return null
+    }
+    case 'step':
+    case 'ratio':
+    case 'size': {
+      const p = board.place
+      const rule = p?.kind === 'axes' ? p[target.axis] : undefined
+      if (!rule || rule.rule !== 'divide') {
+        return missing(rule ? `its ${target.axis} rule is ${rule.rule}, which has no spacing` : `it has no ${target.axis} rule`)
+      }
+      const sp = rule.spacing
+      if (target.kind === 'size') {
+        if (sp.kind !== 'openings') return missing(`its spacing is ${spacingWords(sp)}, which sets no openings`)
+        if (target.index >= sp.sizes.length) {
+          return missing(`it sets ${sp.sizes.length} opening${sp.sizes.length === 1 ? '' : 's'}`)
+        }
+        if (!Number.isFinite(v) || v <= 0) return notPositive()
+        sp.sizes[target.index] = v
+        return null
+      }
+      if (sp.kind !== 'graduated' || sp[target.kind] === undefined) {
+        return missing(`its spacing is ${spacingWords(sp)}, which has no ${target.kind}`)
+      }
+      // a step may be 0 (every opening the same); a ratio is more than 0 and is not a length
+      if (target.kind === 'step' && (!Number.isFinite(v) || v < 0)) return tooLow(fmtInches(v), '0 or more')
+      if (target.kind === 'ratio' && (!Number.isFinite(v) || v <= 0)) return tooLow(String(v), 'more than 0')
+      sp[target.kind] = v
       return null
     }
   }
@@ -258,8 +305,19 @@ function describeField(board: Board, t: BoardPath): string {
       return t.axis === 'across' ? 'offset across its opening' : `offset along ${t.axis}`
     case 'count':
       return `count along ${t.axis}`
+    case 'extend':
+      return `extend past its ${t.end === 0 ? 'first' : 'second'} anchor along ${t.axis}`
+    case 'step':
+    case 'ratio':
+      return `spacing ${t.kind} along ${t.axis}`
+    case 'size':
+      return `opening ${t.index + 1} along ${t.axis}`
   }
 }
+
+// How a spacing reads in a refusal: "even", "stepped", "by a ratio", "set openings".
+const spacingWords = (sp: Spacing): string =>
+  sp.kind === 'even' ? 'even' : sp.kind === 'openings' ? 'set openings' : sp.step !== undefined ? 'stepped' : 'by a ratio'
 
 // "The joint between Top rail and Left stile" — b (the inserting part) first, as a woodworker
 // says it.

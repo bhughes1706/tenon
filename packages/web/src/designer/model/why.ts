@@ -364,13 +364,17 @@ export function whyForAxis(
   const ax = b && axisExplain(ctx, b, axis)
   if (!b || !ax) return null
   const i = AXES.indexOf(axis) as Axis
-  const why = (tokens: Tok[]): Why => ({ title, result: ax.value, unit: 'in', tokens })
-  const [first, second, third] = ax.terms
+  const [first, second, third, fourth] = ax.terms
+  // A divide is explained as a repeat is (the room between its anchors shared out), so its result
+  // is that share, not the position its own value gives (Task 18 explains the spacing itself).
+  const result = ax.rule === 'divide' && fourth?.kind === 'gap' ? fourth.value : ax.value
+  const why = (tokens: Tok[]): Why => ({ title, result, unit: 'in', tokens })
 
   switch (ax.rule) {
     case 'span':
       return why(sumTokens([...clearTerms(ctx, first, second, i), ...engagementTerms(ctx, ax)]))
     case 'repeat':
+    case 'divide':
     case 'fills':
       return why(third?.kind === 'gap' ? gapTokens(ctx, ax, b, i) : sumTokens(clearTerms(ctx, first, second, i)))
     case 'mirror':

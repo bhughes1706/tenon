@@ -403,7 +403,7 @@ describe('undo round-trips each rule op', () => {
     it('sets a free board on a placement and restores its own sizes and position, freed first', () => {
       const place = {
         kind: 'axes' as const,
-        x: { rule: 'span' as const, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        x: { rule: 'span' as const, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min'), extend: [0, 0] as [number, number] },
         y: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 40 },
         z: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 0 },
       }
@@ -416,7 +416,7 @@ describe('undo round-trips each rule op', () => {
     it('changes the rule on an axis that was keeping its own size, and puts that size back', () => {
       const place = {
         kind: 'axes' as const,
-        x: { rule: 'span' as const, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+        x: { rule: 'span' as const, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min'), extend: [0, 0] as [number, number] },
         y: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 30 },
         z: { rule: 'at' as const, mine: 'min' as const, to: P('min'), offset: 0 },
       }

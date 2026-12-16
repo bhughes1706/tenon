@@ -135,7 +135,8 @@ export function engagementAt(model: Model, span: Board, anchor: Board, axis: Axi
 const typeName = (j: Joint): string => j.type.replace(/_/g, ' ')
 
 // The world axis the span board runs along to reach `anchor`: the axis of its `span` rule
-// that names the anchor, else the axis its length lies along.
+// that names the anchor, else the axis its length lies along. A `divide` is not a span (it places
+// a board with its own size), so it hides nothing and is never looked at here.
 function spanAxis(span: Board, anchor: Board): Axis {
   const p = span.place
   if (p?.kind === 'axes') {
