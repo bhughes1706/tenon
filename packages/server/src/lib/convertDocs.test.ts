@@ -319,9 +319,11 @@ describe('convertDocs', () => {
 
 // The starters, which the same start-up seeds once conversion is done (seedStarterLibrary).
 describe('the starter library across a start', () => {
-  // The old pocket door with `ops` applied, as a library item kept it at version 2: no copies, rev 0.
-  const savedWith = (id: string, ops: unknown[]): Model => {
-    const door = oldThreePanelDoor(id)
+  // The old Three-panel door starter with `ops` applied, as a library item kept it at version 2: no
+  // copies, rev 0, and the starter's own model name unless `name` says otherwise. With no ops it is the
+  // starter itself (in its id, rev and dates only), so what `ops` change is the only difference.
+  const savedWith = (id: string, ops: unknown[], name = 'Three-panel door'): Model => {
+    const door = { ...oldThreePanelDoor(id), name }
     const checked = validateOps(ops, door)
     if (!checked.ok) throw new Error(checked.errors.join(' | '))
     const m = applyOps(door, checked.ops).model
@@ -420,40 +422,47 @@ describe('the starter library across a start', () => {
 
   it('a door that differs from an old starter in only one thing is kept, whatever that thing is', () => {
     // Saved as new items under the starter's own name (so their dates match too), each changed in
-    // one way the sizes don't show: the wood, a bit of hardware, a part's name (R33b).
-    const variants: [string, unknown[]][] = [
-      ['lib_SPECIES0001', [{ op: 'update_board', id: 'brd_stile_l', patch: { species: 'spc_black_cherry' } }]],
-      [
-        'lib_HARDWARE001',
-        [{
+    // exactly one way the sizes don't show: the wood, a bit of hardware, a part's name, the model's
+    // own name (R33b). Everything else about each is the old starter's, which the control proves: the
+    // same door with no change at all is the starter, and is replaced.
+    const variants: { id: string; ops: unknown[]; name?: string }[] = [
+      { id: 'lib_SPECIES0001', ops: [{ op: 'update_board', id: 'brd_stile_l', patch: { species: 'spc_black_cherry' } }] },
+      {
+        id: 'lib_HARDWARE001',
+        ops: [{
           op: 'add_hardware',
           placement: {
             id: 'hwp_knob_one', type: { name: 'Knob', kind: 'knob', size: [1, 1, 1] }, on: 'brd_stile_r',
             face: 'front', u: { from: 'min', dist: 2 }, v: { from: 'min', dist: 40 },
           },
         }],
-      ],
-      ['lib_PARTNAME001', [{ op: 'update_board', id: 'brd_rail_top', patch: { name: 'Crown rail' } }]],
+      },
+      { id: 'lib_PARTNAME001', ops: [{ op: 'update_board', id: 'brd_rail_top', patch: { name: 'Crown rail' } }] },
+      { id: 'lib_MODELNAME01', ops: [], name: 'Pocket door' },
     ]
     const data = databaseAtSix((db) => {
       for (const [i, { name, doc }] of oldStarters().entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, doc, T0, T0)
-      for (const [id, ops] of variants) putItem(db, id, 'doors', 'Three-panel door', savedWith(`mdl_${id.slice(4)}`, ops), T0, T0)
+      putItem(db, 'lib_CONTROL00001', 'doors', 'Three-panel door', savedWith('mdl_CONTROL00001', []), T0, T0)
+      for (const { id, ops, name } of variants) putItem(db, id, 'doors', 'Three-panel door', savedWith(`mdl_${id.slice(4)}`, ops, name), T0, T0)
     })
     const db = openDb(data)
 
     const { lines, log } = sayings()
     expect(seedStarterLibrary(log)).toBe(15) // the nine doors, and the hardware shelf was empty
     const shelf = doors()
-    expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(variants.map(([id]) => id))
+    expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(variants.map((v) => v.id))
     for (let i = 0; i < 3; i++) expect(shelf.map((s) => s.id)).not.toContain(`lib_OLDSTART00${i}`) // the real ones are replaced
-    for (const [id] of variants) expect(lines.join('\n')).toMatch(new RegExp(`kept "Three-panel door" \\(${id}\\)`))
-    expect(lines.filter((l) => l.includes('replaced'))).toHaveLength(3)
+    expect(shelf.map((s) => s.id)).not.toContain('lib_CONTROL00001') // and so is a copy that changes nothing
+    expect(lines.filter((l) => l.includes('replaced'))).toHaveLength(4)
+    expect(lines.join('\n')).toContain('(lib_CONTROL00001)')
+    for (const { id } of variants) expect(lines.join('\n')).toMatch(new RegExp(`kept "Three-panel door" \\(${id}\\)`))
 
     // Each is still its own door, converted, with the change it had.
-    const species = docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_SPECIES0001'"))
-    expect(species.boards.find((b) => b.id === 'brd_stile_l')?.species).toBe('spc_black_cherry')
-    expect(docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_HARDWARE001'")).hardware.map((h) => h.id)).toEqual(['hwp_knob_one'])
-    expect(docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_PARTNAME001'")).boards.find((b) => b.id === 'brd_rail_top')?.name).toBe('Crown rail')
+    const doc = (id: string) => docOf(row(db, 'SELECT doc FROM library_items WHERE id = ?', id))
+    expect(doc('lib_SPECIES0001').boards.find((b) => b.id === 'brd_stile_l')?.species).toBe('spc_black_cherry')
+    expect(doc('lib_HARDWARE001').hardware.map((h) => h.id)).toEqual(['hwp_knob_one'])
+    expect(doc('lib_PARTNAME001').boards.find((b) => b.id === 'brd_rail_top')?.name).toBe('Crown rail')
+    expect(doc('lib_MODELNAME01').name).toBe('Pocket door')
     db.close()
   })
 
