@@ -166,13 +166,15 @@ function Swing({ line }: { line: string }) {
   )
 }
 
-export function CutPanel() {
+// Read-only (a phone, which has no tray): no hardware, no Hardware heading, as the empty line says
+// to drag it from the tray.
+export function CutPanel({ readOnly }: { readOnly: boolean }) {
   const { model, door, cutRows } = useDesignerData()
   const pick = useScreenStore((s) => s.pick)
   if (!model || !cutRows) return null
 
   const hardware = hardwareRows(model)
-  const showHardware = door !== null || hardware.length > 0 // the empty line is about a door
+  const showHardware = (door !== null && !readOnly) || hardware.length > 0 // the empty line is about a door
   if (cutRows.rows.length === 0 && !showHardware) return null // an empty piece has nothing to cut
 
   // The first row that holds the picked part: a rail's own row, not its loose tenons'.

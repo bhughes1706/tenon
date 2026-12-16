@@ -163,7 +163,8 @@ function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch
 // ── The stage ───────────────────────────────────────────────────────────────
 
 // `hitAt`: set to where on a face a point of the screen lies, for the tray's drop. `readOnly` (a
-// phone): the sizes on the drawing are text, and turning, picking and the pins still work.
+// phone): the sizes on the drawing are text, and turning, picking and the pins still work. The
+// door's hint (it names the magnifier) and the empty piece's Doors shelf button are left off.
 export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | null>; readOnly: boolean }) {
   const data = useDesignerData()
   const { model, door } = data
@@ -396,22 +397,26 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
             )
           })}
           {which && door ? <JointBar door={door} which={which} onRefit={refit} /> : <StageBar onRefit={refit} />}
-          <div className={armed && !which ? 'hint armed' : 'hint'}>
-            <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail : HINT.door}</span>
-            {armed && !which && (
-              <button className="btn" onClick={disarm}>
-                Cancel
-              </button>
-            )}
-          </div>
+          {(which || armed || pins.length > 0 || !readOnly) && (
+            <div className={armed && !which ? 'hint armed' : 'hint'}>
+              <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail : HINT.door}</span>
+              {armed && !which && (
+                <button className="btn" onClick={disarm}>
+                  Cancel
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
       {empty && (
         <div className="stagenote">
           <p>This piece is empty. Start from a door on the Doors shelf.</p>
-          <button className="btn" onClick={() => screen().set({ shelfOpen: true, saveOpen: false, why: null })}>
-            Doors shelf
-          </button>
+          {!readOnly && (
+            <button className="btn" onClick={() => screen().set({ shelfOpen: true, saveOpen: false, why: null })}>
+              Doors shelf
+            </button>
+          )}
         </div>
       )}
       {!loading && !model && error && (

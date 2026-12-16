@@ -5,7 +5,7 @@
 // gets a plain card (its name, or the board's). Hardware picked on a door has its own card
 // (HardwareCard). While a joint is up close its own card (JointCard) stands in place of all of
 // these. Read-only (a phone), each card says what the part is and where it sits, and offers no
-// choice, stepper or note editor.
+// choice, stepper or note editor, nor the hint that promises choices.
 
 import type { Model } from '@tenon/core'
 import { Select } from '../../ui/kit.js'
@@ -131,21 +131,25 @@ function DoorCard({ data, model, door, readOnly }: { data: DesignerData; model: 
     <section className="card">
       <Head title={model.name} />
       <p className="sub">{sub + (from ? ` Started from the ${from} on the Doors shelf.` : '')}</p>
-      <p className="place">{HINT}</p>
-      {!readOnly && <Wood data={data} door={door} />}
+      {!readOnly && (
+        <>
+          <p className="place">{HINT}</p>
+          <Wood data={data} door={door} />
+        </>
+      )}
     </section>
   )
 }
 
 // Any other model: its name and how to pick a board, or the board picked.
-function PlainCard({ data, model, id }: { data: DesignerData; model: Model; id: string | null }) {
+function PlainCard({ data, model, id, readOnly }: { data: DesignerData; model: Model; id: string | null; readOnly: boolean }) {
   const board = model.boards.find((b) => b.id === id)
   const { l, w, t } = board?.dims ?? { l: 0, w: 0, t: 0 }
   return (
     <section className="card">
       <Head title={board?.name ?? model.name} link={board ? WHOLE_PIECE : undefined} />
       {board && <p className="sub">{`${sentence(woodOf(data, board.species))}, ${inT(l)} × ${inT(w)} × ${inT(t)}`}</p>}
-      {!board && model.boards.length > 0 && <p className="place">{HINT}</p>}
+      {!board && !readOnly && model.boards.length > 0 && <p className="place">{HINT}</p>}
     </section>
   )
 }
@@ -166,5 +170,5 @@ export function Card({ readOnly }: { readOnly: boolean }) {
   const part = id && door ? door.partById[id] : undefined
   if (door && part) return <PartCard data={data} model={model} door={door} part={part} readOnly={readOnly} />
   if (door) return <DoorCard data={data} model={model} door={door} readOnly={readOnly} />
-  return <PlainCard data={data} model={model} id={id} />
+  return <PlainCard data={data} model={model} id={id} readOnly={readOnly} />
 }

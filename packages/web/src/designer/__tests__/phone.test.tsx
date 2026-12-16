@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { STARTER_HARDWARE } from '@tenon/core'
+import { makeEmptyModel, STARTER_HARDWARE } from '@tenon/core'
 import type { HardwarePlacement, Model } from '@tenon/core'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { useModelStore } from '../../lib/modelStore.js'
@@ -9,8 +9,9 @@ import { change, starter } from './fixtures.js'
 import { renderScreen } from './harness.js'
 
 // The designer on a phone (spec §5.5 "Phone"): the drawing, then the picked part's card and the
-// cut list, stacked. It reads the piece and changes nothing: no numbers column, no tray, no
-// choices, steppers or note editor, and its sizes are text. Turning and picking still work. On the
+// cut list, stacked. It reads the piece and changes nothing: no numbers column, no tray, no Doors
+// shelf or save, no choices, steppers or note editor, no hints about changing the door, and its
+// sizes are text. Turning and picking still work. On the
 // pocket door: the three-panel door from the Doors shelf, 42 × 80 × 1 3/4, two middle rails.
 
 const PHONE = '(max-width: 767px)'
@@ -22,10 +23,8 @@ const CUP: HardwarePlacement = {
   u: { from: 'max', dist: 2.5 },
   v: { from: 'min', dist: 36 },
 }
-const pocket = (): Model =>
-  change(starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' }), [
-    { op: 'add_hardware', placement: CUP },
-  ])
+const bare = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
+const pocket = (): Model => change(bare(), [{ op: 'add_hardware', placement: CUP }])
 
 const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()
@@ -70,8 +69,8 @@ function media(phone: boolean) {
   }
 }
 
-async function open() {
-  const harness = renderScreen(pocket())
+async function open(model: Model = pocket()) {
+  const harness = renderScreen(model)
   // The first test of the file waits for the designer chunk to load cold.
   await screen.findByRole('heading', { level: 1, name: 'Pocket door' }, { timeout: 5000 })
   await waitFor(() => expect(store().loading).toBe(false))
@@ -115,10 +114,38 @@ describe('the designer on a phone', () => {
     expect(root().querySelector('.nums, .tray')).toBeNull()
   })
 
-  it('the top bar has nothing that changes the piece: no Undo, Redo or piece menu', async () => {
+  it('the top bar has nothing that changes the piece, the job or the shelf: no Undo, Redo, Doors shelf, save or menu', async () => {
     await open()
-    const buttons = within(banner()).getAllByRole('button').map((b) => b.textContent)
-    expect(buttons).toEqual(['Doors shelf', 'Save as a new style'])
+    expect(within(banner()).queryAllByRole('button')).toEqual([])
+    expect(banner().querySelector('.topacts')).toBeNull()
+    expect(within(banner()).getByText('Saved')).toBeTruthy()
+  })
+
+  it('an empty piece keeps its sentence, with no Doors shelf to start a door from', async () => {
+    renderScreen(makeEmptyModel('mdl_new', 'Untitled'))
+    await screen.findByRole('heading', { level: 1, name: 'Untitled' }, { timeout: 5000 })
+    await waitFor(() => expect(store().loading).toBe(false))
+    expect(within(stage()).getByText('This piece is empty. Start from a door on the Doors shelf.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Doors shelf' })).toBeNull()
+  })
+
+  it('the hints about changing the door are left off; the ones about turning and close-ups stay', async () => {
+    const { user } = await open(bare())
+    // Nothing picked: the stage's hint names the magnifier and the card's "sizes and choices".
+    expect(stage().querySelector('.hint')).toBeNull()
+    expect(card().querySelector('.place')).toBeNull()
+    expect(screen.queryByText(/magnifier|sizes and choices/)).toBeNull()
+    // No hardware: the cut list's line says to drag it from the tray, which a phone doesn't have.
+    const cut = within(side()).getByRole('region', { name: "What you'll cut" })
+    expect(within(cut).queryByRole('heading', { name: 'Hardware' })).toBeNull()
+    expect(screen.queryByText(/Drag hardware/)).toBeNull()
+
+    await user.click(faces('brd_rail_top')[0])
+    expect(stage().querySelector('.hint')!.textContent).toBe(
+      'Drag to turn the door. The round buttons at the ends of the rail show its joint up close.',
+    )
+    await user.click(within(stage()).getAllByRole('button', { name: 'See the top rail joint up close' })[0])
+    expect(stage().querySelector('.hint')!.textContent).toBe('Drag to turn the joint. Dashed lines are hidden edges.')
   })
 
   it('the sizes on the drawing are text, not buttons, and nothing on the stage types', async () => {
@@ -235,7 +262,7 @@ describe('the designer on a phone', () => {
 })
 
 describe('a phone turned from landscape to portrait', () => {
-  it('drops what was being changed: the input, the armed hardware and a refusal', async () => {
+  it('drops what was being changed: the input, the armed hardware, a refusal, the save popover and the shelf', async () => {
     const m = media(false)
     const { user } = await open()
     const column = () => screen.getByRole('complementary', { name: 'Your numbers' })
@@ -263,5 +290,20 @@ describe('a phone turned from landscape to portrait', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screenState().localRefusal).toBeNull()
     expect(store().undoStack).toHaveLength(0)
+
+    // The save popover and the Doors shelf change the shelf and the job: they close too, for good.
+    m.turn(false)
+    await user.click(within(banner()).getByRole('button', { name: 'Save as a new style' }))
+    expect(screen.getByRole('dialog', { name: 'Save as a new style' })).toBeTruthy()
+    m.turn(true)
+    expect(screen.queryByRole('dialog', { name: 'Save as a new style' })).toBeNull()
+    m.turn(false)
+    expect(screen.queryByRole('dialog', { name: 'Save as a new style' })).toBeNull()
+    await user.click(within(banner()).getByRole('button', { name: 'Doors shelf' }))
+    const shelf = await screen.findByRole('dialog', { name: 'Doors shelf' })
+    await waitFor(() => expect(within(shelf).getAllByRole('button', { name: 'Start a new door from this' }).length).toBeGreaterThan(0))
+    m.turn(true)
+    expect(screen.queryByRole('dialog', { name: 'Doors shelf' })).toBeNull()
+    expect(screenState()).toMatchObject({ shelfOpen: false, saveOpen: false })
   })
 })

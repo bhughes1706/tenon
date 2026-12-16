@@ -410,7 +410,7 @@ Spec `docs/superpowers/specs/2026-12-13-new-designer-design.md` (§9 slice 1 is 
 
 **Why SVG, not three.js:** the approved mockup is an orthographic SVG painter and the screen ports it. Dimension lines, their violet and white labels, and dashed hidden edges sit exactly on the drawing. Each face path carries `data-part`/`data-axis`/`data-sign`, so picking and hardware drops are plain DOM events. With no WebGL, the whole screen runs in jsdom, so its tests drive the real screen. three.js still renders `RenderShell` (thumbnails, `render.png`, MCP `render_view`) and the classic designer, which share the lazy designer chunk.
 
-**Phone** (`lib/useIsMobile.ts`, under 768px): read-only, as spec §5.5 says. The drawing, then the picked part's card and the cut list; no numbers column, tray, choices, steppers, note editor, Undo/Redo or piece menu, and the sizes on the drawing are text. Turning, picking and the joint close-up still work.
+**Phone** (`lib/useIsMobile.ts`, under 768px): read-only, as spec §5.5 says. The drawing, then the picked part's card and the cut list; no numbers column, tray, choices, steppers, note editor, Undo/Redo, Doors shelf, "Save as a new style", piece menu or hints about changing the door, and the sizes on the drawing are text. Turning, picking and the joint close-up still work.
 
 **Tests:** build core first (`@tenon/core` resolves to `core/dist`), then `cd packages/web && corepack pnpm exec vitest run src/designer`. `__tests__/harness.tsx` (`renderScreen`) renders the app's real routes, stores and engine with only the network faked; every other `*.test.tsx` there drives the screen through it. `acceptance.test.tsx` walks spec §9 slice 1 end to end.
 

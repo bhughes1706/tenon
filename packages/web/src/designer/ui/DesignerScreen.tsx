@@ -1,8 +1,9 @@
 // The drawing-first designer screen at /designer/:modelId (digest §1): the top bar over three
 // columns (your numbers, the drawing, the picked part and the cut list) over the hardware tray.
 // One column at 1100px and below, the drawing first. On a phone (useIsMobile) the screen only
-// reads the piece: no numbers column and no tray, and the rest is told `readOnly`, so it offers
-// nothing that changes the piece (spec §5.5). Later parts of the build fill the slots.
+// reads the piece: no numbers column, tray, save popover or Doors shelf, and the rest is told
+// `readOnly`, so it offers nothing that changes the piece (spec §5.5). Later parts of the build
+// fill the slots.
 // The screen's one Escape handler is here (§2.14); the rest of the screen only sets state. The
 // tray asks the stage where on a face a dragged item was let go (`hitAt`).
 
@@ -50,11 +51,12 @@ export function DesignerScreen() {
   useEscape()
 
   // A screen that turns read-only (a phone turned from landscape to portrait) drops what was
-  // being changed: an input, armed hardware, the note editor, a refusal and its fix.
+  // being changed: an input, armed hardware, the note editor, a refusal and its fix, the save
+  // popover and the Doors shelf.
   useEffect(() => {
     if (!readOnly) return
     dismissRefusals()
-    useScreenStore.getState().set({ editing: null, armed: null, noteEdit: false })
+    useScreenStore.getState().set({ editing: null, armed: null, noteEdit: false, saveOpen: false, shelfOpen: false })
   }, [readOnly])
 
   return (
@@ -65,13 +67,13 @@ export function DesignerScreen() {
         <Stage hitAt={hitAt} readOnly={readOnly} />
         <aside className="side" aria-label="The picked part and the cut list">
           <Card readOnly={readOnly} />
-          <CutPanel />
+          <CutPanel readOnly={readOnly} />
           <ChangeStrip />
         </aside>
       </div>
       {!readOnly && <HardwareTray hitAt={hitAt} />}
-      <SaveStyle />
-      <DoorsShelf />
+      {!readOnly && <SaveStyle />}
+      {!readOnly && <DoorsShelf />}
       <Toast />
     </div>
   )
