@@ -184,16 +184,22 @@ export function setSplitSpacing(model: Model, blockId: string, sectionId: string
 
 // ── The same in the other panels ─────────────────────────────────────────────
 
-// The sections of section `sectionId`'s row but itself: the sections its parent split's dividers
-// make, through the splits nested in that row (rowOf), so the rows either side of a set rail are
-// one row. Low first; none for the root or a section the block lacks.
-function rowmates(door: Door, sectionId: string): SectionPlace[] {
-  const place = door.places.find((p) => p.section.id === sectionId)
-  if (!place?.parent) return []
+// The section that section `sectionId` stands for in its row: itself, or, for a split nested in
+// its parent's row (nestsIn), the section that row's split divides, up through every such nesting.
+function standing(door: Door, sectionId: string): SectionPlace | undefined {
   const placeOf = (s: Section): SectionPlace => door.places.find((p) => p.section === s)!
-  let top = placeOf(place.parent)
-  while (top.parent && nestsIn(top.section, top.parent.split!)) top = placeOf(top.parent)
-  const row = new Set(rowOf(top.section))
+  let place = door.places.find((p) => p.section.id === sectionId)
+  while (place?.parent && nestsIn(place.section, place.parent.split!)) place = placeOf(place.parent)
+  return place
+}
+
+// The others of a section's row (that section as `standing` gives it): the sections its parent
+// split's dividers make, through the splits nested in that row (rowOf), so the rows either side of
+// a set rail are one row. Low first; none for the root, a split nested in the root's row, or a
+// section the block lacks.
+function rowmates(door: Door, place: SectionPlace): SectionPlace[] {
+  if (!place.parent) return []
+  const row = new Set(rowOf(standing(door, place.parent.id)!.section))
   return door.places.filter((p) => row.has(p.section) && p !== place)
 }
 
@@ -201,12 +207,14 @@ function rowmates(door: Door, sectionId: string): SectionPlace[] {
 // that are still filled (a panel or glass), low first.
 export function siblingsToMatch(model: Model, blockId: string, sectionId: string): string[] {
   const door = openDoor(model, blockId, SHOP_DEFAULTS, randomIds)
-  return door ? rowmates(door, sectionId).flatMap((p) => (p.section.fill ? [p.section.id] : [])) : []
+  const place = door && standing(door, sectionId)
+  return door && place ? rowmates(door, place).flatMap((p) => (p.section.fill ? [p.section.id] : [])) : []
 }
 
 // Split section `sectionId`'s split, made again in every other section of its row still filled
-// (siblingsToMatch), one batch: each takes as many dividers the same way as its row holds (spaced
-// evenly, as splitSection makes them), all sharing its width number; each split makes its own
+// (siblingsToMatch), one batch: each takes as many dividers the same way as it holds through the
+// splits nested in it (rowOf; a nested side stands for the section it is part of), spaced evenly as
+// splitSection makes them, all sharing its width number; each split makes its own
 // divider tenon length where its ends need one, as splitSection does. Then the block, and the names
 // and labels (a width every row shares says no section). [] when it isn't split or none is filled.
 export function sameInSiblings(
@@ -217,7 +225,7 @@ export function sameInSiblings(
   ids: IdMaker = randomIds,
 ): Op[] {
   const door = openDoor(model, blockId, shop, ids)
-  const place = door?.places.find((p) => p.section.id === sectionId)
+  const place = door && standing(door, sectionId)
   const split = place?.section.split
   if (!door || !place || !split) return []
 
@@ -225,7 +233,7 @@ export function sameInSiblings(
   const width: Num = { name: split.width, value: numberValue(model, split.width), make: null }
   const ops: Op[] = []
   let block = door.block
-  for (const sibling of rowmates(door, sectionId).filter((p) => p.section.fill)) {
+  for (const sibling of rowmates(door, place).filter((p) => p.section.fill)) {
     const taken = new Set(ops.flatMap((o) => (o.op === 'set_number' ? [o.name] : [])))
     const made = splitOps(door, sibling, split.dir, count, freeK(model, taken), width)
     ops.push(...made.ops)

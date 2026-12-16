@@ -293,6 +293,36 @@ describe('sameInSiblings', () => {
     // A section that isn't split has nothing to copy.
     expect(sameInSiblings(d, blk, bottom, shop, ids)).toEqual([])
   })
+
+  it('a split nested in its row answers for the section it is part of', () => {
+    // The pocket door with its lock rail set: the upper rail's split is part of the root's rails,
+    // which have no siblings, so there is nothing to match.
+    const { d, ids, blk, rails } = pocket('ns')
+    let s = edit(d, setDividerPosition(d, blk, rails[0], 36, shop, ids))
+    const upper = sectionAt(s, 1).id
+    expect(siblingsToMatch(s, blk, upper)).toEqual([])
+    expect(sameInSiblings(s, blk, upper, shop, ids)).toEqual([])
+
+    // Six panels' rows, two mullions in the middle row and the right one set: the left one's
+    // nested split stands for the middle row, and matching it puts two mullions in the others.
+    s = edit(s, setDividerPosition(s, blk, rails[1], 60, shop, ids))
+    const [bottom, middle, top] = [sectionAt(s, 0), sectionAt(s, 1, 0), sectionAt(s, 1, 1)].map((x) => x.id)
+    s = edit(s, splitSection(s, blk, middle, 'mullions', 2, shop, ids))
+    const [, right] = sectionAt(s, 1, 0).split!.dividers
+    s = edit(s, setDividerPosition(s, blk, right, 30, shop, ids))
+    const nested = sectionAt(s, 1, 0, 0)
+    expect(nested.split).toMatchObject({ dir: 'mullions', dividers: [expect.any(String)], spacing: { kind: 'even' } })
+    expect(siblingsToMatch(s, blk, nested.id)).toEqual([bottom, top])
+    expect(siblingsToMatch(s, blk, middle)).toEqual([bottom, top])
+    s = edit(s, sameInSiblings(s, blk, nested.id, shop, ids))
+    const width = sectionAt(s, 1, 0).split!.width
+    for (const row of [sectionAt(s, 0), sectionAt(s, 1, 1)]) {
+      expect(row.split).toMatchObject({ dir: 'mullions', width, spacing: { kind: 'even' } })
+      expect(row.split!.dividers).toHaveLength(2)
+    }
+    expect(panels(s)).toHaveLength(9)
+    expect(evaluateRules(s).errors).toEqual([])
+  })
 })
 
 describe('setSplitSpacing', () => {
