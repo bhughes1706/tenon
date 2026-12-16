@@ -9,7 +9,9 @@
 
 import type { Model } from '../../model.js'
 import type { Board } from '../../board.js'
-import type { Block, FrameBlock, Section } from './schema.js'
+import type { Anchor } from '../schema.js'
+import type { Block, FrameBlock, Section, Split } from './schema.js'
+import { sectionPlaces, type SectionBounds } from './frame.js'
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -80,6 +82,7 @@ function problems(model: Model, was: Model): string[] {
   for (const [id, n] of uses) {
     if (n > 1 && boards.has(id)) out.push(`The door's layout uses ${boards.get(id)!.name} in two places.`)
   }
+  for (const block of blocks) if (block.type === 'frame') anchorProblems(block, boards, uses, out)
   return [...new Set(out)]
 }
 
@@ -139,6 +142,51 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
   }
 }
 
+// ── Dividers fixed to their sections ─────────────────────────────────────────
+
+// Whether every section is split or filled, and every split has one more section than dividers:
+// the shape the bounds of a section are read from. A block that isn't is refused for its shape
+// first, and its dividers are checked once it is.
+const wellShaped = (s: Section): boolean =>
+  !!s.split !== !!s.fill && (!s.split || (s.split.sections.length === s.split.dividers.length + 1 && s.split.sections.every(wellShaped)))
+
+const faces = (from: Anchor, to: Anchor, lo: string, hi: string): boolean =>
+  from.of === lo && from.at === 'max' && to.of === hi && to.at === 'min'
+
+// A divider is fixed to the section it sits in when, along its length, it spans that section's two
+// bounds across the split (from the inner face of one to the inner face of the other), and across,
+// it is one of a `divide` between the section's other two bounds, or, in a split with a set
+// position, `at` the block's box (its position measured from the door's edge, Task 8).
+function fixedToSection(b: Board, split: Split, bounds: SectionBounds, block: string): boolean {
+  const p = b.place
+  if (p?.kind !== 'axes') return false
+  const rails = split.dir === 'rails'
+  const [along, across] = rails ? [p.x, p.y] : [p.y, p.x]
+  const [alongLo, alongHi] = rails ? [bounds.left, bounds.right] : [bounds.bottom, bounds.top]
+  const [acrossLo, acrossHi] = rails ? [bounds.bottom, bounds.top] : [bounds.left, bounds.right]
+  if (along.rule !== 'span' || !faces(along.from, along.to, alongLo, alongHi)) return false
+  if (split.spacing.kind === 'set') return across.rule === 'at' && across.to.of === block
+  return across.rule === 'divide' && faces(across.from, across.to, acrossLo, acrossHi)
+}
+
+// Each divider of a frame block that isn't fixed to its own section (door design §5.1). A divider,
+// or a part bounding its section, that the piece lacks, that is a copy or that the layout uses
+// twice is told already.
+function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map<string, number>, out: string[]): void {
+  if (!wellShaped(block.root)) return
+  const told = (id: string): boolean => !boards.has(id) || !!boards.get(id)!.generated || (uses.get(id) ?? 0) > 1
+  for (const { section, bounds } of sectionPlaces(block)) {
+    if (!section.split || Object.values(bounds).some(told)) continue
+    for (const id of section.split.dividers) {
+      const b = boards.get(id)
+      if (!b || told(id)) continue
+      if (!fixedToSection(b, section.split, bounds, block.id)) {
+        out.push(`The door's layout puts ${b.name} in a section it isn't fixed to.`)
+      }
+    }
+  }
+}
+
 // The refusals of a batch that takes `before` to `after`, the model as the batch leaves it
 // (unevaluated). Refused when a block:
 //   - names a board, opening or number the piece lacks, or a copy the rules made of a board, or a
@@ -146,7 +194,8 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
 //   - uses one board twice, in one block or across blocks;
 //   - has a section that is split and filled, or neither;
 //   - has a split without one more section than dividers, or a set position on several dividers;
-//   - fills a section as a panel with a board that isn't one, or as glass with one that isn't.
+//   - fills a section as a panel with a board that isn't one, or as glass with one that isn't;
+//   - puts a divider in a section it isn't fixed to (anchored to other parts than the section's own).
 // A board `before`'s blocks name and `after` lacks is told by its name: it is a part of the layout.
 export function blockRefusals(before: Model, after: Model): string[] {
   const had = new Set(problems(before, before))

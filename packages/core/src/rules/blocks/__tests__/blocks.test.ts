@@ -16,7 +16,7 @@ import {
   validateOps,
 } from '../../../index.js'
 import type { Block, FrameBlock, Model, Op, Section, Split } from '../../../index.js'
-import { P, board, frame } from '../../__tests__/fixtures.js'
+import { B, P, board, frame } from '../../__tests__/fixtures.js'
 
 // The block record (the furniture foundation, Task 3): what a door IS, stored beside its
 // ordinary boards. The block names real boards, openings and numbers; these tests build one over
@@ -26,8 +26,9 @@ const panelFill = (board: string, opening: string) => ({ kind: 'panel' as const,
 const leaf = (id: string, fill: Section['fill']): Section => ({ id, split: null, fill })
 
 // A frame door of two stacked panels: stiles, top and bottom rail, one middle rail between the
-// panels. Every board is a plain one the model holds (the middle rail, the panels and the bottom
-// rail are free: this task adds the record, not the edits that build it).
+// panels. Every board is a plain one the model holds (the panels and the bottom rail are free:
+// this task adds the record, not the edits that build it). The middle rail is fixed to its
+// section, as the layout edits place a divider (Task 6 refuses one that isn't).
 function frameBlock(): FrameBlock {
   return {
     id: 'blk_door',
@@ -51,6 +52,23 @@ function frameBlock(): FrameBlock {
   }
 }
 
+// A rail divider fixed to the section bounded by these four parts, as the layout edits place one:
+// spanning from `left` to `right`, part `index` of `count` between `bottom` and `top`.
+type Bounds = { left: string; right: string; bottom: string; top: string }
+const ROOT: Bounds = { left: 'brd_stile_l', right: 'brd_stile_r', bottom: 'brd_rail_bot', top: 'brd_rail_top' }
+const railIn = (s: Bounds, index = 0, count = 1) => ({
+  kind: 'axes' as const,
+  x: { rule: 'span', from: B(s.left, 'max'), to: B(s.right, 'min') },
+  y: { rule: 'divide', index, count, from: B(s.bottom, 'max'), to: B(s.top, 'min'), spacing: { kind: 'even' } },
+  z: { rule: 'at', mine: 'min', to: P('min') },
+})
+// A divider set at a position from the block's edge, as a split with a set position places it (Task 8).
+const setAt = (m: Model, id: string, centre: number) => {
+  const b = m.boards.find((x) => x.id === id)!
+  if (b.place?.kind !== 'axes') throw new Error(`${id} is not placed on its axes`)
+  b.place.y = { rule: 'at', mine: 'mid', to: { of: 'blk_door', at: 'min' }, offset: centre }
+}
+
 const rect = (id: string, name: string) => ({
   id,
   name,
@@ -67,7 +85,7 @@ function layoutDoor(withBlock = true): Model {
   ])
   m.boards.push(
     board({ id: 'brd_rail_bot', name: 'Bottom rail', dims: { l: 10, w: 10, t: 1.75 } }),
-    board({ id: 'brd_div', name: 'Middle rail', dims: { l: 10, w: 5, t: 1.75 } }),
+    board({ id: 'brd_div', name: 'Middle rail', dims: { l: 10, w: 5, t: 1.75 }, place: railIn(ROOT) }),
     board({ id: 'brd_panel_a', name: 'Lower panel', kind: 'panel', dims: { l: 10, w: 10, t: 0.5 } }),
     board({ id: 'brd_panel_b', name: 'Upper panel', kind: 'panel', dims: { l: 10, w: 10, t: 0.5 } }),
   )
@@ -383,6 +401,7 @@ describe('end-state refusals', () => {
     expect(
       refusals((m) => {
         split(m).spacing = { kind: 'set', at: 'no_such_at' }
+        setAt(m, 'brd_div', 20)
       }),
     ).toEqual([lacks('no_such_at')])
   })
@@ -413,7 +432,7 @@ describe('end-state refusals', () => {
     // an ordinary one (a converted door's former copy) is a fine part.
     expect(
       refusals((m) => {
-        m.boards.push(board({ id: 'brd_div__3', name: 'Former copy', generated: null }))
+        m.boards.push(board({ id: 'brd_div__3', name: 'Former copy', generated: null, place: railIn(ROOT) }))
         split(m).dividers = ['brd_div__3']
       }),
     ).toEqual([])
@@ -474,12 +493,14 @@ describe('end-state refusals', () => {
     }
     const twoDividers = (m: Model, spacing: Split['spacing']) => {
       withNumber(m)
-      m.boards.push(board({ id: 'brd_div2', name: 'Second rail', dims: { l: 10, w: 5, t: 1.75 } }))
+      m.boards.push(board({ id: 'brd_div2', name: 'Second rail', dims: { l: 10, w: 5, t: 1.75 }, place: railIn(ROOT, 1, 2) }))
       m.boards.push(board({ id: 'brd_panel_c', name: 'Middle panel', kind: 'panel' }))
       const s = split(m)
       s.dividers = ['brd_div', 'brd_div2']
       s.sections.push(leaf('sec_mid', panelFill('brd_panel_c', 'opn_a')))
       s.spacing = spacing
+      // Each fixed as its spacing places it.
+      if (spacing.kind === 'set') for (const id of s.dividers) setAt(m, id, 20)
     }
     // Two dividers, spaced evenly: fine.
     expect(refusals((m) => twoDividers(m, { kind: 'even' }))).toEqual([])
@@ -492,6 +513,7 @@ describe('end-state refusals', () => {
       refusals((m) => {
         withNumber(m)
         split(m).spacing = { kind: 'set', at: 'rail_at' }
+        setAt(m, 'brd_div', 20)
       }),
     ).toEqual([])
   })
@@ -570,9 +592,11 @@ describe('end-state refusals', () => {
   describe('sections below the first split', () => {
     // The lower section split again, into two sections of its own: root > sec_low > sec_c, sec_d.
     const nest = (m: Model) => {
-      for (const [id, name, kind] of [['brd_div2', 'Second rail', 'board'], ['brd_panel_c', 'Panel C', 'panel'], ['brd_panel_d', 'Panel D', 'panel']] as const) {
+      for (const [id, name, kind] of [['brd_panel_c', 'Panel C', 'panel'], ['brd_panel_d', 'Panel D', 'panel']] as const) {
         m.boards.push(board({ id, name, kind }))
       }
+      // Fixed to the lower section: between the bottom rail and the first middle rail.
+      m.boards.push(board({ id: 'brd_div2', name: 'Second rail', place: railIn({ ...ROOT, top: 'brd_div' }) }))
       split(m).sections[0] = {
         id: 'sec_low',
         fill: null,
@@ -650,6 +674,9 @@ describe('end-state refusals', () => {
       twoBlocks.boards.push(board({ id, name, kind: id.startsWith('brd_p') ? 'panel' : 'board' }))
     }
     second.parts = { stile_l: 'brd_l2', stile_r: 'brd_r2', rail_top: 'brd_t2', rail_bottom: 'brd_b2' }
+    twoBlocks.boards.find((b) => b.id === 'brd_d2')!.place = BoardSchema.shape.place.parse(
+      railIn({ left: 'brd_l2', right: 'brd_r2', bottom: 'brd_b2', top: 'brd_t2' }),
+    )
     second.root.split!.dividers = ['brd_d2']
     second.root.split!.sections[0].fill = panelFill('brd_pa2', 'opn_a')
     second.root.split!.sections[1].fill = panelFill('brd_pb2', 'opn_b')

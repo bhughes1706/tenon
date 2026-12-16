@@ -13,3 +13,19 @@ export {
   type SlabBlock,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
+export {
+  randomIds,
+  seqIds,
+  makeFrameDoorOps,
+  makeSlabDoorOps,
+  frameBlock,
+  findSection,
+  sectionBounds,
+  sectionWords,
+  partRoles,
+  type IdMaker,
+  type FrameDoorSpec,
+  type SectionBounds,
+  type BlockPartRole,
+} from './frame.js'
+export { partNames, nameOps } from './names.js'
