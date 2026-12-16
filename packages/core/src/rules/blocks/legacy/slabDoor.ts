@@ -1,6 +1,8 @@
-// FROZEN (build 1, Task 6): a copy of rules/starters/slabDoor.ts as it stood before Task 11 rebuilt the
-// starters with the layout edits. Test input only: Tasks 6, 7 and 10 compare the new edits, and the
-// conversion of old doors, against these op lists. Never edit it to follow the live starters.
+// FROZEN (build 1, Task 6; moved here from __tests__ in Task 12): a copy of rules/starters/slabDoor.ts as it stood
+// before Task 11 rebuilt the starters with the layout edits, which is also what the first seeding put on
+// the Doors shelf. oldStarters (oldStarters.ts) builds them for the server to recognise an untouched old
+// starter, and the tests of Tasks 6, 7 and 10 compare the new edits, and the conversion of old doors,
+// against these op lists. Never edit it to follow the live starters.
 
 // The starter slab door (Task 10): one cherry board filling the 15 × 30 × 3/4 piece box, glued
 // up from 3 strips. A plain op list, built like the other starters (starters/index.ts).

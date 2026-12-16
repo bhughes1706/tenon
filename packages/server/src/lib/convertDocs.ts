@@ -20,13 +20,13 @@
 //     editing a door that has changed shape under it;
 //   - model_snapshots: only the doc: a snapshot stays the revision it was taken at;
 //   - library_items (not the hardware shelf: its docs are hardware types): the doc as saving
-//     stores it, the rules' copies left out (library.ts shelvedDoc). The row's own updated_at is
+//     stores it, the rules' copies left out (shelvedDoc.ts). The row's own updated_at is
 //     left alone: the shelf tells an untouched starter from a saved one by it (seedStarterLibrary).
 import path from 'path'
 import type Database from 'better-sqlite3'
 import { CURRENT_DOC_VERSION, upgradeDoc } from '@tenon/core'
 import type { Model } from '@tenon/core'
-import { shelvedDoc } from './library.js'
+import { shelvedDoc } from './shelvedDoc.js'
 
 // How many rows of each table were converted, and how many were left as they were.
 export type ConvertCounts = { models: number; snapshots: number; library: number; failed: number }

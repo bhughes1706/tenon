@@ -1,6 +1,8 @@
-// FROZEN (build 1, Task 6): a copy of rules/starters/threePanelDoor.ts as it stood before Task 11 rebuilt the
-// starters with the layout edits. Test input only: Tasks 6, 7 and 10 compare the new edits, and the
-// conversion of old doors, against these op lists. Never edit it to follow the live starters.
+// FROZEN (build 1, Task 6; moved here from __tests__ in Task 12): a copy of rules/starters/threePanelDoor.ts as it stood
+// before Task 11 rebuilt the starters with the layout edits, which is also what the first seeding put on
+// the Doors shelf. oldStarters (oldStarters.ts) builds them for the server to recognise an untouched old
+// starter, and the tests of Tasks 6, 7 and 10 compare the new edits, and the conversion of old doors,
+// against these op lists. Never edit it to follow the live starters.
 
 // The starter three-panel door (designer part A, Task 10): Brian's 42 × 80 pocket door, as the
 // plain op list a person or Claude could send. It is data: the library is built with the app's

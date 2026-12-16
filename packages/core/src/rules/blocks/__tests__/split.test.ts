@@ -15,7 +15,7 @@ import {
   worldAABB,
 } from '../../../index.js'
 import type { Board, FrameBlock, FrameDoorSpec, IdMaker, Model, Op, Section } from '../../../index.js'
-import { THREE_PANEL_DOOR_OPS } from './legacy/threePanelDoor.js'
+import { THREE_PANEL_DOOR_OPS } from '../legacy/threePanelDoor.js'
 import { OPTS, build, change, roundTrip } from './helpers.js'
 
 // Splitting a section (build 1, Task 7; door design §5.3-5.5): any panel of a door takes N middle

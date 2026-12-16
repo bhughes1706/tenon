@@ -12,25 +12,24 @@
 // This file must not import modelService.ts (which imports it); it reads the models table itself.
 import { getDb } from '../db.js'
 import {
-  ModelSchema, HardwareTypeSchema, evaluateRules, buildStarterPieces, makeLibraryId, STARTER_HARDWARE,
+  ModelSchema, HardwareTypeSchema, evaluateRules, buildStarterPieces, makeLibraryId, oldStarters, upgradeDoc,
+  STARTER_HARDWARE,
 } from '@tenon/core'
 import type { Model, HardwareType } from '@tenon/core'
 import { getHowIBuild } from './howIBuild.js'
+import { LibraryError } from './libraryError.js'
+import { issuesOf, shelvedDoc } from './shelvedDoc.js'
+
+// The error and the shelved form live in files of their own, which don't touch the database, so
+// convertDocs.ts (run by openDb) can use them without importing db.js back. The error is
+// re-exported here, where the routes and tools import it from.
+export { LibraryError }
 
 export const LIBRARY_SHELVES = ['doors', 'cases', 'drawers', 'parts', 'hardware'] as const
 export type LibraryShelf = (typeof LIBRARY_SHELVES)[number]
 
 const SHELF_LIST = LIBRARY_SHELVES.join(', ')
 const isShelf = (v: unknown): v is LibraryShelf => (LIBRARY_SHELVES as readonly unknown[]).includes(v)
-
-// A refusal that teaches. `status` is the HTTP status the REST route answers with: 400 for input
-// that can't be used, 404 for an id that isn't there, 500 for a stored doc that can't be read.
-export class LibraryError extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 500 = 400) {
-    super(message)
-    this.name = 'LibraryError'
-  }
-}
 
 export interface LibraryItem {
   id: string
@@ -66,9 +65,6 @@ const toItem = (r: Row): LibraryItem => ({
   created_at: r.created_at,
   updated_at: r.updated_at,
 })
-
-const issuesOf = (error: { issues: Array<{ path: Array<string | number>; message: string }> }, root: string): string =>
-  error.issues.map((i) => `${[root, ...i.path].join('.')}: ${i.message}`).join('; ')
 
 function checkShelf(shelf: unknown): LibraryShelf {
   if (!isShelf(shelf)) {
@@ -123,36 +119,6 @@ export function renameLibraryItem(id: string, name: string): LibraryItem | null 
     .prepare('UPDATE library_items SET name = ?, updated_at = ? WHERE id = ?')
     .run(trimmed, new Date().toISOString(), id)
   return info.changes > 0 ? getLibraryItem(id) : null
-}
-
-// A model as it is kept on a shelf: the rules' generated copies left out (evaluation makes them
-// again), rev 0, a plain meta, and no origin — the item IS the original, not a copy of one. The
-// job is a column of the models table, not part of the doc, so it never comes along. Refused
-// when the rules are refusing the piece, because a model could not be made from it. Saving uses
-// it, and so does the conversion of stored documents at start (convertDocs.ts).
-export function shelvedDoc(model: Model, now: string): Model {
-  const copy = JSON.parse(JSON.stringify(model)) as Model
-  copy.boards = copy.boards.filter((b) => b.generated == null)
-  copy.joints = copy.joints.filter((j) => j.generated == null)
-  copy.rev = 0
-  copy.meta = { notes: '', created_at: now, updated_at: now }
-  if (copy.piece) copy.piece.from = null
-
-  const parsed = ModelSchema.safeParse(copy)
-  if (!parsed.success) {
-    throw new LibraryError(
-      `The piece "${model.name}" can't go on the shelf: its document is not valid — ${issuesOf(parsed.error, 'doc')}.`,
-      500,
-    )
-  }
-  const { errors } = evaluateRules(parsed.data)
-  if (errors.length > 0) {
-    throw new LibraryError(
-      `The piece "${model.name}" can't go on the shelf while the rules are refusing it: ` +
-        `${errors.map((e) => e.msg).join(' ')} Fix that (or undo the change that caused it), then save again.`,
-    )
-  }
-  return parsed.data
 }
 
 function checkHardwareType(input: unknown): HardwareType {
@@ -247,8 +213,24 @@ export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
 // shelves have had them: 2 is the nine doors. No row, or a lower number, means the library is empty
 // or still as the first seeding left it (three doors with no starter_key, and the hardware).
 const STARTERS_VERSION = 2
-// The three starters the first seeding made, which kept their names in the nine.
-const OLD_STARTER_NAMES = ['Three-panel door', 'Shaker cabinet door', 'Slab door']
+
+// A door's boards as text to compare: each one's id and size, in id order, the rules' copies left
+// out (a shelf keeps none). Null for a doc that isn't a door's JSON.
+function boardsKey(boards: unknown): string | null {
+  if (!Array.isArray(boards)) return null
+  const rows: [string, unknown, unknown, unknown][] = []
+  for (const b of boards as { id?: unknown; dims?: { l?: unknown; w?: unknown; t?: unknown }; generated?: unknown }[]) {
+    if (typeof b?.id !== 'string' || typeof b.dims !== 'object' || b.dims === null) return null
+    if (b.generated == null) rows.push([b.id, b.dims.l, b.dims.w, b.dims.t])
+  }
+  return JSON.stringify(rows.sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0)))
+}
+
+// What each of the three starters the first seeding made holds in its stored row now: its boards,
+// after the conversion at start (core builds them from the frozen op lists), by name.
+function oldStarterBoards(): Map<string, string> {
+  return new Map(oldStarters().map(({ name, doc }) => [name, boardsKey(upgradeDoc(doc).doc.boards) as string]))
+}
 
 function startersVersion(): number {
   const row = getDb().prepare("SELECT value FROM settings WHERE key = 'library_starters_version'").get() as { value: string } | undefined
@@ -264,8 +246,10 @@ function startersVersion(): number {
 // Puts the starters on the shelves (server start, after the documents are converted). Stored the
 // way saving stores them. Below version 2 it:
 //   1. deletes the untouched old starters: Doors items with no starter_key, one of the three old
-//      names, and created_at = updated_at (the first seeding made them in one moment, and saving
-//      over or renaming one moves updated_at);
+//      names, created_at = updated_at (the first seeding made them in one moment, and saving over
+//      or renaming one moves updated_at), AND the boards of the old starter of that name (ids and
+//      sizes), so a door saved under the same name and changed, or one that can't be read, is
+//      never deleted on its name (Task 12, R33). What doesn't match stays, with no starter_key;
 //   2. adds each of the nine whose key isn't on a shelf yet, with its starter_key;
 //   3. adds the hardware types only when the hardware shelf is empty;
 //   4. records version 2.
@@ -281,10 +265,23 @@ export function seedStarterLibrary(): number {
   )
   let added = 0
   db.transaction(() => {
-    db.prepare(
-      `DELETE FROM library_items WHERE shelf = 'doors' AND starter_key IS NULL AND created_at = updated_at
-         AND name IN (${OLD_STARTER_NAMES.map(() => '?').join(', ')})`,
-    ).run(...OLD_STARTER_NAMES)
+    const old = oldStarterBoards()
+    const candidates = db
+      .prepare(
+        `SELECT id, name, doc FROM library_items WHERE shelf = 'doors' AND starter_key IS NULL AND created_at = updated_at
+           AND name IN (${[...old.keys()].map(() => '?').join(', ')})`,
+      )
+      .all(...old.keys()) as { id: string; name: string; doc: string }[]
+    for (const c of candidates) {
+      let stored: unknown
+      try {
+        stored = JSON.parse(c.doc)
+      } catch {
+        continue // can't be read, so it can't be shown to be the starter
+      }
+      const key = boardsKey((stored as { boards?: unknown } | null)?.boards)
+      if (key !== null && key === old.get(c.name)) db.prepare('DELETE FROM library_items WHERE id = ?').run(c.id)
+    }
 
     const have = new Set(
       (db.prepare('SELECT starter_key FROM library_items WHERE starter_key IS NOT NULL').all() as { starter_key: string }[]).map((r) => r.starter_key),

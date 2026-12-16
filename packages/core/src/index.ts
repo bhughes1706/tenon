@@ -23,3 +23,5 @@ export { invertOps } from './invert.js'
 export * from './shop.js'
 // The starter doors and hardware (rules/starters): last, as they build with validators + apply.
 export * from './rules/starters/index.js'
+// The three starters the first seeding made, for the server to tell them from a door Brian saved (Task 12).
+export { oldStarters, type OldStarter } from './rules/blocks/legacy/oldStarters.js'

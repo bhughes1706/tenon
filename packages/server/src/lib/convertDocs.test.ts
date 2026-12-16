@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import Database from 'better-sqlite3'
-import { ModelSchema, applyOps, buildStarterPieces, validateOps } from '@tenon/core'
+import { ModelSchema, applyOps, buildStarterPieces, oldStarters, validateOps } from '@tenon/core'
 import type { Model, ShopDefaults } from '@tenon/core'
 import { openDb, getDb, REQUIRED_MIGRATIONS } from '../db.js'
 import { convertDocs } from './convertDocs.js'
@@ -319,7 +319,14 @@ describe('convertDocs', () => {
 
 // The starters, which the same start-up seeds once conversion is done (seedStarterLibrary).
 describe('the starter library across a start', () => {
-  const OLD_STARTERS = ['Three-panel door', 'Shaker cabinet door', 'Slab door']
+  // A door saved under the pocket door's name with one size changed: the old starter's stiles, 4″ not 5″.
+  const resizedPocketDoor = (): Model => {
+    const door = oldThreePanelDoor('mdl_RESIZED0001')
+    const checked = validateOps([{ op: 'set_number', name: 'stile_w', value: 4 }], door)
+    if (!checked.ok) throw new Error(checked.errors.join(' | '))
+    const m = applyOps(door, checked.ops).model
+    return { ...m, rev: 0, doc_version: 2, boards: m.boards.filter((b) => !b.generated), joints: m.joints.filter((j) => !j.generated) }
+  }
   const KEYS = ['three_panel', 'shaker', 'two_side', 'four_panel', 'five_panel', 'six_panel', 'two_over_one', 'glass_over_panel', 'slab']
   const doors = () =>
     getDb().prepare("SELECT id, name, starter_key FROM library_items WHERE shelf = 'doors' ORDER BY created_at, rowid").all() as
@@ -332,20 +339,28 @@ describe('the starter library across a start', () => {
   it("old untouched starters are replaced by the nine; a user's saved door is converted, kept", () => {
     const data = databaseAtSix((db) => {
       // The three starters as the first seeding left them: one moment for all, no key.
-      for (const [i, name] of OLD_STARTERS.entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, oldShelvedDoor(`mdl_OLDSTART00${i}`), T0, T0)
+      for (const [i, { name, doc }] of oldStarters().entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, doc, T0, T0)
       putItem(db, 'lib_OLDHARDWARE', 'hardware', 'Old knob', { name: 'Old knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null }, T0, T0)
-      // Brian's own: saved from a model (so its dates are its own), and a starter he saved over.
+      // Brian's own. A door saved under a starter's name and changed (one size), whose dates match
+      // the starters' (it was saved and never touched again): it is not a starter, so it stays (R33).
+      putItem(db, 'lib_RESIZED0001', 'doors', 'Three-panel door', resizedPocketDoor(), T0, T0)
+      // One that can't be read at all, under a starter's name, is not deleted either.
+      putItem(db, 'lib_UNREADABLE1', 'doors', 'Slab door', 'not json at all', T0, T0)
+      // Saved from a model (so its dates are its own), and a starter he saved over.
       putItem(db, 'lib_MYPOCKET001', 'doors', 'My pocket door', oldShelvedDoor('mdl_MYPOCKET001'), T0, T1)
       putItem(db, 'lib_MYSLAB00001', 'doors', 'Slab door', oldShelvedDoor('mdl_MYSLAB00001'), T0, T1)
     })
     const db = openDb(data)
 
-    // Seeding adds the nine doors; the hardware shelf was not empty, so it is left alone.
+    // Seeding adds the nine doors; the hardware shelf was not empty, so it is left alone. Of the
+    // old starters it replaces only the three that are still exactly what the first seeding made.
     expect(seedStarterLibrary()).toBe(9)
     const shelf = doors()
     const ids = shelf.map((i) => i.id)
     for (let i = 0; i < 3; i++) expect(ids).not.toContain(`lib_OLDSTART00${i}`) // the old starters are gone
-    expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(['lib_MYPOCKET001', 'lib_MYSLAB00001'])
+    expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual([
+      'lib_RESIZED0001', 'lib_UNREADABLE1', 'lib_MYPOCKET001', 'lib_MYSLAB00001',
+    ])
     expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.starter_key)).toEqual(KEYS)
     expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.name)).toEqual(
       buildStarterPieces().map((p) => p.name),
@@ -360,6 +375,12 @@ describe('the starter library across a start', () => {
       expect(docOf(r)).toMatchObject({ doc_version: 3, rev: 0 })
       expect(docOf(r).blocks).toHaveLength(1)
     }
+    // The resized one kept its size; the unreadable one is as it was.
+    const resized = row(db, "SELECT * FROM library_items WHERE id = 'lib_RESIZED0001'")
+    expect(resized).toMatchObject({ name: 'Three-panel door', created_at: T0, updated_at: T0 })
+    expect(docOf(resized).boards.find((b) => b.id === 'brd_stile_l')?.dims.w).toBe(4)
+    expect(docOf(resized).blocks).toHaveLength(1)
+    expect(row(db, "SELECT doc FROM library_items WHERE id = 'lib_UNREADABLE1'").doc).toBe('not json at all')
     // The starters are stored as saving stores them.
     for (const r of db.prepare("SELECT doc FROM library_items WHERE starter_key IS NOT NULL").all() as AnyRow[]) {
       const d = docOf(r)

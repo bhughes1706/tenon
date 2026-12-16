@@ -15,9 +15,9 @@ import {
   validateOps,
 } from '../../../index.js'
 import type { Board, FrameBlock, HardwarePlacement, HardwareType, Model, Op, Section } from '../../../index.js'
-import { THREE_PANEL_DOOR_OPS } from './legacy/threePanelDoor.js'
-import { SHAKER_CABINET_DOOR_OPS } from './legacy/shakerCabinetDoor.js'
-import { SLAB_DOOR_OPS } from './legacy/slabDoor.js'
+import { THREE_PANEL_DOOR_OPS } from '../legacy/threePanelDoor.js'
+import { SHAKER_CABINET_DOOR_OPS } from '../legacy/shakerCabinetDoor.js'
+import { SLAB_DOOR_OPS } from '../legacy/slabDoor.js'
 import { OPTS, build, change, roundTrip } from './helpers.js'
 
 // Converting existing doors (build 1, Task 10; door design §5.8): a door saved before the block

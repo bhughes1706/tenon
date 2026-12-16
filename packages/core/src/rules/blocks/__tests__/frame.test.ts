@@ -15,8 +15,8 @@ import {
   validateOps,
 } from '../../../index.js'
 import type { Board, FrameBlock, FrameDoorSpec, Model, Op } from '../../../index.js'
-import { SHAKER_CABINET_DOOR_OPS } from './legacy/shakerCabinetDoor.js'
-import { SLAB_DOOR_OPS } from './legacy/slabDoor.js'
+import { SHAKER_CABINET_DOOR_OPS } from '../legacy/shakerCabinetDoor.js'
+import { SLAB_DOOR_OPS } from '../legacy/slabDoor.js'
 import { OPTS, build, change, handSplit, roundTrip } from './helpers.js'
 
 // The Frame block (build 1, Task 6): makeFrameDoorOps makes a whole frame-and-panel door from an
