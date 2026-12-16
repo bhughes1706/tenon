@@ -42,6 +42,7 @@ function model(boards: Board[], joints: Joint[] = []): Model {
     piece: null,
     openings: [],
     hardware: [],
+    blocks: [],
     meta: { notes: '', created_at: now, updated_at: now },
   }
 }

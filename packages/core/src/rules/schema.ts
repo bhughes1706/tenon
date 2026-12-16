@@ -11,14 +11,15 @@ import { NumberRuleSchema, NumberSourceSchema } from './numberRules.js'
 
 // ── Anchors and axis rules ───────────────────────────────────────────────────
 
-// A world-axis coordinate of a board's extent, or of the piece's outside box: the `min` end,
-// the `max` end or the middle of that board on the axis the rule is written for.
+// A world-axis coordinate of a board's extent, or of the piece's outside box, or of a block's box
+// (the piece's box, in build 1): the `min` end, the `max` end or the middle of that board on the
+// axis the rule is written for.
 export const AnchorSchema = z
   .object({
     of: z
       .string()
-      .refine((v) => v === 'piece' || /^brd_[A-Za-z0-9_-]+$/.test(v), {
-        message: "must be 'piece' (the outside box) or the id of a board, starting with 'brd_'",
+      .refine((v) => v === 'piece' || /^(brd|blk)_[A-Za-z0-9_-]+$/.test(v), {
+        message: "must be 'piece' (the outside box), the id of a board, starting with 'brd_', or the id of a block, starting with 'blk_'",
       }),
     at: z.enum(['min', 'max', 'mid']),
   })

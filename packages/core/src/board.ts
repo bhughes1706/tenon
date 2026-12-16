@@ -142,7 +142,9 @@ export const BoardSchema = z
   .object({
     id: idSchema('brd_'),
     name: z.string(),
-    kind: z.enum(['board', 'sheet', 'panel']).default('board'),
+    // A glass pane is its own kind: it is bought, not milled, so the cut list leaves it out of the
+    // wood (Task 9).
+    kind: z.enum(['board', 'sheet', 'panel', 'glass']).default('board'),
     dims: BoardDimsSchema,
     species: idSchema('spc_'),
     grain: z.enum(['x', 'y']).default('x'),

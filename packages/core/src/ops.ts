@@ -14,6 +14,8 @@ import {
   AddHardwareOpSchema,
   UpdateHardwareOpSchema,
   RemoveHardwareOpSchema,
+  SetBlockOpSchema,
+  RemoveBlockOpSchema,
 } from './rules/ops.js'
 
 // ── Board input / patch ──────────────────────────────────────────────────────
@@ -176,6 +178,8 @@ export const OpSchema = z.discriminatedUnion('op', [
   AddHardwareOpSchema,
   UpdateHardwareOpSchema,
   RemoveHardwareOpSchema,
+  SetBlockOpSchema,
+  RemoveBlockOpSchema,
 ])
 export type Op = z.infer<typeof OpSchema>
 
@@ -203,6 +207,8 @@ export type {
   AddHardwareOp,
   UpdateHardwareOp,
   RemoveHardwareOp,
+  SetBlockOp,
+  RemoveBlockOp,
 } from './rules/ops.js'
 
 // §4.2: ops endpoint request body — shared by REST and apply_model_ops (MCP)

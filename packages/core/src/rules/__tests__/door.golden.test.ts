@@ -300,7 +300,7 @@ describe('the pocket door, golden', () => {
     expect(starters.map((s) => s.name)).toEqual(['Three-panel door', 'Shaker cabinet door', 'Slab door'])
     for (const s of starters) {
       expect(s.shelf).toBe('doors')
-      expect(s.doc.doc_version).toBe(2)
+      expect(s.doc.doc_version).toBe(3) // a new model is written at the current version (Task 3)
       expect(s.doc.name).toBe(s.name)
       expect(s.doc.piece?.from).toBeNull()
       // Stored as the server would store it: evaluating again finds nothing to refuse.

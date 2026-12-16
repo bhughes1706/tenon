@@ -3,6 +3,12 @@ import { idSchema } from './ids.js'
 import { BoardSchema } from './board.js'
 import { JointSchema } from './joint.js'
 import { PieceSchema, OpeningSchema, HardwarePlacementSchema } from './rules/schema.js'
+import { BlockSchema } from './rules/blocks/schema.js'
+
+// The document format version a new model is written at: 1 is before the rules layer, 2 holds the
+// piece, its numbers, openings and hardware, 3 the block records. A model keeps the version it
+// was stored at (older ones still load) until the server converts it (Task 10).
+export const CURRENT_DOC_VERSION = 3
 
 export const GroupSchema = z
   .object({
@@ -38,18 +44,21 @@ export const ModelSchema = z
     piece: PieceSchema.nullable().default(null),
     openings: z.array(OpeningSchema).default([]),
     hardware: z.array(HardwarePlacementSchema).default([]),
+    // The block records (document version 3): what each door of the piece IS, naming boards
+    // this model holds (rules/blocks). A v1 or v2 document has none.
+    blocks: z.array(BlockSchema).default([]),
     meta: ModelMetaSchema,
   })
   .strict()
 export type Model = z.infer<typeof ModelSchema>
 
-// A new, empty model document: version 2, no boards, no piece.
+// A new, empty model document at the current version: no boards, no piece, no blocks.
 export function makeEmptyModel(id: string, name: string): Model {
   const now = new Date().toISOString()
   return {
     id,
     rev: 0,
-    doc_version: 2,
+    doc_version: CURRENT_DOC_VERSION,
     name,
     units: 'in',
     boards: [],
@@ -58,6 +67,7 @@ export function makeEmptyModel(id: string, name: string): Model {
     piece: null,
     openings: [],
     hardware: [],
+    blocks: [],
     meta: { notes: '', created_at: now, updated_at: now },
   }
 }

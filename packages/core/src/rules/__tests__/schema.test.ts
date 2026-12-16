@@ -141,12 +141,13 @@ describe('rules schema', () => {
     expect(m.openings).toHaveLength(1)
   })
 
-  it('makeEmptyModel is a version-2 document with the rules fields empty', () => {
+  it('makeEmptyModel is a version-3 document with the rules fields empty', () => {
     const m = makeEmptyModel('mdl_AAAAAAAAAA', 'New door')
-    expect(m.doc_version).toBe(2)
+    expect(m.doc_version).toBe(3)
     expect(m.piece).toBeNull()
     expect(m.openings).toEqual([])
     expect(m.hardware).toEqual([])
+    expect(m.blocks).toEqual([])
     expect(ModelSchema.parse(m)).toEqual(m) // already complete: parsing adds nothing
   })
 

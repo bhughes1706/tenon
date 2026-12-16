@@ -37,5 +37,7 @@ export const makeHardwareId = () => make('hdw_')
 export const makeOpeningId = () => make('opn_')
 export const makeHardwarePlacementId = () => make('hwp_')
 export const makeLibraryId = () => make('lib_')
+export const makeBlockId = () => make('blk_')
+export const makeSectionId = () => make('sec_')
 
 // Species ids are semantic slugs (spc_red_oak), not nanoid — created manually.

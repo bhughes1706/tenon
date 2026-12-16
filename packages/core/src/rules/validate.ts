@@ -22,7 +22,7 @@ import { AXES, DIM_KEYS, EDGE_WORDS, listNames, type Axis, type AxisKey } from '
 const EPS = 1e-9 // in — a value sent back this close to what it is counts as unchanged
 
 // How validators.ts words an id that isn't in the model (with the ids that are).
-export type Missing = (kind: 'board' | 'opening', id: string) => string
+export type Missing = (kind: 'board' | 'opening' | 'block', id: string) => string
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
@@ -40,8 +40,11 @@ const numberRef = (m: Model, name: string): string => {
 
 const setFree = (b: Board): string => `set_placement {"id": "${b.id}", "place": null}`
 
-const anchorWords = (m: Model, a: Anchor, key: AxisKey): string =>
-  `${a.of === 'piece' ? "the piece's" : `${boardName(m, a.of)}'s`} ${EDGE_WORDS[key][a.at]}`
+// A block's box is the piece's, in build 1; a rule that names the block says its name ("Door's left edge").
+const anchorOwner = (m: Model, id: string): string =>
+  id === 'piece' ? "the piece's" : `${(m.blocks ?? []).find((b) => b.id === id)?.name ?? boardName(m, id)}'s`
+
+const anchorWords = (m: Model, a: Anchor, key: AxisKey): string => `${anchorOwner(m, a.of)} ${EDGE_WORDS[key][a.at]}`
 
 const anchorsOf = (r: AxisRule | undefined): Anchor[] => (!r ? [] : r.rule === 'at' ? [r.to] : [r.from, r.to])
 
@@ -137,6 +140,11 @@ function boardRefs(m: Model, ids: string[], missing: Missing, self?: string): st
   const out: string[] = []
   for (const id of new Set(ids)) {
     if (id === 'piece' || id === self) continue // a board placed against itself is the evaluator's RULE_CYCLE
+    if (id.startsWith('blk_')) {
+      // A block's box: the block must be in the model.
+      if (!(m.blocks ?? []).some((x) => x.id === id)) out.push(missing('block', id))
+      continue
+    }
     const b = m.boards.find((x) => x.id === id)
     if (!b) out.push(missing('board', id))
     else if (b.generated) out.push(anchorCopyRefusal(m, b))

@@ -36,6 +36,8 @@ export {
   AddHardwareOpSchema,
   UpdateHardwareOpSchema,
   RemoveHardwareOpSchema,
+  SetBlockOpSchema,
+  RemoveBlockOpSchema,
   HardwarePlacementInputSchema,
   HardwarePatchSchema,
   RuleOpSchema,
@@ -46,3 +48,4 @@ export {
   type HardwarePatch,
 } from './ops.js'
 export { hardwareBox, hardwareWarnings, type HardwareBox } from './hardware.js'
+export * from './blocks/index.js'

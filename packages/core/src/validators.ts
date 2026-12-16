@@ -9,6 +9,7 @@ import { checkJointPrecondition } from './geometry/preconditions.js'
 import { checkEdgeProfiles } from './geometry/edgeProfiles.js'
 import { applyOpInPlace } from './apply.js'
 import { evaluateRules, type RuleError } from './rules/evaluate.js'
+import { blockRefusals } from './rules/blocks/validate.js'
 import {
   boardCopyRefusal,
   copyMarkRefusal,
@@ -97,6 +98,12 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
     const given = givenId(op)
     for (const id of ids) if (id !== given) sim.assigned.add(id)
   }
+
+  // The block records: what the batch leaves them naming has to be in the piece (rules/blocks).
+  // Checked on the end of the batch, so one that takes a divider away and rewrites the block that
+  // named it is as good in either order.
+  const blockErrors = blockRefusals(model, sim.m)
+  if (blockErrors.length > 0) return refused(blockErrors)
 
   // The rules: evaluate the batch's model as applyOps will. A refusal the batch brings refuses
   // the whole batch, with the RuleErrors beside their strings. One the model already had before
@@ -251,7 +258,11 @@ const noOpening = (id: string, sim: Sim): string =>
 const noHardware = (id: string, sim: Sim): string =>
   `hardware '${id}' does not exist — ${known(visible(sim, sim.m.hardware ?? []), 'hardware placement')}.`
 
-const missing = (sim: Sim): Missing => (kind, id) => (kind === 'board' ? noBoard(id, sim) : noOpening(id, sim))
+const noBlock = (id: string, sim: Sim): string =>
+  `block '${id}' does not exist — ${known(visible(sim, sim.m.blocks ?? []), 'block')}.`
+
+const missing = (sim: Sim): Missing => (kind, id) =>
+  kind === 'board' ? noBoard(id, sim) : kind === 'opening' ? noOpening(id, sim) : noBlock(id, sim)
 
 const lockedMsg = (id: string, then: string): string =>
   `board '${id}' is locked — unlock it first with update_board {"locked": false}, then ${then}.`
@@ -482,6 +493,14 @@ function checkOp(op: Op, sim: Sim): string[] {
 
     case 'remove_hardware':
       return (m.hardware ?? []).some((h) => h.id === op.id) ? [] : [noHardware(op.id, sim)]
+
+    // What the record names is checked when the batch ends (blockRefusals), so a batch may add
+    // the boards and write the block over them in any order.
+    case 'set_block':
+      return []
+
+    case 'remove_block':
+      return (m.blocks ?? []).some((b) => b.id === op.id) ? [] : [noBlock(op.id, sim)]
   }
 
   // Exhaustiveness guard — fails to compile if an op type is added to OpSchema

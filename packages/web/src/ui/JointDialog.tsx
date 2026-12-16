@@ -169,6 +169,7 @@ function JointDialogBody({ model, initialA, initialB, precision, onClose }: {
       piece: null,
       openings: [],
       hardware: [],
+      blocks: [],
       meta: model.meta,
     }
     let cancelled = false

@@ -10,7 +10,8 @@ import { evaluateRules, type RuleError } from './rules/evaluate.js'
 export type ApplyResult = {
   model: Model
   // The ids the batch's create ops gave their new items (boards, joints, groups, openings,
-  // hardware), in op order: assigned ones, and the ones the caller supplied.
+  // hardware), in op order: assigned ones, and the ones the caller supplied. A set_block always
+  // carries its own id and is not listed.
   applied: string[]
   // The evaluation's refusals. After a batch validateOps accepted these are only the ones the
   // model already had before it (validateOps refuses a batch that adds one, but never for one

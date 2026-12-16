@@ -22,7 +22,8 @@ const STARTERS: { id: string; name: string; file: string; ops: unknown[] }[] = [
   { id: 'mdl_slab_door', name: 'Slab door', file: 'slabDoor.ts', ops: SLAB_DOOR_OPS },
 ]
 
-// Each starter as a model document (doc_version 2, evaluated). Its piece's `from` stays null: a
+// Each starter as a model document (at the current doc_version, evaluated, with no block record yet:
+// the starters get theirs when they are rebuilt with the layout edits, Task 11). Its piece's `from` stays null: a
 // starter IS the library item. Throws, naming the starter and what refused it, if any op list
 // is refused — the golden test (rules/__tests__/door.golden.test.ts) proves none is.
 export function buildStarterPieces(): StarterPiece[] {

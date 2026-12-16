@@ -25,16 +25,16 @@ export type AnchorMiss = { miss: 'no_piece' } | { miss: 'unknown'; id: string } 
 
 export const isMiss = (r: Located | AnchorMiss): r is AnchorMiss => 'miss' in r
 
-// The world coordinate an anchor names on axis `i`: the piece's outside box, or an
-// axis-aligned board's extent, read from its dims (geometry/aabb.ts alignedExtent) so sums
-// are exact.
+// The world coordinate an anchor names on axis `i`: the piece's outside box, a block's box (the
+// piece's, in build 1: a block's `box.kind` is always 'piece'), or an axis-aligned board's
+// extent, read from its dims (geometry/aabb.ts alignedExtent) so sums are exact.
 export function locateAnchor(
   model: Model,
   find: (id: string) => Board | undefined,
   anchor: Anchor,
   i: Axis,
 ): Located | AnchorMiss {
-  if (anchor.of === 'piece') {
+  if (anchor.of === 'piece' || model.blocks?.some((b) => b.id === anchor.of)) {
     const piece = model.piece
     if (!piece) return { miss: 'no_piece' }
     const s = piece.size[i]

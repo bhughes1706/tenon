@@ -19,6 +19,7 @@ import {
   type Opening,
 } from './schema.js'
 import { NumberRuleSchema } from './numberRules.js'
+import { BlockSchema, type Block } from './blocks/schema.js'
 import { evaluateRules } from './evaluate.js'
 
 const numberName = NamedNumberSchema.shape.name
@@ -106,6 +107,14 @@ export const UpdateHardwareOpSchema = z
 
 export const RemoveHardwareOpSchema = z.object({ op: z.literal('remove_hardware'), id: idSchema('hwp_') }).strict()
 
+// Adds a block record, or replaces the one with the same id (in place: its place in the list stays).
+// The record only names boards, openings and numbers: the layout edits send the boards' own ops in
+// the same batch, and validateOps checks the two agree when the batch ends (rules/blocks/validate.ts).
+export const SetBlockOpSchema = z.object({ op: z.literal('set_block'), block: BlockSchema }).strict()
+
+// Takes the record away; the boards it named stay, as plain boards.
+export const RemoveBlockOpSchema = z.object({ op: z.literal('remove_block'), id: idSchema('blk_') }).strict()
+
 export const RuleOpSchema = z.discriminatedUnion('op', [
   SetPieceSizeOpSchema,
   SetNumberOpSchema,
@@ -117,6 +126,8 @@ export const RuleOpSchema = z.discriminatedUnion('op', [
   AddHardwareOpSchema,
   UpdateHardwareOpSchema,
   RemoveHardwareOpSchema,
+  SetBlockOpSchema,
+  RemoveBlockOpSchema,
 ])
 export type RuleOp = z.infer<typeof RuleOpSchema>
 
@@ -130,6 +141,8 @@ export type RemoveOpeningOp = z.infer<typeof RemoveOpeningOpSchema>
 export type AddHardwareOp = z.infer<typeof AddHardwareOpSchema>
 export type UpdateHardwareOp = z.infer<typeof UpdateHardwareOpSchema>
 export type RemoveHardwareOp = z.infer<typeof RemoveHardwareOpSchema>
+export type SetBlockOp = z.infer<typeof SetBlockOpSchema>
+export type RemoveBlockOp = z.infer<typeof RemoveBlockOpSchema>
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
@@ -240,6 +253,18 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
 
     case 'remove_hardware':
       m.hardware = (m.hardware ?? []).filter((h) => h.id !== op.id)
+      return
+
+    case 'set_block': {
+      const blocks = m.blocks ?? []
+      const i = blocks.findIndex((b) => b.id === op.block.id)
+      const block: Block = clone(op.block)
+      m.blocks = i === -1 ? [...blocks, block] : blocks.map((b, k) => (k === i ? block : b))
+      return
+    }
+
+    case 'remove_block':
+      m.blocks = (m.blocks ?? []).filter((b) => b.id !== op.id)
       return
   }
 }

@@ -272,6 +272,15 @@ function invertOne(op: Op, before: Model): Op[] {
       const item = before.hardware.find((h) => h.id === op.id)
       return item ? [{ op: 'add_hardware', placement: clone(item) }] : []
     }
+    case 'set_block': {
+      // A record that replaced one goes back to it; a new one is taken away again.
+      const prev = (before.blocks ?? []).find((b) => b.id === op.block.id)
+      return [prev ? { op: 'set_block', block: clone(prev) } : { op: 'remove_block', id: op.block.id }]
+    }
+    case 'remove_block': {
+      const prev = (before.blocks ?? []).find((b) => b.id === op.id)
+      return prev ? [{ op: 'set_block', block: clone(prev) }] : []
+    }
   }
 }
 
