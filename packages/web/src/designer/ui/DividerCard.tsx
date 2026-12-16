@@ -1,10 +1,10 @@
 // What a picked divider's card holds (build 1, door layouts, Task 16; door design §5.3, §5.6): a
-// middle rail or a mullion a split made. The card is the split's: how many dividers it has (− and
-// +, or the count alone when a set position or the opening sizes hold it), their shared width,
-// whether they are spaced evenly or the picked one is set at a position, their joint (and the
-// divider tenon length, when they have one), the same split in the panel's row-mates, and taking the
-// split away. Every number the split owns is here; the numbers column keeps the door-wide ones. The title is the part's name
-// (PartCard). Every choice is one commit through core's layout edits (useBlockEdit), which end
+// middle rail or a mullion a split made. The card is the split's: how many dividers it has (− and +,
+// or the count alone when the opening sizes hold it; a divider at a set position has no count, only
+// "Space evenly again"), their shared width, whether they are spaced evenly or the picked one is set
+// at a position, their joint (and the divider tenon length, when they have one), the same split in
+// the panel's row-mates, and taking the split away. Every number the split owns is here; the numbers
+// column keeps the door-wide ones. The title is the part's name (PartCard). Every choice is one commit through core's layout edits (useBlockEdit), which end
 // with the names that follow; a change the engine refuses shows as "Not changed" and leaves the
 // door as it was. The screen says what the engine gives and works out none of it.
 
@@ -114,22 +114,24 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
 
   return (
     <>
-      <div className="crow">
-        <span className="clab">{words.head}</span>
-        <div className="step" role="group" aria-label={`${words.head}, ${count}`}>
-          {!held && (
-            <button className="sb" aria-label={`One fewer ${words.one} here`} disabled={wait} onClick={() => step(-1)}>
-              −
-            </button>
-          )}
-          <span className="cnt">{count}</span>
-          {!held && (
-            <button className="sb" aria-label={`One more ${words.one} here`} disabled={wait} onClick={() => step(1)}>
-              +
-            </button>
-          )}
+      {held !== 'set' && (
+        <div className="crow">
+          <span className="clab">{words.head}</span>
+          <div className="step" role="group" aria-label={`${words.head}, ${count}`}>
+            {!held && (
+              <button className="sb" aria-label={`One fewer ${words.one} here`} disabled={wait} onClick={() => step(-1)}>
+                −
+              </button>
+            )}
+            <span className="cnt">{count}</span>
+            {!held && (
+              <button className="sb" aria-label={`One more ${words.one} here`} disabled={wait} onClick={() => step(1)}>
+                +
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {dropsLine && <p className="place">{`− also removes ${dropsLine}.`}</p>}
       {held === 'set' && (
         <p className="place">

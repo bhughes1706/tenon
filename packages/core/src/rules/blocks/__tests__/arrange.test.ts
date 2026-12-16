@@ -238,6 +238,85 @@ describe('spaceEvenly', () => {
     expect(number(e, 'pos_1')).toBeUndefined()
     expect(number(e, 'pos_2')).toMatchObject({ value: 60 })
   })
+
+  it('both rails of the pocket door set, then each spaced evenly again, in either order: the one even row it was', () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const { d, ids, blk, rails } = pocket(`u${order[0]}`)
+      let s = edit(d, setDividerPosition(d, blk, rails[0], 30, shop, ids))
+      s = edit(s, setDividerPosition(s, blk, rails[1], 60, shop, ids))
+
+      // The first one spaced evenly again: the other is still set, nested in the row.
+      s = edit(s, spaceEvenly(s, blk, rails[order[0]]))
+      const first = blockOf(s).root.split!
+      expect(first.dividers).toEqual([rails[0]])
+      expect(first.spacing.kind).toBe(order[0] === 0 ? 'even' : 'set')
+      expect(first.sections[1].split).toMatchObject({ dividers: [rails[1]], spacing: { kind: order[0] === 0 ? 'set' : 'even' } })
+
+      // The second: they are one even split of both rails again, as the door was.
+      s = edit(s, spaceEvenly(s, blk, rails[order[1]]))
+      expect(blockOf(s).root).toEqual(blockOf(d).root)
+      expect(blockOf(s).root.split!.dividers).toEqual(rails)
+      expect(settled(s)).toEqual(settled(d))
+      expect(spaceEvenly(s, blk, rails[0])).toEqual([])
+      expect(number(s, 'pos_1')).toBeUndefined()
+      expect(number(s, 'pos_2')).toBeUndefined()
+    }
+  })
+
+  it('a split under a set position stays nested until that one is spaced evenly too', () => {
+    const { d, ids, blk, rails } = pocket('p')
+    let s = edit(d, setDividerPosition(d, blk, rails[0], 30, shop, ids))
+    s = edit(s, setDividerPosition(s, blk, rails[1], 60, shop, ids))
+    const e = edit(s, spaceEvenly(s, blk, rails[1]))
+    const root = blockOf(e).root.split!
+    expect(root).toMatchObject({ dividers: [rails[0]], spacing: { kind: 'set' } })
+    expect(root.sections[1].split).toMatchObject({ dividers: [rails[1]], spacing: { kind: 'even' } })
+    expect(rowOf(blockOf(e).root)).toHaveLength(3)
+  })
+
+  it('three rails set one by one and spaced evenly again in any order: one even row of the three', () => {
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+    for (const [i, order] of orders.entries()) {
+      const { d, ids, blk, rails } = pocket(`t${i}`, 3)
+      let s = d
+      for (const [k, y] of [24, 50, 62].entries()) s = edit(s, setDividerPosition(s, blk, rails[k], y, shop, ids))
+      for (const k of order) s = edit(s, spaceEvenly(s, blk, rails[k]))
+      expect(blockOf(s).root).toEqual(blockOf(d).root)
+      expect(settled(s)).toEqual(settled(d))
+    }
+  })
+
+  it('the same for mullions', () => {
+    const p = door(CABINET, 'mu')
+    const d = edit(p.m, splitSection(p.m, p.blk, p.root, 'mullions', 2, shop, p.ids))
+    const mullions = blockOf(d).root.split!.dividers
+    expect(blockOf(d).root.split!.dir).toBe('mullions')
+    for (const order of [[0, 1], [1, 0]]) {
+      let s = edit(d, setDividerPosition(d, p.blk, mullions[0], 6, shop, p.ids))
+      s = edit(s, setDividerPosition(s, p.blk, mullions[1], 16, shop, p.ids))
+      s = edit(s, spaceEvenly(s, p.blk, mullions[order[0]]))
+      expect(rowOf(blockOf(s).root)).toHaveLength(3)
+      s = edit(s, spaceEvenly(s, p.blk, mullions[order[1]]))
+      expect(blockOf(s).root).toEqual(blockOf(d).root)
+      expect(settled(s)).toEqual(settled(d))
+    }
+  })
+
+  it('a parent split that is not even, or whose dividers are joined another way, is not flattened into', () => {
+    const { d, ids, blk, rails } = pocket('j')
+    let s = edit(d, setDividerPosition(d, blk, rails[0], 30, shop, ids))
+    s = edit(s, setDividerPosition(s, blk, rails[1], 60, shop, ids))
+    s = edit(s, spaceEvenly(s, blk, rails[0])) // the root is even now, holding the lower rail
+    // The lower rail changes its joint (a stub), the upper one is spaced evenly in its turn: they
+    // are joined differently, so the upper one stays an even split of one nested in its row.
+    const stub = s.joints.filter((j) => j.b === rails[0] && j.type === 'mortise_tenon')
+    expect(stub.length).toBeGreaterThan(0)
+    const toStub = stub.map((j): Op => ({ op: 'update_joint', id: j.id, patch: { params: { ...(j.params as object), stub: true } } }))
+    const t = edit(s, toStub)
+    const e = edit(t, spaceEvenly(t, blk, rails[1]))
+    expect(blockOf(e).root.split).toMatchObject({ dividers: [rails[0]], spacing: { kind: 'even' } })
+    expect(blockOf(e).root.split!.sections[1].split).toMatchObject({ dividers: [rails[1]], spacing: { kind: 'even' } })
+  })
 })
 
 describe('sameInSiblings', () => {

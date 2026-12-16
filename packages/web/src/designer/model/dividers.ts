@@ -3,7 +3,7 @@
 // away would take with it, in words. Pure: no React. The engine owns every edit, every number and
 // every refusal; these only read the evaluated door and the block record, and say them.
 
-import { findSection, randomIds, removeSplit, sectionWords, setSplitCount, worldAABB } from '@tenon/core'
+import { findSection, nestsIn, randomIds, removeSplit, rowOf, sectionWords, setSplitCount, worldAABB } from '@tenon/core'
 import type { Block, FrameBlock, Model, Section, ShopDefaults, Split } from '@tenon/core'
 
 // Why a split's count can't be stepped: its dividers are each at a set position ('set', one divider:
@@ -18,6 +18,36 @@ export const OPENINGS_NOTE = 'Spacing set by opening sizes'
 export function countHeld(split: Split): CountHeld | null {
   const kind = split.spacing.kind
   return kind === 'set' || kind === 'openings' ? kind : null
+}
+
+// The first divider at a set position in `split`'s row: its own, or one of a split nested in it the
+// same way (core's nestsIn), low first. Null when none: spacing it evenly again is what gives the
+// row a count to step.
+export function setDividerIn(split: Split): string | null {
+  if (split.spacing.kind === 'set') return split.dividers[0]
+  for (const s of split.sections) {
+    const found = s.split && nestsIn(s, split) ? setDividerIn(s.split) : null
+    if (found) return found
+  }
+  return null
+}
+
+// Why the middle rails' count in the numbers column can't be stepped or typed: the root row (the
+// rails across the door, through the splits nested in it) steps only when it is one plain even
+// split. A set position anywhere in it ('set': space it evenly again), rails spaced by the opening
+// sizes ('openings'), or a row made of more than one split any other way ('row': graduated, or even
+// splits joined differently, each on its own card). Null when − and + and typing work.
+export type RowHeld = CountHeld | 'row'
+
+// The line that says why, for 'row'.
+export const ROW_NOTE = 'Spaced by more than one split: use each rail’s card'
+
+export function rowHeld(root: Section): RowHeld | null {
+  const split = root.split
+  if (!split) return null
+  if (split.spacing.kind === 'openings') return 'openings'
+  if (setDividerIn(split)) return 'set'
+  return split.spacing.kind === 'even' && rowOf(root).length - 1 === split.dividers.length ? null : 'row'
 }
 
 // Where divider `id`'s centre is, in inches from the door's bottom edge (a rail) or left edge (a

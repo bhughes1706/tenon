@@ -126,8 +126,13 @@ export function setDividerPosition(
 // dividers joined as this one is, flattens back into its split: one even split of all their
 // dividers, ids kept, as it was before the position was set. A side that isn't (a set position of
 // its own, a spacing or joint changed there) stays one section, so with neither it becomes an even
-// split of one. Its offset is unlinked, every divider told its place and the faces it is spaced
-// between, and the position number goes when nothing else reads it; then the names and labels.
+// split of one. Then the other way: when the split it makes is itself nested in an even split of
+// its row (the side of a set position that was set apart, then spaced evenly in turn), it flattens
+// into that one, and that into the one above it, for as long as the one above is even and joined
+// the same way; a split above that is at a set position stays as it is. So spacing every set
+// divider of a row evenly again gives back one even row, whatever order they were spaced in. Its
+// offset is unlinked, every divider told its place and the faces it is spaced between, and the
+// position number goes when nothing else reads it; then the names and labels.
 export function spaceEvenly(model: Model, blockId: string, dividerId: string): Op[] {
   const door = openDoor(model, blockId, SHOP_DEFAULTS, randomIds)
   const place = door && holding(door, dividerId)
@@ -136,25 +141,51 @@ export function spaceEvenly(model: Model, blockId: string, dividerId: string): O
 
   const { dir } = split
   const kind = jointKind(model, dividerId)
-  const joins = (s: Section): boolean =>
-    !!s.split &&
-    nestsIn(s, split) &&
-    s.split.spacing.kind === 'even' &&
-    s.split.tenon === split.tenon &&
-    s.split.dividers.every((id) => jointKind(model, id) === kind)
+  // Whether section `s`, in a split `into`, is an even split nested in its row, joined as this one.
+  const joinsInto =
+    (into: Split) =>
+    (s: Section): boolean =>
+      !!s.split &&
+      nestsIn(s, into) &&
+      s.split.spacing.kind === 'even' &&
+      s.split.tenon === into.tenon &&
+      s.split.dividers.every((id) => jointKind(model, id) === kind)
+  const joins = joinsInto(split)
   const sideOf = (s: Section): Pick<Split, 'dividers' | 'sections'> => (joins(s) ? s.split! : { dividers: [], sections: [s] })
   const [low, high] = split.sections.map(sideOf)
   const dividers = [...low.dividers, dividerId, ...high.dividers]
-  const [lo, hi] = acrossBounds(place.bounds, dir)
+
+  // The section it makes, flattened upward into its parent's row while the parent is an even split
+  // it joins: the parent's dividers, each split nested in it that joins taking the place of its section.
+  let top = place
+  let made: Section = { ...place.section, split: { ...split, dividers, spacing: EVEN, sections: [...low.sections, ...high.sections] } }
+  while (top.parent) {
+    const up = door.places.find((p) => p.section === top.parent)
+    const above = up?.section.split
+    if (!up || !above || above.spacing.kind !== 'even' || !above.dividers.every((id) => jointKind(model, id) === kind)) break
+    const sections = above.sections.map((s) => (s.id === made.id ? made : s))
+    if (!joinsInto(above)(made)) break
+    const joined = joinsInto(above)
+    const row: Pick<Split, 'dividers' | 'sections'> = { dividers: [], sections: [] }
+    sections.forEach((s, k) => {
+      const part = joined(s) ? s.split! : { dividers: [], sections: [s] }
+      row.dividers.push(...part.dividers, ...(k < above.dividers.length ? [above.dividers[k]] : []))
+      row.sections.push(...part.sections)
+    })
+    made = { ...up.section, split: { ...above, ...row } }
+    top = up
+  }
+
+  const all = made.split!.dividers
+  const [lo, hi] = acrossBounds(top.bounds, dir)
   const offset = `place.${axisOf(dir)}.offset`
 
   const ops: Op[] = [
     ...(door.boards.get(dividerId)?.links[offset] ? [{ op: 'set_links', target: dividerId, links: { [offset]: null } } satisfies Op] : []),
-    ...dividers.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, dividers.length, lo, hi))),
+    ...all.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, all.length, lo, hi))),
   ]
   const removedAt = ops.length
-  const next: Split = { ...split, dividers, spacing: EVEN, sections: [...low.sections, ...high.sections] }
-  ops.push({ op: 'set_block', block: replaceSection(door.block, place.section.id, { ...place.section, split: next }) })
+  ops.push({ op: 'set_block', block: replaceSection(door.block, top.section.id, made) })
   return withNames(model, dropUnused(model, ops, [split.spacing.at], removedAt))
 }
 

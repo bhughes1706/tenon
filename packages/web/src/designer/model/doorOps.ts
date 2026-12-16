@@ -22,6 +22,7 @@ import {
   splitSection,
 } from '@tenon/core'
 import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
+import { rowHeld, setDividerIn } from './dividers.js'
 import { railOf } from './door.js'
 import type { Door, DoorRail, JointKind, RailWhich } from './door.js'
 import { inT } from './inches.js'
@@ -344,19 +345,24 @@ export function midRailCount(model: Model): number | null {
 
 // The door with `count` middle rails: the root split's count changed (0 takes the split away), or
 // a filled root split by `count` rails. [] when there is nothing to change, or nothing to count: a
-// root split by mullions, or rails set at their own heights (core counts only spaced rails anew).
+// root split by mullions, or a row that isn't one plain even split (rowHeld: rails set at their own
+// heights, spaced by their openings, or in more than one split: core counts only evenly spaced rails
+// anew, and the column offers no count to change then).
 export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids: IdMaker): Op[] {
   const block = frameOf(model)
   if (!block || !Number.isInteger(count) || count < 0) return []
   const { root } = block
-  if (root.split) return root.split.dir === 'rails' ? setSplitCount(model, block.id, root.id, count, shop, ids) : []
+  if (root.split) return root.split.dir === 'rails' && rowHeld(root) === null ? setSplitCount(model, block.id, root.id, count, shop, ids) : []
   return count > 0 ? splitSection(model, block.id, root.id, 'rails', count, shop, ids) : []
 }
 
-// The door's middle rails spaced evenly again, when the root split is one divider at a set position
-// (a lock rail): core's spaceEvenly on it. [] when the root isn't split that way.
+// The door's middle rails spaced evenly again, one step: the first divider of the root row at a set
+// position (a lock rail), core's spaceEvenly on it, which flattens what it can of the row (the rails
+// either side of it, and upward) into one even split. Asked again, it takes the next one, until the row
+// is one even split. [] when no divider of the root row is set.
 export function evenRailsOps(model: Model): Op[] {
   const block = frameOf(model)
   const split = block?.root.split
-  return block && split?.dir === 'rails' && split.spacing.kind === 'set' ? spaceEvenly(model, block.id, split.dividers[0]) : []
+  const set = split?.dir === 'rails' ? setDividerIn(split) : null
+  return block && set ? spaceEvenly(model, block.id, set) : []
 }

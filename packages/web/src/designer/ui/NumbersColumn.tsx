@@ -20,8 +20,8 @@ import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
 import { closeUpRail, groupOf, railOf, splitOf } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
-import { countHeld, OPENINGS_NOTE } from '../model/dividers.js'
-import type { CountHeld } from '../model/dividers.js'
+import { OPENINGS_NOTE, ROW_NOTE, rowHeld } from '../model/dividers.js'
+import type { RowHeld } from '../model/dividers.js'
 import { doorThrough, evenRailsOps, haunchOps, haunchRefusal, midRailCount, midRailsOps, numberOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { railEnd } from '../model/joinery.js'
@@ -99,7 +99,7 @@ export function useStepMiddleRails(): (dir: -1 | 1) => boolean {
 type Row =
   | { kind: 'note'; text: string }
   | { kind: 'number'; key: string; label: string; value: number; count: boolean }
-  | { kind: 'mids'; key: 'mid_rails'; label: string; count: number | null; add: boolean; held: CountHeld | null } // count null: the door has none; add: "Add one" can; held: why − and + can't change the count
+  | { kind: 'mids'; key: 'mid_rails'; label: string; count: number | null; add: boolean; held: RowHeld | null } // count null: the door has none; add: "Add one" can; held: why − and + can't change the count
 
 interface Group {
   name: string
@@ -132,7 +132,7 @@ function columnGroups(model: Model, door: Door | null): Group[] {
     if (midsAdded) return
     midsAdded = true
     const split = root?.split?.dir === 'rails' ? root.split : null
-    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model), add: root?.fill != null, held: split ? countHeld(split) : null })
+    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model), add: root?.fill != null, held: root && split ? rowHeld(root) : null })
   }
 
   for (const n of piece.numbers) {
@@ -356,8 +356,8 @@ export function NumbersColumn() {
         </button>
       )
     } else if (row.count !== null && row.held) {
-      // The count is shown, with no − and +, and no typing: a change would do nothing (core's edits give
-      // [] for these), so it says how to get the count back, or why it has none.
+      // The count of the whole row is shown, with no − and +, and no typing: it steps only when the row is
+      // one plain even split (rowHeld), so it says how to get the count back, or why it has none.
       shown = (
         <>
           <span className="chip const">{row.count}</span>
@@ -432,9 +432,9 @@ export function NumbersColumn() {
             ) : (
               <Fragment key={row.key}>
                 {field(row)}
-                {row.kind === 'mids' && row.count !== null && row.held === 'openings' && (
+                {row.kind === 'mids' && row.count !== null && (row.held === 'openings' || row.held === 'row') && (
                   <div className="nrow">
-                    <p className="nnote">{OPENINGS_NOTE}</p>
+                    <p className="nnote">{row.held === 'openings' ? OPENINGS_NOTE : ROW_NOTE}</p>
                   </div>
                 )}
               </Fragment>

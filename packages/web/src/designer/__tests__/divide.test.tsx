@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { removeSplit, sameInSiblings, seqIds, setDividerPosition, setSplitSpacing, SHOP_DEFAULTS, splitSection } from '@tenon/core'
+import { removeSplit, sameInSiblings, seqIds, setDividerPosition, setSplitSpacing, SHOP_DEFAULTS, spaceEvenly, splitSection } from '@tenon/core'
 import type { FrameBlock, Model, ShopDefaults } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
-import { dividerCentre, splitsInside } from '../model/dividers.js'
-import { midRailCount } from '../model/doorOps.js'
+import { dividerCentre, ROW_NOTE, splitsInside } from '../model/dividers.js'
+import { jointKindOps, midRailCount, midRailsOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
 import { openJoint } from '../ui/transitions.js'
 import { REMOTE_TOAST } from '../ui/useCommit.js'
@@ -217,10 +217,12 @@ describe('spacing', () => {
     expect(button('Set').getAttribute('aria-pressed')).toBe('true')
     expect(boxes(model())).toEqual(before) // set where it is: nothing moves
     expect(within(card()).getByText('Centre, from the left of the door')).toBeTruthy()
-    // the count steps are gone: a divider set to a position has no count to step
+    // a divider set to a position has no count to show or step: only Space evenly again
     noButton('One more mullion here')
     noButton('One fewer mullion here')
-    expect(within(card()).getByRole('group', { name: 'Mullions here, 1' })).toBeTruthy()
+    expect(within(card()).queryByRole('group', { name: /^Mullions here/ })).toBeNull()
+    expect(within(card()).queryByText('Mullions here')).toBeNull()
+    expect(button('Space evenly again')).toBeTruthy()
 
     await user.click(button('Mullion, centre from the left, 7 1/2″. Click to change.'))
     expect(screenState().editing).toEqual({ key: expect.stringMatching(/^pos_\d+$/), src: 'card' })
@@ -770,7 +772,13 @@ describe('layout edits wait for How I build to load', () => {
     await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 5000 })
     await waitFor(() => expect(store().loading).toBe(false))
     await within(side()).findByRole('heading', { level: 2, name: heading })
-    return { ...harness, release: () => act(async () => release()) }
+    // the read lands and the screen takes it, inside act
+    const arrive = () =>
+      act(async () => {
+        release()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+    return { ...harness, release: arrive }
   }
 
   it('Add a rail and Add a mullion are disabled while it loads, and a click does nothing', async () => {
@@ -842,7 +850,10 @@ describe('layout edits wait for How I build to load', () => {
     await screen.findByRole('heading', { level: 1, name: 'Shaker door' }, { timeout: 5000 })
     await waitFor(() => expect(store().loading).toBe(false))
     await within(side()).findByRole('heading', { level: 2, name: 'Shaker door' })
-    await pick('brd_shaker_5')
+    await act(async () => {
+      screenState().set({ pick: { part: 'brd_shaker_5' }, noteEdit: false })
+      await new Promise((resolve) => setTimeout(resolve, 20)) // the card's own reader tries again, and fails again
+    })
     await waitFor(() => expect((button('Add a mullion') as HTMLButtonElement).disabled).toBe(false))
     await user.click(button('Add a mullion'))
     expect(door().nums.div_w_1).toBe(2.25) // the standard defaults: the stile's width
@@ -859,5 +870,126 @@ describe('layout edits wait for How I build to load', () => {
     await user.click(button('Add a mullion'))
     expect(mullions()).toHaveLength(1)
     await settled()
+  })
+})
+
+// ── R48: the column steps the root row only when it is one plain even split ──
+
+// The pocket door with the lock rail set at 30, the upper rail set at 60, and then the lock rail
+// spaced evenly again: the root is even with one divider of its own, the upper rail still set and
+// nested in its row.
+function lockEvenUpperSet(): Model {
+  const base = lockSet()
+  const both = change(base, setDividerPosition(base, POCKET_BLOCK, INTER, 60, SHOP_DEFAULTS, ids('u')))
+  return change(both, spaceEvenly(both, POCKET_BLOCK, LOCK))
+}
+// The lock rail set, the upper rail joined another way (stub tenons), the lock rail spaced evenly
+// again: the upper rail can't join its row, so it stays an even split of its own.
+function lockEvenUpperStub(): Model {
+  const base = lockSet()
+  const open = readDoor(base)!
+  const upper = open.groups.find((g) => g.ids.includes(INTER))!.key
+  const stubbed = change(base, jointKindOps(base, open, upper, 'stub'))
+  return change(stubbed, spaceEvenly(stubbed, POCKET_BLOCK, LOCK))
+}
+
+describe('the numbers column: Middle rails steps only one plain even row', () => {
+  const row = () => within(column()).getByText('Middle rails', { selector: '.nlab' }).closest('.nrow') as HTMLElement
+  const noteLines = () => [...column().querySelectorAll('.nnote')].map((n) => n.textContent)
+  const held = () => {
+    expect(within(row()).queryByRole('button', { name: 'One fewer middle rail' })).toBeNull()
+    expect(within(row()).queryByRole('button', { name: 'One more middle rail' })).toBeNull()
+    expect(within(row()).queryByRole('button', { name: /^Middle rails, .*Click to change\.$/ })).toBeNull()
+  }
+
+  it('lock rail Set, upper rail Set, lock rail Space evenly again: the count is held; the upper rail too: it is live, 2', async () => {
+    const { user } = await open(pocket(), 'Pocket door')
+    await pick(LOCK)
+    await user.click(button('Set'))
+    await pick(INTER)
+    await user.click(button('Set'))
+    await pick(LOCK)
+    await user.click(button('Space evenly again'))
+    await settled()
+
+    // the root is even with one divider of its own, the upper rail set and nested in its row
+    expect(frameSplit(model())).toMatchObject({ dividers: [LOCK], spacing: { kind: 'even' } })
+    expect(frameSplit(model()).sections[1].split).toMatchObject({ dividers: [INTER], spacing: { kind: 'set' } })
+    expect(midRailCount(model())).toBe(2)
+    held()
+    expect(row().querySelector('.chip')!.textContent).toBe('2')
+    expect(within(row()).getByRole('button', { name: 'Space evenly again' })).toBeTruthy()
+
+    // the upper rail spaced evenly again: one even row of both rails
+    await pick(INTER)
+    await user.click(button('Space evenly again'))
+    await settled()
+    expect(frameSplit(model())).toMatchObject({ dividers: [LOCK, INTER], spacing: { kind: 'even' } })
+    expect(frameSplit(model()).sections.every((s) => s.split === null)).toBe(true)
+    expect(within(row()).queryByRole('button', { name: 'Space evenly again' })).toBeNull()
+    expect(within(row()).getByRole('button', { name: 'Middle rails, 2. Click to change.' })).toBeTruthy()
+
+    // − gives 1; back, and + gives 3
+    await user.click(within(row()).getByRole('button', { name: 'One fewer middle rail' }))
+    await settled()
+    expect(midRailCount(model())).toBe(1)
+    await act(async () => {
+      await store().undo()
+    })
+    expect(midRailCount(model())).toBe(2)
+    await user.click(within(row()).getByRole('button', { name: 'One more middle rail' }))
+    await settled()
+    expect(midRailCount(model())).toBe(3)
+    expect(frameSplit(model()).dividers).toHaveLength(3)
+    noNaN()
+  })
+
+  it('the column’s own Space evenly again takes the set rails one at a time until the row is one even split', async () => {
+    const { user } = await open(lockEvenUpperSet(), 'Pocket door')
+    held()
+    await user.click(within(row()).getByRole('button', { name: 'Space evenly again' })) // the upper rail
+    await settled()
+    expect(frameSplit(model())).toMatchObject({ dividers: [LOCK, INTER], spacing: { kind: 'even' } })
+    expect(within(row()).getByRole('button', { name: 'One more middle rail' })).toBeTruthy()
+  })
+
+  it('a row of more than one split any other way: the count, held, with its note', async () => {
+    const m = lockEvenUpperStub()
+    expect(frameSplit(m)).toMatchObject({ dividers: [LOCK], spacing: { kind: 'even' } })
+    expect(frameSplit(m).sections[1].split).toMatchObject({ dividers: [INTER], spacing: { kind: 'even' } })
+    await open(m, 'Pocket door')
+    held()
+    expect(row().querySelector('.chip')!.textContent).toBe('2')
+    expect(within(row()).queryByRole('button', { name: 'Space evenly again' })).toBeNull() // no set rail to space
+    expect(noteLines()).toContain(ROW_NOTE)
+  })
+
+  it('midRailsOps gives nothing for such a row, so − and + never build a dead or refused edit', () => {
+    const opened = change(pocket(), setSplitSpacing(pocket(), POCKET_BLOCK, POCKET_ROOT, { kind: 'openings', sizes: [18, 18], from: 'min' }))
+    for (const m of [lockSet(), lockEvenUpperSet(), lockEvenUpperStub(), opened]) {
+      for (const count of [0, 1, 3]) expect(midRailsOps(m, count, SHOP_DEFAULTS, ids('z'))).toEqual([])
+    }
+    expect(midRailsOps(pocket(), 3, SHOP_DEFAULTS, ids('z')).length).toBeGreaterThan(0) // one plain even row steps
+  })
+})
+
+describe('a set divider’s card has no count, only Space evenly again', () => {
+  it('the lock rail set: no Middle rails here row, no − or +, the link', async () => {
+    await open(lockSet(), 'Pocket door')
+    await pick(LOCK)
+    expect(within(card()).queryByText('Middle rails here')).toBeNull()
+    expect(within(card()).queryByRole('group', { name: /^Middle rails here/ })).toBeNull()
+    noButton('One fewer middle rail here')
+    noButton('One more middle rail here')
+    expect(button('Space evenly again')).toBeTruthy()
+    expect(within(column()).getByText('Middle rails', { selector: '.nlab' })).toBeTruthy() // the door's count is in the column, 2
+  })
+
+  it('a split spaced by its openings keeps its count and the note', async () => {
+    const doc = pocket()
+    await open(change(doc, setSplitSpacing(doc, POCKET_BLOCK, POCKET_ROOT, { kind: 'openings', sizes: [18, 18], from: 'min' })), 'Pocket door')
+    await pick(INTER)
+    expect(within(card()).getByRole('group', { name: 'Middle rails here, 2' })).toBeTruthy()
+    expect(lines()).toContain('Spacing set by opening sizes')
   })
 })
