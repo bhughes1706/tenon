@@ -10,6 +10,7 @@ import { JobsBoard } from './pages/JobsBoard.js'
 import { JobDetail } from './pages/JobDetail.js'
 import { ModelsPage } from './pages/ModelsPage.js'
 import { SettingsPage } from './pages/SettingsPage.js'
+import { HowIBuildPage } from './pages/HowIBuildPage.js'
 import { PhoneTabBar } from './ui/PhoneTabBar.js'
 
 // The designer pulls in three.js / R3F (~1 MB). Lazy-load it so the jobs/photos
@@ -26,9 +27,10 @@ function AppTopbar() {
   const isDark = ctx.settings?.theme === 'dark'
 
   const NAV = [
-    { to: '/jobs',     label: 'Jobs' },
-    { to: '/models',   label: 'Models' },
-    { to: '/settings', label: 'Settings' },
+    { to: '/jobs',        label: 'Jobs' },
+    { to: '/models',      label: 'Models' },
+    { to: '/how-i-build', label: 'How I build' },
+    { to: '/settings',    label: 'Settings' },
   ]
 
   return (
@@ -149,6 +151,7 @@ export const routes: RouteObject[] = [
           { path: '/jobs',              element: <JobsBoard /> },
           { path: '/jobs/:id',          element: <JobDetail /> },
           { path: '/models',            element: <ModelsPage /> },
+          { path: '/how-i-build',       element: <HowIBuildPage /> },
           { path: '/settings',          element: <SettingsPage /> },
           { path: '/designer/:modelId',         element: designer(false) },
           { path: '/designer/:modelId/classic', element: designer(true) },

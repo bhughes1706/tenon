@@ -1,37 +1,8 @@
+import { Link } from 'react-router-dom'
 import { useAppCtx } from '../lib/AppContext.js'
 import { useSettings } from '../hooks/useSettings.js'
 import type { Settings } from '../lib/api.js'
-
-function SegmentedControl<T extends string>({
-  value, options, onChange, disabled,
-}: {
-  value: T | undefined
-  options: { value: T; label: string }[]
-  onChange: (v: T) => void
-  disabled?: boolean
-}) {
-  return (
-    <div style={{
-      display: 'inline-flex',
-      border: '1px solid var(--border)',
-      borderRadius: 'var(--radius-m)', overflow: 'hidden',
-    }}>
-      {options.map((opt, idx) => (
-        <button key={opt.value} onClick={() => onChange(opt.value)} disabled={disabled} style={{
-          padding: '0 var(--sp-3)', height: 'var(--btn-height-comfortable)',
-          border: 'none',
-          borderRight: idx < options.length - 1 ? '1px solid var(--border)' : 'none',
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          fontSize: 'var(--text-sm)',
-          background: value === opt.value ? 'var(--accent)' : 'var(--surface)',
-          color: value === opt.value ? 'var(--text-on-accent)' : 'var(--text-muted)',
-          fontWeight: value === opt.value ? 600 : 400,
-          transition: `background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out)`,
-        }}>{opt.label}</button>
-      ))}
-    </div>
-  )
-}
+import { SegmentedControl } from '../ui/kit.js'
 
 export function SettingsPage() {
   const { settings, loading, error, update } = useSettings()
@@ -102,6 +73,11 @@ export function SettingsPage() {
               <SegmentedControl value={settings?.viewport_shadows ? 'on' : 'off'} disabled={loading}
                 options={[{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
                 onChange={v => set('viewport_shadows', v === 'on')} />
+            </div>
+            <div>
+              <Link to="/how-i-build" style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)' }}>
+                How I build: your joints and door defaults
+              </Link>
             </div>
           </div>
         </section>

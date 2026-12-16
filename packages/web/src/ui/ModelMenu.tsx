@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { ChevronDown, Pencil, Link2, Link2Off, Trash2, Box } from 'lucide-react'
+import { ChevronDown, Pencil, Link2, Link2Off, Trash2, Box, Ruler } from 'lucide-react'
 import { useModelStore } from '../lib/modelStore.js'
 import { updateModelMeta as patchModelMeta, deleteModel as deleteModelApi } from '../lib/jobsApi.js'
 import { AssignJobDialog } from './AssignJobDialog.js'
@@ -99,6 +99,9 @@ export function ModelMenu({ modelName, jobId, triggerClassName, classic = false 
                 <Box size={14} /> Open in the classic designer
               </DropdownMenu.Item>
             )}
+            <DropdownMenu.Item style={menuItemStyle} onSelect={() => navigate('/how-i-build')}>
+              <Ruler size={14} /> How I build
+            </DropdownMenu.Item>
             <DropdownMenu.Separator style={{ height: 1, background: 'var(--border)', margin: 'var(--sp-1) 0' }} />
             <DropdownMenu.Item
               style={{ ...menuItemStyle, color: 'var(--danger)' }}

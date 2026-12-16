@@ -7,6 +7,7 @@
 
 import { fitPanel } from '@tenon/core'
 import type { Board, FittedPanel } from '@tenon/core'
+import { CUT_AT } from '../model/cutAt.js'
 import { CUT_SAYS, shallowText } from '../model/cutView.js'
 import type { DoorPart } from '../model/door.js'
 import { panelGrain, panelOps, stepStripsOps } from '../model/doorOps.js'
@@ -153,7 +154,7 @@ export function PanelCard({ data, part }: { data: DesignerData; part: DoorPart }
           <Segs
             label="How damp the stock is when you cut the panels"
             value={cut}
-            options={[['Dry', 'dry'], ['In between', 'mid'], ['Humid', 'humid']]}
+            options={CUT_AT}
             onPick={(cut_at) => choose({ cut_at })}
           />
         </>

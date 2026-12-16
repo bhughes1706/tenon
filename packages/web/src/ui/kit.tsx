@@ -168,6 +168,40 @@ export function Chip({ selected, disabled, strike, style, ...props }: {
   )
 }
 
+// A row of joined buttons, one of them the choice (the settings pages' pickers). `label` names the
+// group for a screen reader; `value` matching no option leaves none pressed.
+export function SegmentedControl<T extends string>({
+  value, options, onChange, disabled, label,
+}: {
+  value: T | undefined
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+  disabled?: boolean
+  label?: string
+}) {
+  return (
+    <div role="group" aria-label={label} style={{
+      display: 'inline-flex',
+      border: '1px solid var(--border)',
+      borderRadius: 'var(--radius-m)', overflow: 'hidden',
+    }}>
+      {options.map((opt, idx) => (
+        <button key={opt.value} onClick={() => onChange(opt.value)} disabled={disabled} aria-pressed={value === opt.value} style={{
+          padding: '0 var(--sp-3)', height: 'var(--btn-height-comfortable)',
+          border: 'none',
+          borderRight: idx < options.length - 1 ? '1px solid var(--border)' : 'none',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          fontSize: 'var(--text-sm)',
+          background: value === opt.value ? 'var(--accent)' : 'var(--surface)',
+          color: value === opt.value ? 'var(--text-on-accent)' : 'var(--text-muted)',
+          fontWeight: value === opt.value ? 600 : 400,
+          transition: `background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out)`,
+        }}>{opt.label}</button>
+      ))}
+    </div>
+  )
+}
+
 // Square hit target for icon-only actions (close, swap, …). Always give it an
 // aria-label or title.
 export function IconButton({ style, size = 28, ...props }: {

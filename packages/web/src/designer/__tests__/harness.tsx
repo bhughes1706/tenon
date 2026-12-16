@@ -1,6 +1,7 @@
 // The designer screen for component tests: the app's own routes, stores and engine, on a fake
-// server. Only the network is replaced. `fetch` answers from models, a job, a library, species and
-// settings held here, the way packages/server answers, and `EventSource` is a stand-in that
+// server. Only the network is replaced. `fetch` answers from models, a job, a library, species,
+// settings and the shop's How I build defaults held here, the way packages/server answers, and
+// `EventSource` is a stand-in that
 // `api.emit` pushes server events through. Not a test file.
 //
 // Each request lands on a vi.fn named after the client function that makes it (`api.applyModelOps`
@@ -26,16 +27,20 @@ import {
   makeLibraryId,
   makeModelId,
   SETTINGS_DEFAULTS,
+  ShopDefaultsSchema,
+  SHOP_DEFAULTS,
   STARTER_HARDWARE,
   validateOps,
 } from '@tenon/core'
-import type { Model, Op, OpResult } from '@tenon/core'
+import type { Model, Op, OpResult, ShopDefaults } from '@tenon/core'
 import { routes } from '../../router.js'
 import { useModelStore } from '../../lib/modelStore.js'
+import type { ShopPatch } from '../../lib/howIBuildApi.js'
 import type { ModelRow } from '../../lib/modelApi.js'
 import type { Hardware, JobDetail, ModelMeta } from '../../lib/jobsApi.js'
 import type { LibraryItem, LibrarySummary } from '../../lib/libraryApi.js'
 import type { Species } from '../../lib/speciesApi.js'
+import { resetHowIBuild } from '../../lib/useHowIBuild.js'
 import type { Settings } from '../../lib/api.js'
 import { useScreenStore } from '../screenStore.js'
 
@@ -90,6 +95,10 @@ export interface MockedApis {
   // speciesApi (cached for the test file after its first answer) and api
   getSpecies: Mock<() => Promise<Species[]>>
   getSettings: Mock<() => Promise<Settings>>
+  // howIBuildApi: the shop's defaults. PUT merges a partial into the saved set (a section's own
+  // settings one by one), as the server does, and gives the saved whole back.
+  getHowIBuild: Mock<() => Promise<ShopDefaults>>
+  putHowIBuild: Mock<(patch: ShopPatch) => Promise<ShopDefaults>>
   // A server event to every open EventSource, e.g. emit('model_changed', { id, rev }).
   emit(type: string, data: unknown): void
   // Another writer (Claude, another window) sends a batch: the server applies it to the piece and
@@ -146,7 +155,7 @@ const summaryOf = ({ doc, ...item }: LibraryItem): LibrarySummary =>
 type Reply = { ok: boolean; status: number; json: () => Promise<unknown> }
 const reply = (status: number, body?: unknown): Reply => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
-function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySummary[] }): MockedApis {
+function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySummary[]; shop?: ShopDefaults }): MockedApis {
   const docs = new Map<string, Model>([[model.id, clone(model)]])
   // Each piece's row's job_id: the job's pieces are in it (put their docs in `api.docs` to open them).
   const jobOf = new Map<string, string | null>([[model.id, opts.job?.id ?? null]])
@@ -154,6 +163,7 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
   const job = opts.job ? { ...opts.job, models: [...opts.job.models] } : null
   const items = new Map(starterItems().map((i) => [i.id, i]))
   const listing = opts.library ? [...opts.library] : [...items.values()].map(summaryOf)
+  let shop: ShopDefaults = clone(opts.shop ?? SHOP_DEFAULTS)
 
   const metaOf = (doc: Model): ModelMeta => ({
     id: doc.id, job_id: jobOf.get(doc.id) ?? null, name: doc.name, rev: doc.rev, thumbnail: null, created_at: STAMP, updated_at: STAMP,
@@ -244,6 +254,14 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
     }),
     getSpecies: vi.fn(async () => HARNESS_SPECIES),
     getSettings: vi.fn(async () => HARNESS_SETTINGS),
+    getHowIBuild: vi.fn(async () => clone(shop)),
+    putHowIBuild: vi.fn(async (patch: ShopPatch) => {
+      const merged = { joints: { ...shop.joints, ...patch.joints }, doors: { ...shop.doors, ...patch.doors } }
+      const parsed = ShopDefaultsSchema.safeParse(merged)
+      if (!parsed.success) throw new Error(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' '))
+      shop = parsed.data
+      return clone(shop)
+    }),
     emit(type, data) {
       for (const source of [...FakeEventSource.open]) source.push(type, data)
     },
@@ -290,6 +308,8 @@ async function route(api: MockedApis, url: string, init?: RequestInit): Promise<
     if ((hit = m(/^\/api\/library\/([^/]+)$/)) && method === 'GET') return reply(200, await api.getLibraryItem(hit[1]))
     if (path === '/api/species' && method === 'GET') return reply(200, await api.getSpecies())
     if (path === '/api/settings' && method === 'GET') return reply(200, await api.getSettings())
+    if (path === '/api/how-i-build' && method === 'GET') return reply(200, await api.getHowIBuild())
+    if (path === '/api/how-i-build' && method === 'PUT') return reply(200, await api.putHowIBuild(body))
     return reply(404, { error: 'not found' })
   } catch (e) {
     if (e instanceof TypeError) throw e // the network itself failed
@@ -313,13 +333,15 @@ afterEach(() => {
 
 // Opens `model` in the designer at /designer/:id (or `path`), with the app's providers and routes
 // around it. `job` holds the piece (its row's job_id) and lists the job's pieces; `library` is the
-// shelf listing (default: the starters and starter hardware the server seeds).
+// shelf listing (default: the starters and starter hardware the server seeds); `shop` is the saved
+// How I build set (default: the standard defaults).
 export function renderScreen(
   model: Model,
-  opts: { job?: HarnessJob; library?: LibrarySummary[]; path?: string } = {},
+  opts: { job?: HarnessJob; library?: LibrarySummary[]; path?: string; shop?: ShopDefaults } = {},
 ): { user: UserEvent; api: MockedApis; router: ReturnType<typeof createMemoryRouter> } {
   useModelStore.setState(initialModelStore, true)
   useScreenStore.setState(initialScreen, true)
+  resetHowIBuild()
   localStorage.clear()
 
   const api = makeApis(model, opts)
