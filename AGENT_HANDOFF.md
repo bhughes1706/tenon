@@ -16,6 +16,14 @@ numbering, not this file's section order — see the completion log below for wh
 
 ## Completion log (one paragraph per chunk — see docs/chunkN-design.md for full detail)
 
+- **✅ New designer, slice 1 (2026-12-15) — rules engine + drawing-first screen.** Part A
+  put a one-way rules engine in core (`src/rules/`: `evaluateRules`, `validateOps`,
+  `fitPanel`, `jointLayout`, `hardwareBox`, the starter doors and hardware) and a library
+  with create-from-library on the server. Part B is the screen at `/designer/:modelId`
+  (see "`@tenon/web` — the drawing-first designer" below); the three.js designer moved to
+  `/designer/:modelId/classic`. Spec: `docs/superpowers/specs/2026-12-13-new-designer-design.md`.
+  Plans: `docs/superpowers/plans/2026-12-13-designer-rules-engine.md` (+ `-build-notes.md`)
+  and `2026-12-15-designer-screen.md`.
 - **✅ Chunk 17 (2026-07-07) — router mode / edge profiles.** The first curved-cross-
   section cutter: `CutterProfile` (`eval/types.ts`) joins `CutterBox`/`CutterFrustum` — a
   2D profile polyline in ARRIS-FRAME (u,v) extruded along one of the 8 arrises. Pure curve
@@ -328,9 +336,9 @@ Core has **no DOM, no Node-only APIs** — runs identically in browser worker an
 - `AppCtx` interface: `{ navigate, settings, updateSettings }` — chunk 7 extends with `selection`, `mode`, `scene`
 
 **Router** (`src/router.tsx`):
-- Routes: `/jobs` (JobsBoard), `/jobs/:id` (JobDetail), `/models` (ModelsPage), `/settings` (SettingsPage), `/designer/:modelId` (DesignerPage — stub), `/capture` (stub)
+- Routes: `/jobs` (JobsBoard), `/jobs/:id` (JobDetail), `/models` (ModelsPage), `/settings` (SettingsPage), `/designer/:modelId` (DesignerPage → the drawing-first `DesignerScreen`), `/designer/:modelId/classic` (DesignerPage → the three.js `DesignerShell`), `/capture` (stub)
 - Desktop: `AppTopbar` + content area
-- Mobile (`<768px`): `PhoneTabBar` (Jobs/Models/Capture/Settings tabs)
+- Mobile (`<768px`, `lib/useIsMobile.ts`): `PhoneTabBar` (Jobs/Models/Capture/Settings tabs)
 - `⌘K` / `Ctrl+K` opens `CommandPalette` from any route
 
 **Pages built:**
@@ -340,7 +348,7 @@ Core has **no DOM, no Node-only APIs** — runs identically in browser worker an
   Hardware (add/delete items), Feed (notes + time logs with category)
 - `ModelsPage` — list models w/ thumbnails, "New model" creates + navigates to the designer
 - `SettingsPage` — Appearance (theme/density SegmentedControl), Designer, Business sections
-- `DesignerPage` — renders `DesignerShell` (real R3F viewport since chunk 7)
+- `DesignerPage` — renders `DesignerScreen` (the drawing-first designer, 2026-12-15); with `classic` it renders `DesignerShell` (the R3F viewport since chunk 7); with `?render=` it renders `RenderShell`
 
 **`syncViewportTheme`** (`src/lib/syncViewportTheme.ts`):
 - Reads `--vp-*` CSS tokens via `getComputedStyle`, applies to `ViewportScene` interface
@@ -384,6 +392,27 @@ Design mini-spec: `docs/chunk8-design.md` (decisions + tunables; read it before 
 **New store actions** (`modelStore.ts`): `duplicateSelected` (emits `add_board` with explicit ids + `[2,0,2]` offset — **not** the non-invertible `duplicate_board`; copy always starts `locked: false`), `groupSelected` (emits `group` with an explicit `grp_` id so it's undoable), `ungroup`, `setMenuTarget`. ⌘D/⌘G handled in `DesignerShell` keydown. `menuTarget` is cleared via `ContextMenu.Root onOpenChange` when the menu closes.
 
 **`liveMembers` helper** (`src/lib/groups.ts`): filters `group.members` to ids still present in `model.boards`. Use this everywhere group membership is consumed — currently the `Outliner` in `DesignerShell.tsx`. Do NOT prune on `remove_board` (would break undo).
+
+### `@tenon/web` — the drawing-first designer (2026-12-15)
+
+Spec `docs/superpowers/specs/2026-12-13-new-designer-design.md` (§9 slice 1 is its acceptance). The approved mockup is the reference: `docs/superpowers/mockups/2026-12-14-designer/Main.dc.html`, with `digest.md` beside it listing every region, interaction, piece of copy and colour.
+
+**Routes:** `/designer/:modelId` is the new screen (`designer/ui/DesignerScreen.tsx`). `/designer/:modelId/classic` is the old three.js `DesignerShell`, kept until Brian has used the new one; the piece menu in the top bar opens it. `?render=…` on either route is still `RenderShell`.
+
+**Layout** (`packages/web/src/designer/`):
+- `model/` — pure, no React: `readDoor` reads a model as a door (stiles, rails, panels, slab, joint kinds; `null` for anything else, which opens in a plain generic mode), `doorOps` builds every edit's ops, plus the why trees, cut-list rows, story stick, joint facts and hardware placement.
+- `drawing/` — pure: the orthographic SVG painter (`projection.ts`, `stagePaths.ts`), the door, generic and joint close-up scenes, and the dimension labels (`dims.ts`).
+- `ui/` — React: the shell, top bar, numbers column, stage, cards, cut list, hardware tray, Doors shelf and save popover. `transitions.ts` holds every pick and close-up state change; `useCommit.ts` is the one way to change the piece (one edit = one validated batch through `modelStore.dispatch` = one undo step).
+- `screenStore.ts` — screen-only state (zustand); the model stays in `lib/modelStore.ts`.
+- `designer.css` — the screen's one stylesheet: every selector under `.dz`, colours as custom properties on `.dz`. Instrument Sans is bundled from `@fontsource-variable/instrument-sans` so the PWA has it offline.
+
+**The engine owns every number and refusal.** The screen formats what `evaluateRules`, `generateCutlist`, `fitPanel`, `jointLayout`, `hardwareBox`/`hardwareWarnings` and `validateOps` return, and shows engine refusals verbatim. It never works out a size itself; if the engine can't give a value, change core, not the screen.
+
+**Why SVG, not three.js:** the approved mockup is an orthographic SVG painter and the screen ports it. Dimension lines, their violet and white labels, and dashed hidden edges sit exactly on the drawing. Each face path carries `data-part`/`data-axis`/`data-sign`, so picking and hardware drops are plain DOM events. With no WebGL, the whole screen runs in jsdom, so its tests drive the real screen. three.js still renders `RenderShell` (thumbnails, `render.png`, MCP `render_view`) and the classic designer, which share the lazy designer chunk.
+
+**Phone** (`lib/useIsMobile.ts`, under 768px): read-only, as spec §5.5 says. The drawing, then the picked part's card and the cut list; no numbers column, tray, choices, steppers, note editor, Undo/Redo or piece menu, and the sizes on the drawing are text. Turning, picking and the joint close-up still work.
+
+**Tests:** build core first (`@tenon/core` resolves to `core/dist`), then `cd packages/web && corepack pnpm exec vitest run src/designer`. `__tests__/harness.tsx` (`renderScreen`) renders the app's real routes, stores and engine with only the network faked; every other `*.test.tsx` there drives the screen through it. `acceptance.test.tsx` walks spec §9 slice 1 end to end.
 
 ---
 

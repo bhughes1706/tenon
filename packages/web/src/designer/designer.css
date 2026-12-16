@@ -255,6 +255,16 @@
 }
 @media (prefers-reduced-motion: reduce){.dz .t tr.flashA th,.dz .t tr.flashA td,.dz .t tr.flashB th,.dz .t tr.flashB td{animation:none}}
 
+/* Not in the mockup: the phone (under 768px, useIsMobile), which reads the piece and changes
+   nothing. The screen leaves off the numbers column and the tray, so the 1100px rules above stack
+   the drawing, then the card and the cut list; here the drawing leaves room to see the card
+   start. A size on a phone is text, not a button. */
+@media (max-width: 767px){
+.dz .top{padding:8px 12px;gap:8px}
+.dz .stage{height:min(560px,70vh)}
+}
+.dz span.chip{cursor:default}
+
 /* Not in the mockup: the stage's own words when there is no door to draw (an empty piece, or one
    that would not load). */
 .dz .stagenote{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:var(--dz-muted);font-size:14px}

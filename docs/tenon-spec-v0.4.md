@@ -553,6 +553,8 @@ Same process, `https://mini-canterbury.<tailnet>.ts.net/mcp` (Streamable HTTP) �
 ### 11.3 `render_view` implementation
 Server route `GET /render?model=:id&view=iso&w=900` serves a minimal page that loads the model, renders with the same R3F scene components, and signals ready; Puppeteer (installed on the mini PC) screenshots it. Pros: pixel-identical to the PWA, zero duplicate render code. Cost: ~1–2 s per render, irrelevant at this usage level. Fallback if Puppeteer misbehaves on the mini PC: `three` + `headless-gl` in Node (more brittle; second choice).
 
+As built, the page is the PWA's own `/designer/:modelId?render=…` route, `RenderShell`, and the model thumbnails are screenshots of it too. It still draws with the three.js scene. The drawing-first designer (2026-12-15) draws the piece as SVG on screen, but neither thumbnails nor `render_view` use that drawing.
+
 ### 11.4 The edit loop this enables
 1. Claude `get_model` → reasons over JSON (boards, joints, dims).
 2. `apply_model_ops` with small validated ops; rejection reasons are machine-readable → self-correct.
@@ -573,7 +575,7 @@ Design rule for every tool: **errors must teach** — a failed op returns what w
 - Multi-user, auth, sharing.
 - Profile modeling (ogees, roundovers) — machining notes on the cut list, not geometry.
 - **Invoicing and payment processing** — QuickBooks-shaped problem, poor build ROI. `deposit_pct` / `payment_status` on the `jobs` table (§9) covers operational tracking; full AR is an explicit non-goal.
-- ~~**Dimensioned shop drawings** — `render_view` produces pictures; auto-dimension placement on orthographic views is a hard layout problem. The cut list + machining notes carry shop-floor information in v1. Dimensioned DXF/PDF drawings are a **v2 candidate** — all the underlying data exists in the model, the feature is separable.~~ Reversed for the screen: interactive dimensions on the drawing are now central; see `docs/superpowers/specs/2026-12-13-new-designer-design.md` §8. Printed, fully dimensioned drawings (DXF/PDF) remain a **v2 candidate**.
+- ~~**Dimensioned shop drawings** — `render_view` produces pictures; auto-dimension placement on orthographic views is a hard layout problem. The cut list + machining notes carry shop-floor information in v1. Dimensioned DXF/PDF drawings are a **v2 candidate** — all the underlying data exists in the model, the feature is separable.~~ Reversed for the screen, and built (2026-12-15): the designer at `/designer/:modelId` is a dimensioned, interactive drawing. The piece's sizes sit on dimension lines; your numbers are typed in place, and the others open where they come from. See `docs/superpowers/specs/2026-12-13-new-designer-design.md` §5.5 and §8. Printed, fully dimensioned drawings (DXF/PDF) remain a **v2 candidate**.
 
 **v2 candidate list** (decisions made, scope fenced): printed dimensioned shop drawings, stock-layout / cutting diagrams, multi-piece glue-up form design, estimate-vs-actual calibration report (hours bid vs logged by category), shop-stock inventory layer on species.
 

@@ -1,6 +1,8 @@
 // The drawing-first designer screen at /designer/:modelId (digest §1): the top bar over three
 // columns (your numbers, the drawing, the picked part and the cut list) over the hardware tray.
-// One column at 1100px and below, the drawing first. Later parts of the build fill the slots.
+// One column at 1100px and below, the drawing first. On a phone (useIsMobile) the screen only
+// reads the piece: no numbers column and no tray, and the rest is told `readOnly`, so it offers
+// nothing that changes the piece (spec §5.5). Later parts of the build fill the slots.
 // The screen's one Escape handler is here (§2.14); the rest of the screen only sets state. The
 // tray asks the stage where on a face a dragged item was let go (`hitAt`).
 
@@ -9,6 +11,7 @@ import '../designer.css'
 import { useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { useModelStore } from '../../lib/modelStore.js'
+import { useIsMobile } from '../../lib/useIsMobile.js'
 import { boardDimKey } from '../drawing/dims.js'
 import type { HitAt } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
@@ -30,6 +33,7 @@ import type { DesignerData } from './useDesignerData.js'
 export function DesignerScreen() {
   const { modelId } = useParams()
   const hitAt = useRef<HitAt | null>(null)
+  const readOnly = useIsMobile()
   usePieceChanges()
   useRemoteRefusals()
 
@@ -45,19 +49,27 @@ export function DesignerScreen() {
 
   useEscape()
 
+  // A screen that turns read-only (a phone turned from landscape to portrait) drops what was
+  // being changed: an input, armed hardware, the note editor, a refusal and its fix.
+  useEffect(() => {
+    if (!readOnly) return
+    dismissRefusals()
+    useScreenStore.getState().set({ editing: null, armed: null, noteEdit: false })
+  }, [readOnly])
+
   return (
     <div className="dz">
-      <TopBar />
+      <TopBar readOnly={readOnly} />
       <div className="main">
-        <NumbersColumn />
-        <Stage hitAt={hitAt} />
+        {!readOnly && <NumbersColumn />}
+        <Stage hitAt={hitAt} readOnly={readOnly} />
         <aside className="side" aria-label="The picked part and the cut list">
-          <Card />
+          <Card readOnly={readOnly} />
           <CutPanel />
           <ChangeStrip />
         </aside>
       </div>
-      <HardwareTray hitAt={hitAt} />
+      {!readOnly && <HardwareTray hitAt={hitAt} />}
       <SaveStyle />
       <DoorsShelf />
       <Toast />

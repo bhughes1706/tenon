@@ -4,7 +4,8 @@
 // "shaped later" note for any of them. Every choice is one commit. A model that is not a door
 // gets a plain card (its name, or the board's). Hardware picked on a door has its own card
 // (HardwareCard). While a joint is up close its own card (JointCard) stands in place of all of
-// these.
+// these. Read-only (a phone), each card says what the part is and where it sits, and offers no
+// choice, stepper or note editor.
 
 import type { Model } from '@tenon/core'
 import { Select } from '../../ui/kit.js'
@@ -97,7 +98,7 @@ function placeOf(door: Door, part: DoorPart): string {
 }
 
 // A picked part of a door.
-function PartCard({ data, model, door, part }: { data: DesignerData; model: Model; door: Door; part: DoorPart }) {
+function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; model: Model; door: Door; part: DoorPart; readOnly: boolean }) {
   const { board } = part
   const wood = sentence(woodOf(data, board.species))
   const thick = part.role === 'panel' || part.role === 'other' ? board.dims.t : door.size[2]
@@ -109,16 +110,20 @@ function PartCard({ data, model, door, part }: { data: DesignerData; model: Mode
       <Head title={part.name} link={WHOLE_DOOR} />
       <p className="sub">{sub}</p>
       {place && <p className="place">{place}</p>}
-      {part.role === 'rail' && part.which && <RailCard model={model} door={door} which={part.which as RailWhich} />}
-      {part.role === 'slab' && <Strips board={source} />}
-      {part.role === 'panel' && <PanelCard data={data} door={door} />}
-      <NoteEditor door={door} partId={part.id} />
+      {!readOnly && (
+        <>
+          {part.role === 'rail' && part.which && <RailCard model={model} door={door} which={part.which as RailWhich} />}
+          {part.role === 'slab' && <Strips board={source} />}
+          {part.role === 'panel' && <PanelCard data={data} door={door} />}
+          <NoteEditor door={door} partId={part.id} />
+        </>
+      )}
     </section>
   )
 }
 
 // The whole door: its size and wood, where it started, and the wood to choose.
-function DoorCard({ data, model, door }: { data: DesignerData; model: Model; door: Door }) {
+function DoorCard({ data, model, door, readOnly }: { data: DesignerData; model: Model; door: Door; readOnly: boolean }) {
   const [w, h, t] = door.size
   const from = model.piece?.from?.name
   const sub = `${inT(w)} × ${inT(h)} × ${inT(t)}, ${lower(woodOf(data, door.species))}.`
@@ -127,7 +132,7 @@ function DoorCard({ data, model, door }: { data: DesignerData; model: Model; doo
       <Head title={model.name} />
       <p className="sub">{sub + (from ? ` Started from the ${from} on the Doors shelf.` : '')}</p>
       <p className="place">{HINT}</p>
-      <Wood data={data} door={door} />
+      {!readOnly && <Wood data={data} door={door} />}
     </section>
   )
 }
@@ -145,19 +150,21 @@ function PlainCard({ data, model, id }: { data: DesignerData; model: Model; id: 
   )
 }
 
-export function Card() {
+export function Card({ readOnly }: { readOnly: boolean }) {
   const data = useDesignerData()
   const pick = useScreenStore((s) => s.pick)
   const joint = useScreenStore((s) => s.joint)
   const { model, door } = data
   if (!model) return null
 
-  if (door && joint && railOf(door, joint.which)) return <JointCard data={data} model={model} door={door} which={joint.which} />
+  if (door && joint && railOf(door, joint.which)) {
+    return <JointCard data={data} model={model} door={door} which={joint.which} readOnly={readOnly} />
+  }
   const hw = pick && 'hw' in pick ? pick.hw : null
-  if (door && hw && model.hardware.some((h) => h.id === hw)) return <HardwareCard model={model} door={door} id={hw} />
+  if (door && hw && model.hardware.some((h) => h.id === hw)) return <HardwareCard model={model} door={door} id={hw} readOnly={readOnly} />
   const id = pick && 'part' in pick ? pick.part : null
   const part = id && door ? door.partById[id] : undefined
-  if (door && part) return <PartCard data={data} model={model} door={door} part={part} />
-  if (door) return <DoorCard data={data} model={model} door={door} />
+  if (door && part) return <PartCard data={data} model={model} door={door} part={part} readOnly={readOnly} />
+  if (door) return <DoorCard data={data} model={model} door={door} readOnly={readOnly} />
   return <PlainCard data={data} model={model} id={id} />
 }

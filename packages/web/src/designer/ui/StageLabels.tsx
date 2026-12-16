@@ -10,6 +10,7 @@
 //     and one commit (useNumberActions.step). Its chip types or opens its why as any label's
 //     does; the haunch's says so in the haunch's words when what is typed doesn't read.
 //   - Hovering a label makes its number the hot one; a hot stepper is ringed.
+//   - Read-only (a phone), every label is text: its name and size, no click, no − or +.
 
 import { Fragment, useEffect } from 'react'
 import type { Dim, LabelKind, PlacedLabel } from '../drawing/dims.js'
@@ -24,11 +25,11 @@ const LINE: Record<LabelKind, string> = { yours: '#5B3FD1', follows: '#3B434C', 
 const LINE_W = 1.2
 const LEADER_W = 0.9
 
-// What a label says to a screen reader, and in its tooltip.
-function ariaOf(dim: Dim): string {
+// What a label says to a screen reader, and in its tooltip; read-only, only its name and size.
+function ariaOf(dim: Dim, readOnly: boolean): string {
   const says =
     dim.kind === 'yours' ? (dim.key || dim.editHw ? '. Click to change.' : '') : dim.why ? '. Click to see where it comes from.' : ''
-  return `${dim.title}, ${inT(dim.value)}${says}`
+  return `${dim.title}, ${inT(dim.value)}${readOnly ? '' : says}`
 }
 
 // What a stepper's − or + says: "Make the tenon length 1/16″ smaller".
@@ -59,7 +60,7 @@ export function DimLines({ placed }: { placed: PlacedLabel[] }) {
 }
 
 // The labels over the drawing.
-export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
+export function StageLabels({ placed, readOnly }: { placed: PlacedLabel[]; readOnly: boolean }) {
   const editing = useScreenStore((s) => s.editing)
   const hoverNum = useScreenStore((s) => s.hoverNum)
   const act = useNumberActions()
@@ -89,7 +90,7 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
     <>
       {placed.map(({ dim, x, y }) => {
         const { key } = dim
-        const aria = ariaOf(dim)
+        const aria = ariaOf(dim, readOnly)
         const { editHw } = dim
         let click: (() => void) | undefined
         if (editHw) click = () => hw.start(editHw)
@@ -100,14 +101,29 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
         }
         const typingThis = typing !== null && key === typing.key && (typing.lid === undefined || dim.id === typing.lid)
         const hot = key !== undefined && hoverNum === key
-        const chip = (ring: boolean) => (
-          <button className={`chip sm ${dim.kind}${ring ? ' hot' : ''}`} aria-label={aria} title={aria} onClick={click} disabled={!click}>
+        const size = (
+          <>
             {dim.under && <span className="pre">under</span>}
             <Inches v={dim.value} mark />
-          </button>
+          </>
         )
+        const chip = (ring: boolean) => {
+          const className = `chip sm ${dim.kind}${ring ? ' hot' : ''}`
+          if (readOnly) {
+            return (
+              <span className={className} role="img" aria-label={aria} title={aria}>
+                {size}
+              </span>
+            )
+          }
+          return (
+            <button className={className} aria-label={aria} title={aria} onClick={click} disabled={!click}>
+              {size}
+            </button>
+          )
+        }
         let shown: JSX.Element
-        if (editHw && isTypingHw(dim)) {
+        if (!readOnly && editHw && isTypingHw(dim)) {
           shown = (
             <InlineInch
               small
@@ -119,7 +135,7 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
               onParseError={hw.refuse}
             />
           )
-        } else if (typingThis && key) {
+        } else if (!readOnly && typingThis && key) {
           shown = (
             <InlineInch
               small
@@ -137,13 +153,17 @@ export function StageLabels({ placed }: { placed: PlacedLabel[] }) {
             <div className={hot ? 'lstep hot' : 'lstep'}>
               <span className="lname">{dim.stepper}</span>
               <div className="lrow">
-                <button className="sb xs" aria-label={less} title={less} onClick={() => act.step(key, -1)}>
-                  −
-                </button>
+                {!readOnly && (
+                  <button className="sb xs" aria-label={less} title={less} onClick={() => act.step(key, -1)}>
+                    −
+                  </button>
+                )}
                 {chip(false)}
-                <button className="sb xs" aria-label={more} title={more} onClick={() => act.step(key, 1)}>
-                  +
-                </button>
+                {!readOnly && (
+                  <button className="sb xs" aria-label={more} title={more} onClick={() => act.step(key, 1)}>
+                    +
+                  </button>
+                )}
               </div>
             </div>
           )

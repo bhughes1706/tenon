@@ -4,6 +4,7 @@
 // you have set your own, and "What you see": the joint's facts (jointFacts, from the engine's
 // layout). Each choice is one commit that leaves the close-up's view as it is; the one the door
 // already has sends nothing. Ported from M:405-472 and the close-up branch of the card (M:2009-2020).
+// Read-only (a phone): the title, the wood and "What you see"; no choices, and no hint about steppers.
 
 import type { Model } from '@tenon/core'
 import { sentence } from '../model/cutView.js'
@@ -29,7 +30,13 @@ const ENDS: Record<RailWhich, string> = {
 // "Top rail into the left stile": the card's title, and what the drawing is a close-up of.
 export const closeUpTitle = (which: RailWhich): string => `${RAIL_NAMES[which]} into the left stile`
 
-export function JointCard({ data, model, door, which }: { data: DesignerData; model: Model; door: Door; which: RailWhich }) {
+export function JointCard({ data, model, door, which, readOnly }: {
+  data: DesignerData
+  model: Model
+  door: Door
+  which: RailWhich
+  readOnly: boolean
+}) {
   const choose = useChooseJoint()
   const edit = useDoorEdit()
   const rail = railOf(door, which)
@@ -50,18 +57,22 @@ export function JointCard({ data, model, door, which }: { data: DesignerData; mo
         </button>
       </div>
       <p className="sub">{`${sentence(woodOf(data, door.species))}, ${inT(door.size[2])} stock. ${ends}`}</p>
-      <p className="place">{PLACE}</p>
+      {!readOnly && (
+        <>
+          <p className="place">{PLACE}</p>
 
-      <h3 className="ch">{ENDS[which]}</h3>
-      <div className="segs wide" role="group" aria-label="Joint">
-        {JOINT_KINDS.map(({ key, short }) => (
-          <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key)} onClick={() => choose(which, rail.kind, key)}>
-            {short}
-          </button>
-        ))}
-      </div>
+          <h3 className="ch">{ENDS[which]}</h3>
+          <div className="segs wide" role="group" aria-label="Joint">
+            {JOINT_KINDS.map(({ key, short }) => (
+              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key)} onClick={() => choose(which, rail.kind, key)}>
+                {short}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
-      {tenons && (
+      {!readOnly && tenons && (
         <>
           <h3 className="ch">Tenons on every rail</h3>
           <div className="segs" role="group" aria-label="How far the tenons go">
@@ -75,7 +86,7 @@ export function JointCard({ data, model, door, which }: { data: DesignerData; mo
         </>
       )}
 
-      {own && (
+      {!readOnly && own && (
         <div className="rowbtns">
           <button className="lnk" onClick={() => edit((_m, d) => haunchOps(d, own, null), { key: `haunch:${own}` })}>
             {`Back to a quarter of the rail (${inT(haunchDefault(model, door, own))})`}

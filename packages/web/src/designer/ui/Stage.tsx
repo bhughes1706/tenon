@@ -162,8 +162,9 @@ function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch
 
 // ── The stage ───────────────────────────────────────────────────────────────
 
-// `hitAt`: set to where on a face a point of the screen lies, for the tray's drop.
-export function Stage({ hitAt }: { hitAt?: MutableRefObject<HitAt | null> }) {
+// `hitAt`: set to where on a face a point of the screen lies, for the tray's drop. `readOnly` (a
+// phone): the sizes on the drawing are text, and turning, picking and the pins still work.
+export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | null>; readOnly: boolean }) {
   const data = useDesignerData()
   const { model, door } = data
   const loading = useModelStore((s) => s.loading)
@@ -382,7 +383,7 @@ export function Stage({ hitAt }: { hitAt?: MutableRefObject<HitAt | null> }) {
               <div key={b.part} className="badge" role="img" style={{ left: Math.round(x), top: Math.round(y) }} title={b.text} aria-label={b.text} />
             )
           })}
-          <StageLabels placed={placed} />
+          <StageLabels placed={placed} readOnly={readOnly} />
           {pins.map((p) => {
             const words = `See the ${RAIL_WORDS[p.which]} joint up close`
             return (

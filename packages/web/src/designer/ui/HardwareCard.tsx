@@ -3,6 +3,7 @@
 // edges, the engine's warning when it sits over a tenon, and two buttons: "Put one on the other
 // face too" (front and back only, until a twin is there) and "Take it off the door". Each button
 // is one commit. Its distances are typed on the drawing (useHardwareDistance, for StageLabels).
+// Read-only (a phone): where it is, and its warning; nothing to move it with or take it off.
 
 import { useMemo } from 'react'
 import { hardwareWarnings, WarningCode } from '@tenon/core'
@@ -53,7 +54,7 @@ function overTenon(model: Model, id: string): string[] {
     .map((w) => w.msg)
 }
 
-export function HardwareCard({ model, door, id }: { model: Model; door: Door; id: string }) {
+export function HardwareCard({ model, door, id, readOnly }: { model: Model; door: Door; id: string; readOnly: boolean }) {
   const commit = useCommit()
   const p = model.hardware.find((h) => h.id === id)
   if (!p) return null
@@ -76,22 +77,24 @@ export function HardwareCard({ model, door, id }: { model: Model; door: Door; id
       </div>
       <p className="sub">{sub}</p>
       <p className="place">{place}</p>
-      <p className="place">{MEASURED}</p>
+      {!readOnly && <p className="place">{MEASURED}</p>}
       {overTenon(model, id).map((msg) => (
         <p key={msg} className="warn">
           {msg}
         </p>
       ))}
-      <div className="rowbtns">
-        {twin && (
-          <button className="btn" onClick={mirror}>
-            Put one on the other face too
+      {!readOnly && (
+        <div className="rowbtns">
+          {twin && (
+            <button className="btn" onClick={mirror}>
+              Put one on the other face too
+            </button>
+          )}
+          <button className="btn danger" onClick={() => void commit([{ op: 'remove_hardware', id }])}>
+            Take it off the door
           </button>
-        )}
-        <button className="btn danger" onClick={() => void commit([{ op: 'remove_hardware', id }])}>
-          Take it off the door
-        </button>
-      </div>
+        </div>
+      )}
     </section>
   )
 }

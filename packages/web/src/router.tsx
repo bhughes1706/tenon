@@ -4,6 +4,7 @@ import {
   useLocation, useNavigate, type RouteObject,
 } from 'react-router-dom'
 import { AppContextProvider, useAppCtx } from './lib/AppContext.js'
+import { useIsMobile } from './lib/useIsMobile.js'
 import { CommandPalette } from './ui/CommandPalette.js'
 import { JobsBoard } from './pages/JobsBoard.js'
 import { JobDetail } from './pages/JobDetail.js'
@@ -16,17 +17,6 @@ import { PhoneTabBar } from './ui/PhoneTabBar.js'
 const DesignerPage = lazy(() =>
   import('./pages/DesignerPage.js').then((m) => ({ default: m.DesignerPage })),
 )
-
-function useIsMobile() {
-  const [mobile, setMobile] = useState(() => window.innerWidth < 768)
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 767px)')
-    const onChange = (e: MediaQueryListEvent) => setMobile(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return mobile
-}
 
 // Simple topbar for jobs/models/settings routes on desktop
 function AppTopbar() {
