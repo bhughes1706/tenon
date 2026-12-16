@@ -20,6 +20,7 @@ import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { CommandPalette } from '../../ui/CommandPalette.js'
 import { boardDimKey } from '../drawing/dims.js'
+import { SPLIT_OWNED } from '../model/dividers.js'
 import type { HitAt } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
 import { Card } from './Card.js'
@@ -152,10 +153,11 @@ function typing(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
-// Every number a refusal can be about: the column's rows, each board's own sizes and the
-// haunches of a frame door's top and bottom rails.
+// Every number a refusal can be about: the column's rows, the numbers a split owns (on its divider's
+// card), each board's own sizes and the haunches of a frame door's top and bottom rails.
 function refusalTargets(d: DesignerData): Set<string> {
   const keys = rowKeys(d.model, d.door)
+  for (const n of d.model?.piece?.numbers ?? []) if (SPLIT_OWNED.test(n.name)) keys.add(n.name)
   for (const b of d.model?.boards ?? []) for (const dim of ['l', 'w', 't'] as const) keys.add(boardDimKey(b.id, dim))
   for (const r of d.door?.kind === 'frame' ? d.door.groups : []) if (r.which !== 'divider') keys.add(`haunch:${r.which}`)
   return keys

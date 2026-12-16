@@ -20,8 +20,9 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, PointerEvent as ReactPointerEvent, RefObject } from 'react'
-import type { Model } from '@tenon/core'
+import type { Model, ShopDefaults } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
+import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { doorDims, jointDims, placeLabels } from '../drawing/dims.js'
 import { HIDDEN_LINE, drawDoor } from '../drawing/doorScene.js'
 import type { DoorDrawOpts } from '../drawing/doorScene.js'
@@ -88,8 +89,8 @@ const kindOf = (d: DesignerData, joint: ScreenState['joint']): string =>
 // ── What is drawn ───────────────────────────────────────────────────────────
 
 // The parts a hovered number moves, and a hovered cut row's boards.
-function litParts(model: Model | null, hoverNum: string | null, hoverRow: string | null, rows: CutRowView[]): Set<string> {
-  const lit = new Set<string>(model && hoverNum ? partsUsing(model, hoverNum) : [])
+function litParts(model: Model | null, hoverNum: string | null, hoverRow: string | null, rows: CutRowView[], shop: ShopDefaults): Set<string> {
+  const lit = new Set<string>(model && hoverNum ? partsUsing(model, hoverNum, shop) : [])
   for (const id of rows.find((r) => r.key === hoverRow)?.boardIds ?? []) lit.add(id)
   return lit
 }
@@ -235,7 +236,8 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const closeRail = which && door ? closeUpRail(door, which) : null
   const turn = closeUp ?? view
   const c = useMemo(() => cam(turn.yaw, turn.pitch), [turn.yaw, turn.pitch])
-  const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? []), [model, hoverNum, hoverRow, data.cutRows])
+  const { shop } = useHowIBuild() // the middle rails' count is previewed with the defaults a click would use
+  const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? [], shop), [model, hoverNum, hoverRow, data.cutRows, shop])
   const jointFrame = useMemo(() => (which ? jointFrameOf(data, which, jointMode, c) : null), [data, which, jointMode, c])
   const doorFrame = useMemo(
     () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace, cam: c })),

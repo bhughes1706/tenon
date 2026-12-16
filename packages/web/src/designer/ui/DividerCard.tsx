@@ -1,8 +1,9 @@
 // What a picked divider's card holds (build 1, door layouts, Task 16; door design §5.3, §5.6): a
 // middle rail or a mullion a split made. The card is the split's: how many dividers it has (− and
 // +, or the count alone when a set position or the opening sizes hold it), their shared width,
-// whether they are spaced evenly or the picked one is set at a position, their joint, the same
-// split in the panel's row-mates, and taking the split away. The title is the part's name
+// whether they are spaced evenly or the picked one is set at a position, their joint (and the
+// divider tenon length, when they have one), the same split in the panel's row-mates, and taking the
+// split away. Every number the split owns is here; the numbers column keeps the door-wide ones. The title is the part's name
 // (PartCard). Every choice is one commit through core's layout edits (useBlockEdit), which end
 // with the names that follow; a change the engine refuses shows as "Not changed" and leaves the
 // door as it was. The screen says what the engine gives and works out none of it.
@@ -17,10 +18,10 @@ import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { Inches } from './Inches.js'
 import { InlineInch } from './InlineInch.js'
-import { useNumberActions } from './NumbersColumn.js'
+import { TENON_KINDS, useNumberActions } from './NumbersColumn.js'
 import type { NumberActions } from './NumbersColumn.js'
 import { JointChoices } from './RailCard.js'
-import { useBlockEdit } from './useBlockEdit.js'
+import { useBlockEdit, useBlockEditReady } from './useBlockEdit.js'
 import type { DesignerData } from './useDesignerData.js'
 
 export const REMOVED_SPLIT_TOAST = 'Removed: undo brings it back.'
@@ -32,7 +33,7 @@ const WORDS = {
 } as const
 
 // A number of the door as a violet chip that types in place on the card (digest §2.1): the width a
-// split's dividers share, or the position of a divider set at one.
+// split's dividers share, the position of a divider set at one, or their tenon length.
 function NumberChip({ model, door, name, act }: { model: Model; door: Door; name: string; act: NumberActions }) {
   const editing = useScreenStore((s) => s.editing)
   const label = model.piece?.numbers.find((n) => n.name === name)?.label
@@ -61,6 +62,7 @@ function NumberChip({ model, door, name, act }: { model: Model; door: Door; name
 export function DividerCard({ data, door, group }: { data: DesignerData; door: Door; group: DoorRail }) {
   const { model } = data
   const edit = useBlockEdit()
+  const wait = !useBlockEditReady() // the layout edits wait for How I build
   const act = useNumberActions()
   const { shop } = useHowIBuild()
   const pick = useScreenStore((s) => s.pick)
@@ -116,13 +118,13 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
         <span className="clab">{words.head}</span>
         <div className="step" role="group" aria-label={`${words.head}, ${count}`}>
           {!held && (
-            <button className="sb" aria-label={`One fewer ${words.one} here`} onClick={() => step(-1)}>
+            <button className="sb" aria-label={`One fewer ${words.one} here`} disabled={wait} onClick={() => step(-1)}>
               −
             </button>
           )}
           <span className="cnt">{count}</span>
           {!held && (
-            <button className="sb" aria-label={`One more ${words.one} here`} onClick={() => step(1)}>
+            <button className="sb" aria-label={`One more ${words.one} here`} disabled={wait} onClick={() => step(1)}>
               +
             </button>
           )}
@@ -131,7 +133,7 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
       {dropsLine && <p className="place">{`− also removes ${dropsLine}.`}</p>}
       {held === 'set' && (
         <p className="place">
-          <button className="lnk" onClick={evenAgain}>
+          <button className="lnk" disabled={wait} onClick={evenAgain}>
             Space evenly again
           </button>
         </p>
@@ -150,10 +152,10 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
             <span className="clab">Spacing</span>
             <div className="cval">
               <div className="segs" role="group" aria-label="Spacing">
-                <button aria-pressed={kind === 'even'} onClick={() => space('even')}>
+                <button aria-pressed={kind === 'even'} disabled={wait} onClick={() => space('even')}>
                   Even
                 </button>
-                <button aria-pressed={kind === 'set'} onClick={() => space('set')}>
+                <button aria-pressed={kind === 'set'} disabled={wait} onClick={() => space('set')}>
                   Set
                 </button>
               </div>
@@ -166,11 +168,18 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
 
       <h3 className="ch">Joint</h3>
       <JointChoices model={model} door={door} rail={group} />
+      {split.tenon && TENON_KINDS.includes(group.kind) && (
+        <div className="crow">
+          <span className="clab">Tenon</span>
+          <NumberChip model={model} door={door} name={split.tenon} act={act} />
+        </div>
+      )}
 
       {others > 0 && (
         <div className="rowbtns">
           <button
             className="btn"
+            disabled={wait}
             onClick={() => edit((m, shop, ids) => sameInSiblings(m, block.id, group.key, shop, ids))}
           >
             {`Do the same in the other ${others === 1 ? 'panel' : `${others} panels`}`}
@@ -180,6 +189,7 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
       <div className="rowbtns">
         <button
           className="btn danger"
+          disabled={wait}
           onClick={() => edit((m, shop, ids) => removeSplit(m, block.id, group.key, shop, ids), { toast: REMOVED_SPLIT_TOAST })}
         >
           {removeLabel}

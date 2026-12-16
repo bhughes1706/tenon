@@ -155,7 +155,7 @@ const summaryOf = ({ doc, ...item }: LibraryItem): LibrarySummary =>
 type Reply = { ok: boolean; status: number; json: () => Promise<unknown> }
 const reply = (status: number, body?: unknown): Reply => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
-function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySummary[]; shop?: ShopDefaults }): MockedApis {
+function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySummary[]; shop?: ShopDefaults; shopWait?: Promise<unknown> }): MockedApis {
   const docs = new Map<string, Model>([[model.id, clone(model)]])
   // Each piece's row's job_id: the job's pieces are in it (put their docs in `api.docs` to open them).
   const jobOf = new Map<string, string | null>([[model.id, opts.job?.id ?? null]])
@@ -254,7 +254,10 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
     }),
     getSpecies: vi.fn(async () => HARNESS_SPECIES),
     getSettings: vi.fn(async () => HARNESS_SETTINGS),
-    getHowIBuild: vi.fn(async () => clone(shop)),
+    getHowIBuild: vi.fn(async () => {
+      await opts.shopWait // a test that holds the first read (or fails it) hands in a promise
+      return clone(shop)
+    }),
     putHowIBuild: vi.fn(async (patch: ShopPatch) => {
       const merged = { joints: { ...shop.joints, ...patch.joints }, doors: { ...shop.doors, ...patch.doors } }
       const parsed = ShopDefaultsSchema.safeParse(merged)
@@ -334,10 +337,11 @@ afterEach(() => {
 // Opens `model` in the designer at /designer/:id (or `path`), with the app's providers and routes
 // around it. `job` holds the piece (its row's job_id) and lists the job's pieces; `library` is the
 // shelf listing (default: the starters and starter hardware the server seeds); `shop` is the saved
-// How I build set (default: the standard defaults).
+// How I build set (default: the standard defaults); `shopWait` holds every read of it until it settles
+// (a rejection fails them).
 export function renderScreen(
   model: Model,
-  opts: { job?: HarnessJob; library?: LibrarySummary[]; path?: string; shop?: ShopDefaults } = {},
+  opts: { job?: HarnessJob; library?: LibrarySummary[]; path?: string; shop?: ShopDefaults; shopWait?: Promise<unknown> } = {},
 ): { user: UserEvent; api: MockedApis; router: ReturnType<typeof createMemoryRouter> } {
   useModelStore.setState(initialModelStore, true)
   useScreenStore.setState(initialScreen, true)

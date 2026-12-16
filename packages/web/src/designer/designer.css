@@ -97,6 +97,7 @@
 .dz .step{display:inline-flex;align-items:center;gap:4px}
 .dz .sb{width:32px;height:32px;border-radius:7px;border:1px solid var(--dz-btn-border);background:var(--dz-white);cursor:pointer;font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
 .dz .sb:hover{border-color:var(--dz-text)}
+.dz .sb:disabled,.dz .btn:disabled,.dz .lnk:disabled,.dz .segs button:disabled{opacity:.4;cursor:default}
 .dz .lnk{border:0;background:none;padding:4px 2px;color:var(--dz-violet);cursor:pointer;font-size:13.5px;font-weight:600;text-decoration:underline;text-underline-offset:2px}
 .dz .nin{width:108px;height:34px;border-radius:7px;border:2px solid var(--dz-violet);padding:0 8px;font:inherit;font-size:15px;font-weight:600;color:var(--dz-text);background:var(--dz-white);font-variant-numeric:tabular-nums}
 .dz .nin.sm{width:88px;height:30px;font-size:14px}

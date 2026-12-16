@@ -16,7 +16,7 @@ import { MIN_BEARING } from '../model/joinery.js'
 import type { NumTok, Tok, Unit, Why } from '../model/why.js'
 import { useNumberActions } from './NumbersColumn.js'
 import { NumToken, Tokens } from './Tokens.js'
-import { useBlockEdit } from './useBlockEdit.js'
+import { useBlockEdit, useBlockEditReady } from './useBlockEdit.js'
 import { useDoorEdit } from './useCommit.js'
 import type { DesignerData } from './useDesignerData.js'
 
@@ -131,6 +131,7 @@ const noDrill = (): void => undefined // a white number here is inert (inertFoll
 // panels (core's splitSection with one divider; the divider's card has the count and the rest).
 function Divide({ part, blockId }: { part: DoorPart; blockId: string }) {
   const edit = useBlockEdit()
+  const wait = !useBlockEditReady() // the layout edits wait for How I build
   const section = part.section
   if (!section) return null
   const divide = (dir: 'rails' | 'mullions') => edit((m, shop, ids) => splitSection(m, blockId, section, dir, 1, shop, ids))
@@ -138,10 +139,10 @@ function Divide({ part, blockId }: { part: DoorPart; blockId: string }) {
     <>
       <h3 className="ch">Divide this panel</h3>
       <div className="rowbtns">
-        <button className="btn" onClick={() => divide('rails')}>
+        <button className="btn" disabled={wait} onClick={() => divide('rails')}>
           Add a rail
         </button>
-        <button className="btn" onClick={() => divide('mullions')}>
+        <button className="btn" disabled={wait} onClick={() => divide('mullions')}>
           Add a mullion
         </button>
       </div>

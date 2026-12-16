@@ -4,8 +4,9 @@
 // On a frame door the column follows the door: the middle rails (the rails its root section is
 // split by, counted from the block record) are a stepper (or "None" and "Add one"), the middle
 // rail's width shows only while a split uses it, the tenon numbers only while a rail
-// has a tenon, and notes say what through, stub and butt joints add. Hovering a row makes its
-// number the hot one; the row a refusal is about is marked.
+// has a tenon, and notes say what through, stub and butt joints add. The numbers a split owns (its
+// dividers' width and tenon length, a set position) are on its divider's card, not here. Hovering a
+// row makes its number the hot one; the row a refusal is about is marked.
 //
 // useNumberActions is how anything on the screen types or steps a number: the column, the why
 // popover's violet tokens, the drawing's labels and the close-up's steppers. Every change goes
@@ -18,7 +19,7 @@ import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
 import { closeUpRail, groupOf, railOf, splitOf } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
-import { countHeld, OPENINGS_NOTE } from '../model/dividers.js'
+import { countHeld, OPENINGS_NOTE, SPLIT_OWNED } from '../model/dividers.js'
 import type { CountHeld } from '../model/dividers.js'
 import { doorThrough, evenRailsOps, haunchOps, haunchRefusal, midRailCount, midRailsOps, numberOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
@@ -28,7 +29,7 @@ import type { ScreenState } from '../screenStore.js'
 import { Inches } from './Inches.js'
 import { COUNT_PARSE_ERROR, InlineInch } from './InlineInch.js'
 import { dismissRefusals, openJoint } from './transitions.js'
-import { useBlockEdit } from './useBlockEdit.js'
+import { useBlockEdit, useBlockEditReady } from './useBlockEdit.js'
 import { useCommit } from './useCommit.js'
 import type { DoorEditOpts } from './useCommit.js'
 import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
@@ -56,8 +57,8 @@ const POSITIVE: ReadonlySet<string> = new Set([
   'stile_w', 'top_rail_w', 'bottom_rail_w', 'mid_rail_w', 'panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t',
 ])
 
-// A split's own width (a mullion's or a divider's, made with the split): more than 0 too.
-const SPLIT_WIDTH = /^div_w_\d+$/
+// A split's own width and divider tenon length (made with the split): more than 0 too.
+const SPLIT_SIZE = /^(div_w|div_tenon)_\d+$/
 
 // A number's label as the column shows it; a board's own size (typed on the drawing) as its label
 // there reads ("Plank length").
@@ -66,7 +67,7 @@ function labelOf(model: Model, key: string): string {
   if (size !== -1) return SIZE_LABELS[size]
   return model.piece?.numbers.find((n) => n.name === key)?.label ?? boardDimOf(model, key)?.title ?? key
 }
-const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
+export const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 
 // A batch that takes boards away and leaves the door's root section unsplit is the middle rails'
 // removal (core's removeSplit); it says so once it is saved.
@@ -135,6 +136,7 @@ function columnGroups(model: Model, door: Door | null): Group[] {
   for (const n of piece.numbers) {
     const group = n.group ?? ''
     if (frame) {
+      if (SPLIT_OWNED.test(n.name)) continue // every other split's numbers live on its divider's card
       if (n.name === 'mid_rail_w') {
         addMids(group) // the middle rails come just before their width
         if (!midWidth) continue
@@ -245,7 +247,7 @@ export function useNumberActions(): NumberActions {
         }
         return
       }
-      if ((POSITIVE.has(key) || SPLIT_WIDTH.test(key) || boardDimOf(model, key)) && v <= 0) {
+      if ((POSITIVE.has(key) || SPLIT_SIZE.test(key) || boardDimOf(model, key)) && v <= 0) {
         refuse(key, `${labelOf(model, key)} has to be more than 0.`)
         return
       }
@@ -311,6 +313,7 @@ export function NumbersColumn() {
   const act = useNumberActions()
   const stepMids = useStepMiddleRails()
   const blockEdit = useBlockEdit()
+  const wait = !useBlockEditReady() // the layout edits wait for How I build
 
   const groups = useMemo(() => (model ? columnGroups(model, door) : []), [model, door])
   const badKey = local ? local.key : refused ? refusalKey : null
@@ -357,7 +360,7 @@ export function NumbersColumn() {
         <>
           <span className="chip const">{row.count}</span>
           {row.held === 'set' && (
-            <button className="lnk" onClick={() => blockEdit((m) => evenRailsOps(m), { key: 'mid_rails' })}>
+            <button className="lnk" disabled={wait} onClick={() => blockEdit((m) => evenRailsOps(m), { key: 'mid_rails' })}>
               Space evenly again
             </button>
           )}
@@ -366,13 +369,13 @@ export function NumbersColumn() {
     } else if (row.count !== null) {
       shown = (
         <div className="step">
-          <button className="sb" aria-label="One fewer middle rail" onClick={() => stepMids(-1)}>
+          <button className="sb" aria-label="One fewer middle rail" disabled={wait} onClick={() => stepMids(-1)}>
             −
           </button>
-          <button className="chip yours" aria-label={aria(row.count)} onClick={edit}>
+          <button className="chip yours" aria-label={aria(row.count)} disabled={wait} onClick={edit}>
             {row.count}
           </button>
-          <button className="sb" aria-label="One more middle rail" onClick={() => stepMids(1)}>
+          <button className="sb" aria-label="One more middle rail" disabled={wait} onClick={() => stepMids(1)}>
             +
           </button>
         </div>
@@ -382,7 +385,7 @@ export function NumbersColumn() {
         <>
           <span className="none">None</span>
           {row.add && (
-            <button className="lnk" onClick={() => stepMids(1)}>
+            <button className="lnk" disabled={wait} onClick={() => stepMids(1)}>
               Add one
             </button>
           )}

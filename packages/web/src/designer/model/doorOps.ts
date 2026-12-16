@@ -20,7 +20,7 @@ import {
   spaceEvenly,
   splitSection,
 } from '@tenon/core'
-import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
+import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults, Split } from '@tenon/core'
 import { railOf } from './door.js'
 import type { Door, DoorRail, JointKind, RailWhich } from './door.js'
 import { inT } from './inches.js'
@@ -332,10 +332,19 @@ const frameOf = (model: Model) => {
   return block?.type === 'frame' ? block : null
 }
 
-// How many middle rails the door has; null when it has none (a root filled, or split by mullions).
+// The dividers in a split's row: its own and those of the splits nested in it, the same way with the
+// same width number (core's nestsIn). A divider set at a position is a split of its own, and the
+// dividers either side of it are nested in its sections this way, so the door still reads as one row.
+function rowDividers(split: Split): number {
+  const nested = split.sections.filter((s) => s.split && s.split.dir === split.dir && s.split.width === split.width)
+  return split.dividers.length + nested.reduce((n, s) => n + rowDividers(s.split!), 0)
+}
+
+// How many middle rails the door has: the root row's, through the splits nested in it; null when it
+// has none (a root filled, or split by mullions).
 export function midRailCount(model: Model): number | null {
   const split = frameOf(model)?.root.split
-  return split?.dir === 'rails' ? split.dividers.length : null
+  return split?.dir === 'rails' ? rowDividers(split) : null
 }
 
 // The door with `count` middle rails: the root split's count changed (0 takes the split away), or

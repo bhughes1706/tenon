@@ -14,6 +14,11 @@ export type CountHeld = 'set' | 'openings'
 // The line that says why, for 'openings'.
 export const OPENINGS_NOTE = 'Spacing set by opening sizes'
 
+// The numbers a split owns (core's SPLIT_OWNED, names.ts): its dividers' width, their tenon length
+// and the position of a divider set at one. They live on the divider's card; the numbers column
+// keeps the door-wide ones.
+export const SPLIT_OWNED = /^(div_w|div_tenon|pos)_\d+$/
+
 // Which of the two holds this split's count, or null when − and + step it freely.
 export function countHeld(split: Split): CountHeld | null {
   const kind = split.spacing.kind

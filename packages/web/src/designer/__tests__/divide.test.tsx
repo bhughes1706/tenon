@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { removeSplit, sameInSiblings, seqIds, setDividerPosition, setSplitSpacing, SHOP_DEFAULTS, splitSection } from '@tenon/core'
-import type { Model } from '@tenon/core'
+import type { FrameBlock, Model, ShopDefaults } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import { dividerCentre, splitsInside } from '../model/dividers.js'
+import { midRailCount } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
 import { openJoint } from '../ui/transitions.js'
 import { REMOTE_TOAST } from '../ui/useCommit.js'
@@ -44,6 +45,7 @@ function layoutB(): Model {
 // rail nested in the section above it.
 const lockSet = (): Model => change(pocket(), setDividerPosition(pocket(), POCKET_BLOCK, LOCK, 30, SHOP_DEFAULTS, ids('s')))
 
+const frameSplit = (m: Model) => (m.blocks.find((b) => b.id === POCKET_BLOCK) as FrameBlock).root.split!
 const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()
 const model = () => store().model!
@@ -582,7 +584,7 @@ describe('the numbers column: Middle rails when its rails are not evenly spaced'
     expect(within(row()).queryByRole('button', { name: 'One fewer middle rail' })).toBeNull()
     expect(within(row()).queryByRole('button', { name: 'One more middle rail' })).toBeNull()
     expect(within(row()).queryByRole('button', { name: /^Middle rails, .*Click to change\.$/ })).toBeNull() // typing it would do nothing either
-    expect(row().querySelector('.chip')!.textContent).toBe('1')
+    expect(row().querySelector('.chip')!.textContent).toBe('2') // the lock rail and the rail nested in the section above it
     await user.click(within(row()).getByRole('button', { name: 'Space evenly again' }))
     await settled()
     // spaced evenly again: the door's two rails are one even split, with + and −
@@ -644,5 +646,218 @@ describe('rails spaced by their opening sizes', () => {
     noButton('One more middle rail here')
     expect(lines()).toContain('Spacing set by opening sizes')
     expect(within(card()).queryByRole('group', { name: 'Spacing' })).toBeNull() // there is no Even or Set to choose
+  })
+})
+
+// ── R44: the column keeps the door-wide numbers ─────────────────────────────
+
+// The pocket door with a mullion in its top panel: it has its own width and divider tenon length.
+const topMullion = (): Model => change(pocket(), splitSection(pocket(), POCKET_BLOCK, 'sec_three_panel_4', 'mullions', 1, SHOP_DEFAULTS, ids('t')))
+const SPLIT_OWNED_ROWS = '[id^="lab-div_w_"], [id^="lab-div_tenon_"], [id^="lab-pos_"]'
+
+describe('the numbers column: a split’s own numbers live on its divider’s card', () => {
+  const labels = () => [...column().querySelectorAll('.nlab')].map((n) => n.textContent)
+
+  it('a mullion’s width and tenon length are not in the column, the door-wide ones are', async () => {
+    const m = topMullion()
+    expect(m.piece!.numbers.map((n) => n.name)).toEqual(expect.arrayContaining(['div_w_1', 'div_tenon_1']))
+    await open(m, 'Pocket door')
+    expect(column().querySelector(SPLIT_OWNED_ROWS)).toBeNull()
+    expect(labels()).toEqual(expect.arrayContaining(['Stile width', 'Middle rail width', 'Tenon length', 'Tenon thickness']))
+    expect(labels().some((l) => /top section/.test(l!))).toBe(false)
+  })
+
+  it('a rail’s own width, made with its split, is not in the column either', async () => {
+    const m = change(pocket(), splitSection(pocket(), POCKET_BLOCK, 'sec_three_panel_4', 'rails', 1, SHOP_DEFAULTS, ids('r')))
+    await open(m, 'Pocket door')
+    expect(column().querySelector(SPLIT_OWNED_ROWS)).toBeNull()
+    expect(column().querySelector('[id="lab-mid_rail_w"]')).not.toBeNull() // the door-wide middle rail width stays
+  })
+
+  it('the position of a divider set at one is not in the column', async () => {
+    const { user } = await open(withMullion(), 'Shaker door')
+    await pick(mullions()[0])
+    await user.click(within(card()).getByRole('button', { name: 'Set' }))
+    await settled()
+    expect(Object.keys(door().nums).some((k) => /^pos_/.test(k))).toBe(true)
+    expect(column().querySelector(SPLIT_OWNED_ROWS)).toBeNull()
+  })
+
+  it('a refusal about a split’s number still goes with it when Claude takes the split away', async () => {
+    const { user, api } = await open(withMullion(), 'Shaker door')
+    await pick(mullions()[0])
+    await user.click(button('Mullion width, 2 1/4″. Click to change.'))
+    await user.clear(within(card()).getByRole('textbox', { name: 'Mullion width' }))
+    await user.paste('0')
+    await user.keyboard('{Enter}')
+    await screen.findByRole('alert')
+    await api.serverEdit(removeSplit(api.docs.get(SHAKER)!, SHAKER_BLOCK, SHAKER_ROOT, SHOP_DEFAULTS, ids('x')))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
+describe('the divider card: the tenon length', () => {
+  it('a mullion with a tenon has a Tenon chip on its Joint row, and typing it is one batch', async () => {
+    const { user, api } = await open(topMullion(), 'Pocket door')
+    const mullion = door().groups.find((g) => g.dir === 'mullions')!.ids[0]
+    await pick(mullion)
+    expect(heads()).toContain('Joint')
+    expect(within(card()).getByText('Tenon', { selector: '.clab' })).toBeTruthy()
+    const was = door().nums.div_tenon_1
+    expect(was).toBeGreaterThan(2)
+    await user.click(button(/^Divider tenon length, top section, .*Click to change\.$/))
+    expect(screenState().editing).toEqual({ key: 'div_tenon_1', src: 'card' })
+    const box = within(card()).getByRole('textbox', { name: 'Divider tenon length, top section' })
+    await user.clear(box)
+    await user.paste('2')
+    await user.keyboard('{Enter}')
+    await settled()
+    expect(door().nums.div_tenon_1).toBe(2)
+    expect(api.applyModelOps).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await store().undo()
+    })
+    expect(door().nums.div_tenon_1).toBe(was)
+  })
+
+  it('a tenon length of 0 is refused in words, before anything is sent', async () => {
+    const { user, api } = await open(topMullion(), 'Pocket door')
+    await pick(door().groups.find((g) => g.dir === 'mullions')!.ids[0])
+    await user.click(button(/^Divider tenon length, top section, .*Click to change\.$/))
+    await user.clear(within(card()).getByRole('textbox', { name: 'Divider tenon length, top section' }))
+    await user.paste('0')
+    await user.keyboard('{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toBe('Not changed. Divider tenon length, top section has to be more than 0.OK')
+    expect(api.applyModelOps).not.toHaveBeenCalled()
+  })
+
+  it('a mullion with no tenon length has no Tenon chip', async () => {
+    await open(withMullion(), 'Shaker door') // stub tenons: the groove's depth
+    await pick(mullions()[0])
+    expect(within(card()).queryByText('Tenon', { selector: '.clab' })).toBeNull()
+  })
+})
+
+// ── R45: Middle rails counts the root row through nesting ───────────────────
+
+describe('the middle rails count: the root row, through the splits nested in it', () => {
+  it('a lock rail set counts the rail nested above it too: 2, never the top split’s own 1', () => {
+    expect(frameSplit(lockSet()).dividers).toHaveLength(1)
+    expect(midRailCount(lockSet())).toBe(2)
+  })
+  it('a door with an even root row counts its own', () => {
+    expect(midRailCount(pocket())).toBe(2)
+  })
+  it('splits in the panels that are not part of the row add none', () => {
+    expect(midRailCount(layoutB())).toBe(2) // mullions in the panels
+    const railInPanel = change(pocket(), splitSection(pocket(), POCKET_BLOCK, 'sec_three_panel_4', 'rails', 1, SHOP_DEFAULTS, ids('r')))
+    expect(midRailCount(railInPanel)).toBe(2) // a rail of its own width, in a panel
+  })
+  it('rails spaced by their opening sizes count as two', () => {
+    const doc = pocket()
+    expect(midRailCount(change(doc, setSplitSpacing(doc, POCKET_BLOCK, POCKET_ROOT, { kind: 'openings', sizes: [18, 18], from: 'min' })))).toBe(2)
+  })
+})
+
+// ── R46: layout edits wait for How I build ──────────────────────────────────
+
+describe('layout edits wait for How I build to load', () => {
+  // Opens the piece with the shop's defaults held back until `release()`.
+  async function openHolding(m: Model, heading: string, shop?: ShopDefaults) {
+    let release!: () => void
+    const wait = new Promise<void>((resolve) => (release = resolve))
+    const harness = renderScreen(m, { shopWait: wait, shop })
+    await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 5000 })
+    await waitFor(() => expect(store().loading).toBe(false))
+    await within(side()).findByRole('heading', { level: 2, name: heading })
+    return { ...harness, release: () => act(async () => release()) }
+  }
+
+  it('Add a rail and Add a mullion are disabled while it loads, and a click does nothing', async () => {
+    const { user, api, release } = await openHolding(shaker(), 'Shaker door')
+    await pick('brd_shaker_5')
+    const rail = button('Add a rail') as HTMLButtonElement
+    const mullion = button('Add a mullion') as HTMLButtonElement
+    expect(rail.disabled).toBe(true)
+    expect(mullion.disabled).toBe(true)
+    const before = model()
+    await user.click(mullion)
+    expect(model()).toBe(before)
+    expect(api.applyModelOps).not.toHaveBeenCalled()
+
+    await release()
+    await waitFor(() => expect((button('Add a mullion') as HTMLButtonElement).disabled).toBe(false))
+    await user.click(button('Add a mullion'))
+    expect(mullions()).toHaveLength(1)
+    await settled()
+  })
+
+  it('what arrives is what the new mullion starts from', async () => {
+    const shop = { ...SHOP_DEFAULTS, doors: { ...SHOP_DEFAULTS.doors, mullion_w: 1.5 } }
+    const { user, release } = await openHolding(shaker(), 'Shaker door', shop)
+    await pick('brd_shaker_5')
+    expect((button('Add a mullion') as HTMLButtonElement).disabled).toBe(true)
+    await release()
+    await waitFor(() => expect((button('Add a mullion') as HTMLButtonElement).disabled).toBe(false))
+    await user.click(button('Add a mullion'))
+    expect(door().nums.div_w_1).toBe(1.5)
+    await settled()
+  })
+
+  it('the count’s − and + on the card, and the column’s, are disabled too', async () => {
+    const { user, api, release } = await openHolding(pocket(), 'Pocket door')
+    await pick(INTER)
+    for (const name of ['One fewer middle rail here', 'One more middle rail here']) {
+      expect((button(name) as HTMLButtonElement).disabled).toBe(true)
+    }
+    for (const name of ['One fewer middle rail', 'One more middle rail']) {
+      expect((within(column()).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true)
+    }
+    const before = model()
+    await user.click(within(column()).getByRole('button', { name: 'One more middle rail' }))
+    expect(model()).toBe(before)
+    expect(api.applyModelOps).not.toHaveBeenCalled()
+
+    await release()
+    await waitFor(() => expect((within(column()).getByRole('button', { name: 'One more middle rail' }) as HTMLButtonElement).disabled).toBe(false))
+    await user.click(within(column()).getByRole('button', { name: 'One more middle rail' }))
+    expect(midRailCount(model())).toBe(3)
+    await settled()
+  })
+
+  it('"Add one" in the column waits too', async () => {
+    const { user, api, release } = await openHolding(shaker(), 'Shaker door')
+    const add = within(column()).getByRole('button', { name: 'Add one' }) as HTMLButtonElement
+    expect(add.disabled).toBe(true)
+    await user.click(add)
+    expect(api.applyModelOps).not.toHaveBeenCalled()
+    await release()
+    await waitFor(() => expect((within(column()).getByRole('button', { name: 'Add one' }) as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it('when it can’t be read, the standard defaults apply and the buttons work', async () => {
+    const failed = Promise.reject(new Error('the server is down'))
+    failed.catch(() => undefined)
+    const { user } = renderScreen(shaker(), { shopWait: failed })
+    await screen.findByRole('heading', { level: 1, name: 'Shaker door' }, { timeout: 5000 })
+    await waitFor(() => expect(store().loading).toBe(false))
+    await within(side()).findByRole('heading', { level: 2, name: 'Shaker door' })
+    await pick('brd_shaker_5')
+    await waitFor(() => expect((button('Add a mullion') as HTMLButtonElement).disabled).toBe(false))
+    await user.click(button('Add a mullion'))
+    expect(door().nums.div_w_1).toBe(2.25) // the standard defaults: the stile's width
+    await settled()
+  })
+
+  it('a copy the app already has is never waited for', async () => {
+    const { user } = await open(shaker(), 'Shaker door') // the designer read it
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await pick('brd_shaker_5')
+    expect((button('Add a mullion') as HTMLButtonElement).disabled).toBe(false)
+    await user.click(button('Add a mullion'))
+    expect(mullions()).toHaveLength(1)
+    await settled()
   })
 })
