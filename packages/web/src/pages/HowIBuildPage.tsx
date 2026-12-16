@@ -227,7 +227,7 @@ const heading = { fontSize: 'var(--text-md)', fontWeight: 600, marginBottom: 'va
 const stack = { display: 'flex', flexDirection: 'column', gap: 'var(--sp-6)' } as const
 
 export function HowIBuildPage() {
-  const { shop, loading, error, save } = useHowIBuild()
+  const { shop, loading, error, save } = useHowIBuild({ revalidate: true }) // it may have been changed in another tab
   const readOnly = useIsMobile()
   const page: Page = { readOnly, shut: loading || error !== null, save }
   const { joints, doors } = shop

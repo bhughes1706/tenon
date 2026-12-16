@@ -17,6 +17,7 @@ import {
   localAxisAlong,
   makeJointId,
   setSplitCount,
+  spaceEvenly,
   splitSection,
 } from '@tenon/core'
 import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
@@ -346,4 +347,12 @@ export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids
   const { root } = block
   if (root.split) return root.split.dir === 'rails' ? setSplitCount(model, block.id, root.id, count, shop, ids) : []
   return count > 0 ? splitSection(model, block.id, root.id, 'rails', count, shop, ids) : []
+}
+
+// The door's middle rails spaced evenly again, when the root split is one divider at a set position
+// (a lock rail): core's spaceEvenly on it. [] when the root isn't split that way.
+export function evenRailsOps(model: Model): Op[] {
+  const block = frameOf(model)
+  const split = block?.root.split
+  return block && split?.dir === 'rails' && split.spacing.kind === 'set' ? spaceEvenly(model, block.id, split.dividers[0]) : []
 }

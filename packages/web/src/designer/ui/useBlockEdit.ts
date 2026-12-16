@@ -1,11 +1,13 @@
-// A layout edit (core's rules/blocks: split a section, change a split's count, take a split away)
-// on the door as it is when it is made, as one commit. Minimal for now: the shop's defaults are
-// core's SHOP_DEFAULTS (How I build comes later), and new parts take random ids.
+// A layout edit (core's rules/blocks: split a section, change a split's count, set a divider, take
+// a split away) on the door as it is when it is made, as one commit. The shop's "How I build"
+// defaults (useHowIBuild; the standard ones until they arrive) are what the parts it makes start
+// from, and new parts take random ids.
 
 import { useCallback } from 'react'
-import { randomIds, SHOP_DEFAULTS } from '@tenon/core'
+import { randomIds } from '@tenon/core'
 import type { IdMaker, Model, Op, ShopDefaults } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
+import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { useSendBatch } from './useCommit.js'
 import type { DoorEditOpts } from './useCommit.js'
 import { designerData, useCutlistOpts } from './useDesignerData.js'
@@ -18,11 +20,12 @@ export type BlockEdit = (build: (model: Model, shop: ShopDefaults, ids: IdMaker)
 export function useBlockEdit(): BlockEdit {
   const send = useSendBatch()
   const cutOpts = useCutlistOpts()
+  const { shop } = useHowIBuild()
   return useCallback(
     (build, opts) => {
       const { model } = designerData(useModelStore.getState().model, cutOpts)
-      return model ? send(build(model, SHOP_DEFAULTS, randomIds), opts) : false
+      return model ? send(build(model, shop, randomIds), opts) : false
     },
-    [send, cutOpts],
+    [send, cutOpts, shop],
   )
 }

@@ -14,7 +14,7 @@ export interface ScreenState {
   hoverNum: string | null
   hoverPart: string | null
   hoverRow: string | null
-  editing: { key: string; src: 'col' | 'draw'; lid?: string } | { hw: string; axis: 'u' | 'v' } | null
+  editing: { key: string; src: 'col' | 'draw' | 'card'; lid?: string } | { hw: string; axis: 'u' | 'v' } | null
   why: { x: number; y: number; stack: Why[] } | null
   localRefusal: { msg: string; key: string | null } | null // a refusal the screen makes (parse errors, haunch checks)
   refusalKey: string | null // the row a store refusal belongs to

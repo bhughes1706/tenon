@@ -1,20 +1,22 @@
-// What a picked rail's card holds (digest §4.3): how both ends are joined, as five buttons that say
-// what each adds to the rail, "See this joint up close", and for a middle rail how many there are.
-// Choosing a joint is one commit, on both ends of every rail of its group (the top rail, the
-// bottom rail, or the rails of one split), and then the joint opens up close (useChooseJoint,
-// which the close-up's card shares). The sizes shown are the door's own numbers; the engine works
-// out every length.
+// What a picked top or bottom rail's card holds (digest §4.3): how both ends are joined, as five
+// buttons that say what each adds to the rail, and "See this joint up close". A middle rail or a
+// mullion a split made has the divider card (DividerCard), which shares these buttons
+// (JointChoices). Choosing a joint is one commit, on both ends of every board of its group (the
+// top rail, the bottom rail, or the dividers of one split), and then the joint opens up close for
+// a rail running across the door (useChooseJoint, which the close-up's card shares). The sizes
+// shown are the door's own numbers; the engine works out every length.
 
 import type { Model } from '@tenon/core'
 import { grooveOf } from '../model/joinery.js'
-import { railOf } from '../model/door.js'
-import type { Door, JointKind } from '../model/door.js'
+import { closeUpRail, railOf } from '../model/door.js'
+import type { Door, DoorRail, JointKind } from '../model/door.js'
 import { doorThrough, jointKindOps, tenonLen } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
-import { stileWidth, useNumberActions, useStepMiddleRails } from './NumbersColumn.js'
+import { stileWidth } from './NumbersColumn.js'
 import { openJoint } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
+import { useDesignerData } from './useDesignerData.js'
 
 // The joints a rail can have: the rail card's labels, and the close-up's short ones.
 export const JOINT_KINDS: readonly { key: JointKind; label: string; short: string }[] = [
@@ -71,53 +73,29 @@ export function JointIcon({ kind }: { kind: JointKind }) {
   )
 }
 
-// Choosing a rail's joint (digest §2.17, §3.1): the kind it has sends nothing; another is one
-// commit, its refusal about the tenon length for a tenon kind. Then the joint opens up close, if
-// the engine took it and no close-up is open: a choice made in the close-up leaves its view as
-// you turned it.
+// Choosing a joint (digest §2.17, §3.1): the kind it has sends nothing; another is one commit, its
+// refusal about the tenon length for a tenon kind. Then the joint opens up close, if the engine took
+// it, no close-up is open, and the group is of rails running across the door (a mullion has no
+// close-up yet): a choice made in the close-up leaves its view as you turned it.
 export function useChooseJoint(): (group: string, current: JointKind, kind: JointKind) => void {
   const edit = useDoorEdit()
+  const { door } = useDesignerData()
   return (group, current, kind) => {
     const key = TENON_KINDS.includes(kind) ? 'tenon_len' : undefined
     const took = current === kind || edit((m, d) => jointKindOps(m, d, group, kind), { key })
-    if (took && !useScreenStore.getState().joint) openJoint(group)
+    if (took && door && closeUpRail(door, group) && !useScreenStore.getState().joint) openJoint(group)
   }
 }
 
-function MiddleRails({ count }: { count: number }) {
-  const act = useNumberActions()
-  const step = useStepMiddleRails()
-  return (
-    <>
-      <h3 className="ch">How many</h3>
-      <div className="step">
-        <button className="sb" aria-label="One fewer middle rail" onClick={() => step(-1)}>
-          −
-        </button>
-        <button className="chip yours" aria-label="Middle rails, change" onClick={() => act.start('mid_rails', 'col')}>
-          {count}
-        </button>
-        <button className="sb" aria-label="One more middle rail" onClick={() => step(1)}>
-          +
-        </button>
-      </div>
-    </>
-  )
-}
-
-// `group`: the key of the rail's joint group (door.ts railOf).
-export function RailCard({ model, door, group }: { model: Model; door: Door; group: string }) {
+// The five joints a group can have, as buttons that say what each adds, the one it has pressed,
+// and "See this joint up close" when its close-up exists (rails running across the door).
+export function JointChoices({ model, door, rail }: { model: Model; door: Door; rail: DoorRail }) {
   const choose = useChooseJoint()
-  const rail = railOf(door, group)
-  if (!rail) return null
-  const mids = rail.key === (door.block.type === 'frame' ? door.block.root.id : null) // the root's rails: the door's middle rails
-
   return (
     <>
-      <h3 className="ch">{rail.which === 'divider' ? 'Both ends of every middle rail' : 'Both ends'}</h3>
       <div className="joints">
         {JOINT_KINDS.map(({ key, label }) => (
-          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(group, rail.kind, key)}>
+          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(rail.key, rail.kind, key)}>
             <JointIcon kind={key} />
             <span>
               <span className="jl">{label}</span> <span className="ja">{jointAdds(model, door, key)}</span>
@@ -125,12 +103,25 @@ export function RailCard({ model, door, group }: { model: Model; door: Door; gro
           </button>
         ))}
       </div>
-      <div className="rowbtns">
-        <button className="btn" onClick={() => openJoint(group)}>
-          See this joint up close
-        </button>
-      </div>
-      {mids && <MiddleRails count={rail.ids.length} />}
+      {closeUpRail(door, rail.key) && (
+        <div className="rowbtns">
+          <button className="btn" onClick={() => openJoint(rail.key)}>
+            See this joint up close
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+// `group`: the key of the rail's joint group (door.ts railOf): the top rail or the bottom rail.
+export function RailCard({ model, door, group }: { model: Model; door: Door; group: string }) {
+  const rail = railOf(door, group)
+  if (!rail) return null
+  return (
+    <>
+      <h3 className="ch">Both ends</h3>
+      <JointChoices model={model} door={door} rail={rail} />
     </>
   )
 }

@@ -18,7 +18,7 @@ import { renderScreen } from './harness.js'
 const pocket = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
 const ID = 'mdl_three_panel_door'
 const MID = 'sec_three_panel_1' // the door's root section: its split is the middle rails
-const REMOVED = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
+const REMOVED = 'Removed: undo brings it back.'
 const WHOLE_DOOR = 'Show the whole door'
 const NOTE_PLACEHOLDER = 'Arched top rail, 1 1/2 in rise'
 const ADD_NOTE = 'Add a “shaped later” note, for an arch or curve the drawing can’t show'
@@ -252,42 +252,42 @@ describe('a rail', () => {
     await settled()
   })
 
-  it('a middle rail: “Both ends of every middle rail”, and how many', async () => {
+  it('a middle rail has the divider card: how many here, its width, spacing, joint and remove', async () => {
     await open()
     await pick('brd_three_panel_7')
     expect(title()).toBe('Intermediate rail')
-    expect(heads()).toEqual(['Both ends of every middle rail', 'How many'])
+    expect(heads()).toEqual(['Joint'])
     expect(place()).toBe('2 middle rails, spaced evenly between the bottom and top rails.')
-    const how = within(card()).getByRole('button', { name: 'Middle rails, change' })
-    expect(how.textContent).toBe('2')
-    expect(how.className).toContain('yours')
-    expect(within(card()).getByRole('button', { name: 'One fewer middle rail' })).toBeTruthy()
-    expect(within(card()).getByRole('button', { name: 'One more middle rail' })).toBeTruthy()
+    expect(within(card()).getByRole('group', { name: 'Middle rails here, 2' })).toBeTruthy()
+    expect(within(card()).getByRole('button', { name: 'One fewer middle rail here' })).toBeTruthy()
+    expect(within(card()).getByRole('button', { name: 'One more middle rail here' })).toBeTruthy()
+    expect(within(card()).getByRole('button', { name: 'Middle rail width, 5″. Click to change.' })).toBeTruthy()
+    expect(within(card()).getByRole('button', { name: 'Remove these 2 middle rails' })).toBeTruthy()
+    expect(jointGrid()[0]).toBe('Tenon Adds 3″ at each end')
+    expect(within(card()).getByRole('button', { name: 'See this joint up close' })).toBeTruthy()
 
     await pick('brd_three_panel_6')
     expect(title()).toBe('Lock rail')
     expect(place()).toBe('2 middle rails, spaced evenly between the bottom and top rails.')
   })
 
-  it('+ makes three middle rails; the count chip types the count in the column', async () => {
+  it('+ makes three middle rails, and the card counts them', async () => {
     const { user, api } = await open()
     await pick('brd_three_panel_6')
-    await user.click(within(card()).getByRole('button', { name: 'One more middle rail' }))
+    await user.click(within(card()).getByRole('button', { name: 'One more middle rail here' }))
     expect(api.applyModelOps).toHaveBeenCalledTimes(1)
     expect(door().groups.find((r) => r.key === MID)!.ids).toHaveLength(3)
-    expect(within(card()).getByRole('button', { name: 'Middle rails, change' }).textContent).toBe('3')
+    expect(within(card()).getByRole('group', { name: 'Middle rails here, 3' })).toBeTruthy()
     expect(place()).toContain('3 middle rails, spaced evenly')
-
-    await user.click(within(card()).getByRole('button', { name: 'Middle rails, change' }))
-    expect(screenState().editing).toEqual({ key: 'mid_rails', src: 'col' })
-    expect(within(screen.getByRole('complementary', { name: 'Your numbers' })).getByRole('textbox', { name: 'Middle rails' })).toBeTruthy()
+    // the column's own row says the same
+    expect(within(screen.getByRole('complementary', { name: 'Your numbers' })).getByRole('button', { name: 'Middle rails, 3. Click to change.' })).toBeTruthy()
     await settled()
   })
 
-  it('− at one middle rail removes it, as the column does: the toast, one panel, and the card goes back to the door', async () => {
+  it('− at one middle rail removes it: the toast, one panel, and the card goes back to the door', async () => {
     const { user } = await open()
     await pick('brd_three_panel_6')
-    const fewer = () => within(card()).getByRole('button', { name: 'One fewer middle rail' })
+    const fewer = () => within(card()).getByRole('button', { name: 'One fewer middle rail here' })
     await user.click(fewer())
     expect(door().groups.find((r) => r.key === MID)!.ids).toHaveLength(1)
     await user.click(fewer())
@@ -319,7 +319,7 @@ describe('a panel', () => {
     expect(title()).toBe('Panel, bottom section')
     expect(sub()).toBe('White oak, 1/2″ thick, flat-sawn')
     expect(place()).toBe('Fills the space between the rails and sits in the grooves.')
-    expect(heads()).toEqual(['Stock', 'Cut when the stock is', 'Grain runs', 'Glued from', 'Blank for each panel'])
+    expect(heads()).toEqual(['Divide this panel', 'Stock', 'Cut when the stock is', 'Grain runs', 'Glued from', 'Blank for each panel'])
     expect(pressed('How the panel stock is sawn')).toEqual(['Flat-sawn'])
     expect(pressed('How damp the stock is when you cut the panels')).toEqual(['Dry'])
     expect(pressed('Which way the panel grain runs')).toEqual(['Across the door'])

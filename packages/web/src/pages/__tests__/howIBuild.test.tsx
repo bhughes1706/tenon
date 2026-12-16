@@ -3,6 +3,9 @@ import { renderHook, act, screen, waitFor, within } from '@testing-library/react
 import { makeEmptyModel, SHOP_DEFAULTS } from '@tenon/core'
 import type { ShopDefaults } from '@tenon/core'
 import { starter } from '../../designer/__tests__/fixtures.js'
+import { readDoor } from '../../designer/model/door.js'
+import { useScreenStore } from '../../designer/screenStore.js'
+import { useModelStore } from '../../lib/modelStore.js'
 import { renderScreen } from '../../designer/__tests__/harness.js'
 import { INCHES_PARSE_ERROR } from '../../designer/ui/InlineInch.js'
 import { resetHowIBuild, useHowIBuild } from '../../lib/useHowIBuild.js'
@@ -370,6 +373,50 @@ describe('How I build: the links to it', () => {
   })
 })
 
+// The page and the designer start from the copy the app has and read the saved set again when they
+// open, since it may have been changed in another tab (useHowIBuild's revalidate).
+describe('How I build: opening the page or the designer reads the saved set again', () => {
+  it('the page shows what the app had, then what the server has now', async () => {
+    const pocket = starter('Three-panel door', { name: 'Pocket door' })
+    const { user, api, router } = renderScreen(pocket)
+    await screen.findByRole('heading', { level: 1, name: 'Pocket door' }, { timeout: 5000 })
+    await waitFor(() => expect(api.getHowIBuild).toHaveBeenCalledTimes(1)) // the designer's read
+
+    await api.putHowIBuild({ joints: { double_tenon_over: 9 } }) // another tab saves it
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Pocket door', expanded: false }))
+    await user.click(await screen.findByRole('menuitem', { name: 'How I build' }))
+    expect(router.state.location.pathname).toBe('/how-i-build')
+    await screen.findByRole('heading', { level: 1, name: 'How I build' })
+
+    await waitFor(() => expect(box('Double tenons over').value).toBe('9″'))
+    expect(api.getHowIBuild).toHaveBeenCalledTimes(2)
+  })
+
+  it('the designer builds with what the server has now, not what the app had', async () => {
+    const shaker = starter('Shaker cabinet door', { name: 'Shaker door' })
+    const { user, api, router } = renderScreen(shaker, { path: '/how-i-build' })
+    await screen.findByRole('heading', { level: 1, name: 'How I build' })
+    await waitFor(() => expect(box('Double tenons over').disabled).toBe(false))
+    expect(api.getHowIBuild).toHaveBeenCalledTimes(1)
+
+    await api.putHowIBuild({ doors: { mullion_w: 1.5 } }) // another tab saves it
+    await act(async () => {
+      await router.navigate('/designer/mdl_shaker_cabinet_door')
+    })
+    await screen.findByRole('heading', { level: 1, name: 'Shaker door' }, { timeout: 5000 })
+    await waitFor(() => expect(useModelStore.getState().loading).toBe(false))
+    await waitFor(() => expect(api.getHowIBuild).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0)) // the newer set arrives
+    })
+
+    act(() => useScreenStore.getState().set({ pick: { part: 'brd_shaker_5' } }))
+    await user.click(await screen.findByRole('button', { name: 'Add a mullion' }))
+    expect(readDoor(useModelStore.getState().model!)!.nums.div_w_1).toBe(1.5)
+    await waitFor(() => expect(useModelStore.getState().saving).toBe(false))
+  })
+})
+
 // The hook the designer reads the shop's defaults through. Its own fake server, so each test says
 // what the server answers; the module's cache is emptied before each.
 describe('useHowIBuild', () => {
@@ -513,5 +560,132 @@ describe('useHowIBuild', () => {
     const second = renderHook(() => useHowIBuild())
     await waitFor(() => expect(second.result.current.shop).toEqual(saved))
     expect(second.result.current.error).toBeNull()
+  })
+
+  // The designer and the page start from the copy they have and read again (stale while
+  // revalidating), since the set may have been changed in another tab.
+  describe('revalidating', () => {
+    it('a reader that asks shows the copy it has at once, reads again, and every reader takes the newer one', async () => {
+      const first = renderHook(() => useHowIBuild())
+      await waitFor(() => expect(first.result.current.loading).toBe(false))
+      expect(calls).toHaveLength(1)
+
+      const newer = shopWith({ double_tenon_over: 9 })
+      let release!: () => void
+      answers.push(() => new Promise((resolve) => (release = () => resolve({ body: newer }))))
+      const second = renderHook(() => useHowIBuild({ revalidate: true }))
+
+      expect(second.result.current.shop).toEqual(SHOP_DEFAULTS) // what it has, with nothing to wait for
+      expect(second.result.current.loading).toBe(false)
+      await waitFor(() => expect(calls).toHaveLength(2))
+      expect(second.result.current.shop).toEqual(SHOP_DEFAULTS) // still, while the read is on its way
+      await act(async () => release())
+
+      await waitFor(() => expect(second.result.current.shop).toEqual(newer))
+      expect(first.result.current.shop).toEqual(newer)
+      expect(second.result.current.error).toBeNull()
+    })
+
+    it('a reader that does not ask reads only when there is nothing yet', async () => {
+      const first = renderHook(() => useHowIBuild())
+      await waitFor(() => expect(first.result.current.loading).toBe(false))
+      renderHook(() => useHowIBuild())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(calls).toHaveLength(1)
+    })
+
+    it('two readers that ask together read once', async () => {
+      renderHook(() => useHowIBuild({ revalidate: true }))
+      const second = renderHook(() => useHowIBuild({ revalidate: true }))
+      await waitFor(() => expect(second.result.current.loading).toBe(false))
+      expect(calls).toHaveLength(1)
+    })
+
+    it('a read that fails keeps the copy and says nothing', async () => {
+      const first = renderHook(() => useHowIBuild())
+      await waitFor(() => expect(first.result.current.loading).toBe(false))
+      answers.push(async () => ({ status: 500, body: { error: 'down' } }))
+      const second = renderHook(() => useHowIBuild({ revalidate: true }))
+      await waitFor(() => expect(calls).toHaveLength(2))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(second.result.current.shop).toEqual(SHOP_DEFAULTS)
+      expect(second.result.current.error).toBeNull()
+      expect(second.result.current.loading).toBe(false)
+    })
+
+    it('a read that lands after a save does not overwrite it', async () => {
+      const saved = shopWith({ double_tenon_over: 8 })
+      let release!: () => void
+      answers.push(() => new Promise((resolve) => (release = () => resolve({ body: SHOP_DEFAULTS })))) // a slow read, from before the save
+      const { result } = renderHook(() => useHowIBuild())
+      await waitFor(() => expect(calls).toHaveLength(1))
+
+      answers.push(async () => ({ body: saved }))
+      await act(async () => result.current.save({ joints: { double_tenon_over: 8 } }))
+      expect(result.current.shop).toEqual(saved)
+
+      await act(async () => release())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(result.current.shop).toEqual(saved) // the older answer is left
+      expect(result.current.loading).toBe(false)
+      expect(result.current.error).toBeNull()
+    })
+
+    it('nor does one answered while a save is still on its way', async () => {
+      const first = renderHook(() => useHowIBuild())
+      await waitFor(() => expect(first.result.current.loading).toBe(false))
+      const saved = shopWith({ double_tenon_over: 8 })
+      let release!: () => void
+      let releaseSave!: () => void
+      answers.push(() => new Promise((resolve) => (release = () => resolve({ body: SHOP_DEFAULTS }))))
+      answers.push(() => new Promise((resolve) => (releaseSave = () => resolve({ body: saved }))))
+      const second = renderHook(() => useHowIBuild({ revalidate: true }))
+      await waitFor(() => expect(calls).toHaveLength(2))
+
+      let saving!: Promise<void>
+      act(() => {
+        saving = second.result.current.save({ joints: { double_tenon_over: 8 } })
+      })
+      await waitFor(() => expect(calls).toHaveLength(3))
+      await act(async () => release()) // the read answers first, with the set as it was
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(second.result.current.shop).toEqual(SHOP_DEFAULTS)
+
+      await act(async () => {
+        releaseSave()
+        await saving
+      })
+      expect(second.result.current.shop).toEqual(saved)
+    })
+
+    it('a first read answered while a save is on its way is left, and a save that then fails brings a new read', async () => {
+      const later = shopWith({ divider_tenon_clear: 0.5 })
+      let releaseRead!: () => void
+      let failSave!: () => void
+      answers.push(() => new Promise((resolve) => (releaseRead = () => resolve({ body: SHOP_DEFAULTS }))))
+      answers.push(() => new Promise((resolve) => (failSave = () => resolve({ status: 400, body: { error: 'no' } }))))
+      answers.push(async () => ({ body: later }))
+      const { result } = renderHook(() => useHowIBuild())
+      await waitFor(() => expect(calls).toHaveLength(1))
+
+      let saving!: Promise<unknown>
+      act(() => {
+        saving = result.current.save({ joints: { double_tenon_over: -1 } }).catch(() => undefined)
+      })
+      await waitFor(() => expect(calls).toHaveLength(2))
+      await act(async () => releaseRead())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(result.current.loading).toBe(true) // the answer was left: the save may have changed the set
+
+      await act(async () => {
+        failSave()
+        await saving
+      })
+      await waitFor(() => expect(result.current.shop).toEqual(later))
+      expect(calls).toHaveLength(3)
+      expect(result.current.loading).toBe(false)
+    })
+
   })
 })

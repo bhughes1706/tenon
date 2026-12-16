@@ -1,7 +1,7 @@
 // The card for what is picked (digest §1.4, §4), at the top of the side column: the whole piece
 // when nothing is picked, else the part. A part's card is its title, its wood, where it sits, and
-// what can be chosen about it: a rail's joints, a panel's stock and fit, the slab's strips, and a
-// "shaped later" note for any of them. Every choice is one commit. A model that is not a door
+// what can be chosen about it: a rail's joints, a middle rail's or mullion's split (DividerCard), a
+// panel's stock and fit and how to divide it, the slab's strips, and a "shaped later" note for any of them. Every choice is one commit. A model that is not a door
 // gets a plain card (its name, or the board's). Hardware picked on a door has its own card
 // (HardwareCard). While a joint is up close its own card (JointCard) stands in place of all of
 // these. Read-only (a phone), each card says what the part is and where it sits, and offers no
@@ -16,6 +16,7 @@ import type { Door, DoorPart } from '../model/door.js'
 import { speciesOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
+import { DividerCard } from './DividerCard.js'
 import { HardwareCard } from './HardwareCard.js'
 import { JointCard } from './JointCard.js'
 import { NoteEditor } from './NoteEditor.js'
@@ -114,7 +115,9 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
       {place && <p className="place">{place}</p>}
       {!readOnly && (
         <>
-          {part.role === 'rail' && group && <RailCard model={model} door={door} group={group.key} />}
+          {(part.role === 'rail' || part.role === 'mullion') &&
+            group &&
+            (group.which === 'divider' ? <DividerCard data={data} door={door} group={group} /> : <RailCard model={model} door={door} group={group.key} />)}
           {part.role === 'slab' && <Strips board={source} />}
           {part.role === 'panel' && <PanelCard data={data} part={part} />}
           <NoteEditor door={door} partId={part.id} />

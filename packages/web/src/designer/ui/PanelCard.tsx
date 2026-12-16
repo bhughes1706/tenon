@@ -5,7 +5,7 @@
 // and the words; it works out none of them. The card is the picked panel's; a choice goes to every
 // panel of the door. The slab door has strips too, so `Strips` is the slab card's as well.
 
-import { fitPanel } from '@tenon/core'
+import { fitPanel, splitSection } from '@tenon/core'
 import type { Board, FittedPanel } from '@tenon/core'
 import { CUT_AT } from '../model/cutAt.js'
 import { CUT_SAYS, shallowText } from '../model/cutView.js'
@@ -16,6 +16,7 @@ import { MIN_BEARING } from '../model/joinery.js'
 import type { NumTok, Tok, Unit, Why } from '../model/why.js'
 import { useNumberActions } from './NumbersColumn.js'
 import { NumToken, Tokens } from './Tokens.js'
+import { useBlockEdit } from './useBlockEdit.js'
 import { useDoorEdit } from './useCommit.js'
 import type { DesignerData } from './useDesignerData.js'
 
@@ -126,6 +127,28 @@ export function Strips({ board }: { board: Board }) {
 
 const noDrill = (): void => undefined // a white number here is inert (inertFollows)
 
+// "Divide this panel": a rail or a mullion across the picked panel's section, which becomes two
+// panels (core's splitSection with one divider; the divider's card has the count and the rest).
+function Divide({ part, blockId }: { part: DoorPart; blockId: string }) {
+  const edit = useBlockEdit()
+  const section = part.section
+  if (!section) return null
+  const divide = (dir: 'rails' | 'mullions') => edit((m, shop, ids) => splitSection(m, blockId, section, dir, 1, shop, ids))
+  return (
+    <>
+      <h3 className="ch">Divide this panel</h3>
+      <div className="rowbtns">
+        <button className="btn" onClick={() => divide('rails')}>
+          Add a rail
+        </button>
+        <button className="btn" onClick={() => divide('mullions')}>
+          Add a mullion
+        </button>
+      </div>
+    </>
+  )
+}
+
 export function PanelCard({ data, part }: { data: DesignerData; part: DoorPart }) {
   const edit = useDoorEdit()
   const act = useNumberActions()
@@ -141,6 +164,7 @@ export function PanelCard({ data, part }: { data: DesignerData; part: DoorPart }
 
   return (
     <>
+      {data.door && <Divide part={part} blockId={data.door.block.id} />}
       <h3 className="ch">Stock</h3>
       <Segs
         label="How the panel stock is sawn"

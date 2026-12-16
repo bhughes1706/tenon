@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAppCtx } from '../../lib/AppContext.js'
 import { useModelStore } from '../../lib/modelStore.js'
+import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { CommandPalette } from '../../ui/CommandPalette.js'
 import { boardDimKey } from '../drawing/dims.js'
@@ -45,6 +46,7 @@ export function DesignerScreen() {
   const togglePalette = useCallback(() => setPaletteOpen((open) => !open), [])
   usePieceChanges()
   useRemoteRefusals()
+  useHowIBuild({ revalidate: true }) // new parts start from How I build, which may have been changed in another tab
 
   // A piece opened (or another tab): nothing on screen points into it yet.
   useEffect(() => {

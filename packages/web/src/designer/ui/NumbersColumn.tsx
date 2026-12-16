@@ -11,14 +11,16 @@
 // popover's violet tokens, the drawing's labels and the close-up's steppers. Every change goes
 // through useCommit.
 
-import { useCallback, useMemo } from 'react'
+import { Fragment, useCallback, useMemo } from 'react'
 import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
 import { closeUpRail, groupOf, railOf, splitOf } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
-import { doorThrough, haunchOps, haunchRefusal, midRailCount, midRailsOps, numberOps } from '../model/doorOps.js'
+import { countHeld, OPENINGS_NOTE } from '../model/dividers.js'
+import type { CountHeld } from '../model/dividers.js'
+import { doorThrough, evenRailsOps, haunchOps, haunchRefusal, midRailCount, midRailsOps, numberOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { railEnd } from '../model/joinery.js'
 import { useScreenStore } from '../screenStore.js'
@@ -53,6 +55,9 @@ const POSITIVE: ReadonlySet<string> = new Set([
   'size.0', 'size.1', 'size.2',
   'stile_w', 'top_rail_w', 'bottom_rail_w', 'mid_rail_w', 'panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t',
 ])
+
+// A split's own width (a mullion's or a divider's, made with the split): more than 0 too.
+const SPLIT_WIDTH = /^div_w_\d+$/
 
 // A number's label as the column shows it; a board's own size (typed on the drawing) as its label
 // there reads ("Plank length").
@@ -91,7 +96,7 @@ export function useStepMiddleRails(): (dir: -1 | 1) => boolean {
 type Row =
   | { kind: 'note'; text: string }
   | { kind: 'number'; key: string; label: string; value: number; count: boolean }
-  | { kind: 'mids'; key: 'mid_rails'; label: string; count: number | null; add: boolean } // count null: the door has none; add: "Add one" can
+  | { kind: 'mids'; key: 'mid_rails'; label: string; count: number | null; add: boolean; held: CountHeld | null } // count null: the door has none; add: "Add one" can; held: why − and + can't change the count
 
 interface Group {
   name: string
@@ -123,7 +128,8 @@ function columnGroups(model: Model, door: Door | null): Group[] {
   const addMids = (group: string): void => {
     if (midsAdded) return
     midsAdded = true
-    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model), add: root?.fill != null })
+    const split = root?.split?.dir === 'rails' ? root.split : null
+    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model), add: root?.fill != null, held: split ? countHeld(split) : null })
   }
 
   for (const n of piece.numbers) {
@@ -164,9 +170,9 @@ export function rowKeys(model: Model | null, door: Door | null): Set<string> {
 
 export interface NumberActions {
   // Types the number `key` (digest §2.1): from the column, or a why token ('col'), or a label on
-  // the drawing ('draw', `lid` naming the label). A joint size typed from the column while no
+  // the drawing ('draw', `lid` naming the label), or a chip on the picked part's card ('card'). A joint size typed from the column while no
   // close-up is open opens the close-up too, for whichFor(key).
-  start(key: string, src: 'col' | 'draw', lid?: string): void
+  start(key: string, src: 'col' | 'draw' | 'card', lid?: string): void
   // The magnifier: the joint close-up for whichFor(key), no typing.
   look(key: string): void
   // A typed value, committed as one validated batch; a refusal is shown against `key`. A size
@@ -239,7 +245,7 @@ export function useNumberActions(): NumberActions {
         }
         return
       }
-      if ((POSITIVE.has(key) || boardDimOf(model, key)) && v <= 0) {
+      if ((POSITIVE.has(key) || SPLIT_WIDTH.test(key) || boardDimOf(model, key)) && v <= 0) {
         refuse(key, `${labelOf(model, key)} has to be more than 0.`)
         return
       }
@@ -304,6 +310,7 @@ export function NumbersColumn() {
   const refused = useModelStore((s) => s.refusal !== null)
   const act = useNumberActions()
   const stepMids = useStepMiddleRails()
+  const blockEdit = useBlockEdit()
 
   const groups = useMemo(() => (model ? columnGroups(model, door) : []), [model, door])
   const badKey = local ? local.key : refused ? refusalKey : null
@@ -342,6 +349,19 @@ export function NumbersColumn() {
         <button className="chip yours" aria-label={aria(count ? row.value : inT(row.value))} onClick={edit}>
           {count ? row.value : <Inches v={row.value} mark />}
         </button>
+      )
+    } else if (row.count !== null && row.held) {
+      // The count is shown, with no − and +, and no typing: a change would do nothing (core's edits give
+      // [] for these), so it says how to get the count back, or why it has none.
+      shown = (
+        <>
+          <span className="chip const">{row.count}</span>
+          {row.held === 'set' && (
+            <button className="lnk" onClick={() => blockEdit((m) => evenRailsOps(m), { key: 'mid_rails' })}>
+              Space evenly again
+            </button>
+          )}
+        </>
       )
     } else if (row.count !== null) {
       shown = (
@@ -405,7 +425,14 @@ export function NumbersColumn() {
                 <p className="nnote">{row.text}</p>
               </div>
             ) : (
-              field(row)
+              <Fragment key={row.key}>
+                {field(row)}
+                {row.kind === 'mids' && row.count !== null && row.held === 'openings' && (
+                  <div className="nrow">
+                    <p className="nnote">{OPENINGS_NOTE}</p>
+                  </div>
+                )}
+              </Fragment>
             ),
           )}
         </section>

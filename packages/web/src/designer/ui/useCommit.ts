@@ -4,6 +4,7 @@
 // screen's part when the piece changes any other way: undo, redo (§2.8), or another writer.
 
 import { useCallback, useEffect, useRef } from 'react'
+import { nameOps } from '@tenon/core'
 import type { Model, Op } from '@tenon/core'
 import { EXTERNAL_TOAST, RECONNECTED_TOAST, useModelStore } from '../../lib/modelStore.js'
 import { describeChanges } from '../model/changes.js'
@@ -43,6 +44,16 @@ function changedKeys(oldRows: CutRowView[], newRows: CutRowView[]): string[] {
   return newRows.filter((r) => old.get(r.key) !== sig(r)).map((r) => r.key)
 }
 
+// `ops` on a model with a block record (a door), then the renames its layout calls for (core's
+// nameOps: a door made shorter loses its lock rail, a hinge makes a hinge stile). A layout edit's
+// batch already ends with its own, so it brings none again; one that doesn't (a joint, a size, a
+// hinge) does, in the same batch, so it is still one undo step. [] more when the engine would refuse
+// the batch: its refusal is the batch's alone.
+function withPartNames(model: Model | null, ops: Op[]): Op[] {
+  if (!model?.blocks?.length) return ops
+  return [...ops, ...nameOps(model, ops)]
+}
+
 // Commits `ops` as one undo step. `key` is the number (or row) the edit is about: a refusal is
 // shown against it. `toast` is said once the server has taken the batch. Resolves with the
 // server's answer; the screen changes as soon as the engine on this side accepts or refuses.
@@ -51,7 +62,7 @@ export function useCommit(): (ops: Op[], opts?: { key?: string; toast?: string }
   return useCallback(
     async (ops, { key, toast } = {}) => {
       const was = useModelStore.getState()
-      const sent = was.dispatch(ops) // checked and applied (or refused) before it returns
+      const sent = was.dispatch(withPartNames(was.model, ops)) // checked and applied (or refused) before it returns
       const now = useModelStore.getState()
       const screen = useScreenStore.getState()
       const refused = () => screen.set({ refusalKey: key ?? null, editing: null, localRefusal: null })
