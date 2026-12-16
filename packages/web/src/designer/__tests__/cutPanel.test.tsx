@@ -19,10 +19,10 @@ const SHALLOW = 'At its driest it sits 7/32″ into each groove; it needs at lea
 const NO_HARDWARE = 'Nothing on the door yet. Drag hardware from the bottom of the screen onto a face.'
 const SWING = "Panels allow for a 4% seasonal swing in the wood's moisture. Change it in Settings."
 const CUP = 'Flush cup pull, 2″ round'
-// The rows' names: the names of the parts each holds, each once.
-const STILES = 'Left stile, Right stile'
-const MIDS = 'Lock rail, Intermediate rail'
-const PANELS = 'Panel, bottom section, Panel, middle section, Panel, top section'
+// The rows' names, from the names of the parts each holds (cutView's rowNameOf).
+const STILES = 'Left stile / Right stile'
+const MIDS = 'Lock rail / Intermediate rail'
+const PANELS = 'Panel'
 
 const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()

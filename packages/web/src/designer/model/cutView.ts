@@ -4,9 +4,10 @@
 // chooses the order and the words. Pure: no React.
 //
 // A door's rows are the engine's rows regrouped by the part they hold (the stiles, the top and bottom
-// rails, each split's dividers, the panels, the loose tenons), named with the names the layout gives
-// the parts (core's partNames), and written with the digest's notes. Any other model gets the
-// engine's rows as they come, named after their first board, with the engine's notes as they stand.
+// rails, each split's dividers, the panels, the loose tenons), named from the names the layout gives
+// the parts (core's partNames, see rowNameOf), and written with the digest's notes. Any other model
+// gets the engine's rows as they come, named after their first board, with the engine's notes as
+// they stand.
 
 import { fitPanel, partNames } from '@tenon/core'
 import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, Model } from '@tenon/core'
@@ -164,6 +165,17 @@ const GROUP_KEY: Record<string, string> = { top: 'railTop', bottom: 'railBottom'
 const groupRowKey = (g: DoorRail): string => GROUP_KEY[g.key] ?? `split:${g.key}`
 const EDGES: Record<RailWhich, string> = { top: 'the bottom edge', bottom: 'the top edge', divider: 'both edges' }
 
+// A row's name from its parts' names: a name they share, once (the count says how many); names
+// that differ only in their section words, the text before the first comma ("Panel, bottom
+// section" and "Panel, top section" are "Panel"), as that; else each name, joined with " / " (a
+// name can hold a comma).
+export function rowNameOf(names: string[]): string {
+  const distinct = [...new Set(names)]
+  if (distinct.length <= 1) return distinct[0] ?? ''
+  const bases = new Set(distinct.map((n) => n.split(',')[0]))
+  return bases.size === 1 ? [...bases][0] : distinct.join(' / ')
+}
+
 const sameSize = (a: CutlistRow, b: CutlistRow): boolean =>
   a.finished.l === b.finished.l && a.finished.w === b.finished.w && a.finished.t === b.finished.t
 
@@ -171,8 +183,7 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
   const drafts: Draft[] = []
   const plain: CutRowView[] = []
   const names = partNames(ctx.model, door.block)
-  // A row's name: the name its boards share (the quantity says how many), else their names in turn.
-  const rowName = (ids: string[]): string => [...new Set(ids.map((id) => names[id] ?? ctx.byId.get(id)?.name ?? id))].join(', ')
+  const rowName = (ids: string[]): string => rowNameOf(ids.map((id) => names[id] ?? ctx.byId.get(id)?.name ?? id))
   // The engine's rows of one part of the door gather into one row as long as they are the same
   // size: it keeps apart boards it notes differently (a hinge mortise on one stile, say).
   const add = (draft: Draft): void => {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, makeEmptyModel, seqIds, SHOP_DEFAULTS } from '@tenon/core'
+import { fitPanel, frameBlock, makeEmptyModel, seqIds, SHOP_DEFAULTS, splitSection } from '@tenon/core'
 import type { Model } from '@tenon/core'
-import { cutView, shallowText } from '../model/cutView.js'
+import { cutView, rowNameOf, shallowText } from '../model/cutView.js'
 import type { CutRowView, CutView } from '../model/cutView.js'
 import { readDoor } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
@@ -10,7 +10,7 @@ import { cutOf, change, SPECIES, SWING, starter } from './fixtures.js'
 
 const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 const MIDS = `split:${MID}` // the row of the middle rails
-const PANELS = 'Panel, bottom section, Panel, middle section, Panel, top section' // the panels' names, each once
+const PANELS = 'Panel' // the panels' row: the name their names share
 
 // What the cut list shows for a door (digest §5): the engine's rows, in the screen's order and
 // words. The three-panel door is 42 × 80 × 1 3/4, white oak, stiles 5, top rail 5, bottom rail 10,
@@ -39,7 +39,7 @@ describe('cutView: the three-panel door', () => {
 
   it('has the five rows, in the screen’s order', () => {
     expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', MIDS, 'panels'])
-    expect(view.rows.map((r) => r.name)).toEqual(['Left stile, Right stile', 'Top rail', 'Bottom rail', 'Lock rail, Intermediate rail', PANELS])
+    expect(view.rows.map((r) => r.name)).toEqual(['Left stile / Right stile', 'Top rail', 'Bottom rail', 'Lock rail / Intermediate rail', PANELS])
   })
 
   it('takes every size from the engine', () => {
@@ -312,7 +312,7 @@ describe('cutView: the Shaker door and the wood', () => {
   it('reads the Shaker cabinet door', () => {
     const view = viewOf(starter('Shaker cabinet door'))
     expect(view.rows.map((r) => r.key)).toEqual(['stiles', 'railTop', 'railBottom', 'panels'])
-    expect(view.rows.map((r) => r.name)).toEqual(['Left stile, Right stile', 'Top rail', 'Bottom rail', 'Panel']) // one panel, glued from 2 strips
+    expect(view.rows.map((r) => r.name)).toEqual(['Left stile / Right stile', 'Top rail', 'Bottom rail', 'Panel']) // one panel, glued from 2 strips
     expect(rowOf(view, 'railTop').l).toBe(11.25)
     expect(rowOf(view, 'panels').qty).toBe(1)
     expect([rowOf(view, 'panels').l, rowOf(view, 'panels').w]).toEqual([25.625, 11.125])
@@ -335,7 +335,32 @@ describe('cutView: the Shaker door and the wood', () => {
     expect(rowOf(viewOf(base), MIDS).name).toBe('Intermediate rail')
     expect(rowOf(viewOf(base), MIDS).qty).toBe(1)
     expect(rowOf(viewOf(base), 'panels').qty).toBe(2)
-    expect(rowOf(viewOf(base), 'panels').name).toBe('Panel, lower section, Panel, upper section')
+    expect(rowOf(viewOf(base), 'panels').name).toBe('Panel')
+  })
+})
+
+describe('cutView: row names, from the parts’ names', () => {
+  it('identical names: the name once, the count says how many', () => {
+    expect(rowNameOf(['Mullion', 'Mullion', 'Mullion'])).toBe('Mullion')
+    const shaker = starter('Shaker cabinet door')
+    const block = must(frameBlock(shaker))
+    const model = change(shaker, splitSection(shaker, block.id, block.root.id, 'mullions', 3, SHOP_DEFAULTS, seqIds('t')))
+    const row = must(viewOf(model).rows.find((r) => r.boardIds.includes('brd_t_1')))
+    expect([row.name, row.qty]).toEqual(['Mullion', 3])
+  })
+
+  it('names that differ only in their section words: the name they share', () => {
+    expect(rowNameOf(['Panel, bottom section', 'Panel, middle section', 'Panel, top section'])).toBe('Panel')
+    expect(rowNameOf(['Panel', 'Panel, top section'])).toBe('Panel')
+    expect(rowOf(viewOf(starter('Three-panel door')), 'panels').name).toBe('Panel')
+  })
+
+  it('different names: each once, joined with " / "', () => {
+    expect(rowNameOf(['Left stile', 'Right stile', 'Left stile'])).toBe('Left stile / Right stile')
+    expect(rowNameOf(['Middle rail 1, left section', 'Middle rail 2, left section'])).toBe('Middle rail 1, left section / Middle rail 2, left section')
+    const view = viewOf(starter('Three-panel door'))
+    expect(rowOf(view, 'stiles').name).toBe('Left stile / Right stile')
+    expect(rowOf(view, MIDS).name).toBe('Lock rail / Intermediate rail')
   })
 })
 

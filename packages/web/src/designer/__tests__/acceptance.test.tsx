@@ -159,8 +159,8 @@ afterEach(() => {
 
 const hardwareNow = (id: string) => model().hardware.find((h) => h.id === id)!
 // The cut rows of the middle rails and the panels, by the names of the parts each holds.
-const MIDS = 'Lock rail, Intermediate rail'
-const PANELS = 'Panel, bottom section, Panel, middle section, Panel, top section'
+const MIDS = 'Lock rail / Intermediate rail'
+const PANELS = 'Panel'
 
 describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door from the same style', () => {
   it('walks every step through the screen, and the engine accepts each one', async () => {
@@ -315,8 +315,8 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     //    Rails 13 long: the top, the bottom and one middle rail (on a door this short, "Middle rail").
     const door = readDoor(model())!
     expect(railOf(door, 'sec_three_panel_1')!.ids).toHaveLength(1)
-    const panels = 'Panel, lower section, Panel, upper section'
-    expect(cutRows().map(rowName)).toEqual(['Left stile, Right stile', 'Top rail', 'Bottom rail', 'Middle rail', panels])
+    const panels = 'Panel'
+    expect(cutRows().map(rowName)).toEqual(['Left stile / Right stile', 'Top rail', 'Bottom rail', 'Middle rail', panels])
     for (const rail of ['Top rail', 'Bottom rail', 'Middle rail']) expect(written(rail).slice(0, 2)).toEqual(['1', '13'])
     //    Two panels, each cut to the blank the engine fits.
     expect(door.panels).toHaveLength(2)

@@ -570,7 +570,7 @@ describe('the ways out (digest §3.1, §2.14)', () => {
   it('picking a cut row leaves it: the panels', async () => {
     const { user } = await open()
     await openTop(user)
-    await user.click(within(cut()).getByRole('button', { name: 'Panel, bottom section, Panel, middle section, Panel, top section' }))
+    await user.click(within(cut()).getByRole('button', { name: 'Panel' }))
     expect(screenState().joint).toBeNull()
     expect(screenState().pick).toEqual({ part: 'brd_three_panel_8' })
     expect(title()).toBe('Panel, bottom section')

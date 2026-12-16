@@ -405,8 +405,8 @@ describe('useCommit', () => {
     expect(s.changed!.items).toEqual([
       'Top rail: 32″ long (was 38″)',
       'Bottom rail: 32″ long (was 38″)',
-      'Lock rail, Intermediate rail: 32″ long (was 38″)',
-      'Panel, bottom section, Panel, middle section, Panel, top section: 26 7/8″ long (was 32 7/8″)',
+      'Lock rail / Intermediate rail: 32″ long (was 38″)',
+      'Panel: 26 7/8″ long (was 32 7/8″)',
     ])
     expect(s.flash!.keys.sort()).toEqual(['panels', 'railBottom', 'railTop', `split:${MID}`])
     expect(s.flash!.n).toBe(s.changed!.n)

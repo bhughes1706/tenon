@@ -103,7 +103,7 @@ describe('nothing picked: the whole piece', () => {
     expect(wood.value).toBe('spc_black_cherry')
     expect(sub()).toBe('42″ × 80″ × 1 3/4″, black cherry. Started from the Three-panel door on the Doors shelf.')
     // cherry moves less than oak, so the blank is wider (the strip's own words are Task 13's)
-    expect(screenState().changed!.items).toEqual(['Panel, bottom section, Panel, middle section, Panel, top section: 19 5/32″ wide (was 19 1/32″)'])
+    expect(screenState().changed!.items).toEqual(['Panel: 19 5/32″ wide (was 19 1/32″)'])
     await settled()
   })
 

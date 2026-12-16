@@ -37,9 +37,9 @@ describe('describeChanges: the door the screen changes', () => {
     expect(changes(base, withNumber(base, 'size.0', 36))).toEqual([
       'Top rail: 32″ long (was 38″)',
       'Bottom rail: 32″ long (was 38″)',
-      // A row is named with its parts' names (core's partNames), each once.
-      'Lock rail, Intermediate rail: 32″ long (was 38″)',
-      'Panel, bottom section, Panel, middle section, Panel, top section: 26 7/8″ long (was 32 7/8″)',
+      // A row is named from its parts' names (core's partNames; cutView's rowNameOf).
+      'Lock rail / Intermediate rail: 32″ long (was 38″)',
+      'Panel: 26 7/8″ long (was 32 7/8″)',
     ])
   })
 
@@ -55,8 +55,8 @@ describe('describeChanges: the door the screen changes', () => {
   it('a third middle rail: more rails, narrower panels', () => {
     // The new panel is made as a new split makes one (its glue-up the shop's), so it is a row of its own.
     expect(changes(base, withMids(base, 3))).toEqual([
-      'Intermediate rail 3, Intermediate rail 2, Intermediate rail 1: 3 now (was 2)',
-      'Panel, row 4 from the top, Panel, row 3 from the top, Panel, row 1 from the top: 13 5/16″ wide (was 19 1/32″)',
+      'Intermediate rail 3 / Intermediate rail 2 / Intermediate rail 1: 3 now (was 2)',
+      'Panel: 13 5/16″ wide (was 19 1/32″)',
       'Panel, row 2 from the top: added',
     ])
   })
@@ -73,7 +73,7 @@ describe('describeChanges: the door the screen changes', () => {
 
   it('cherry instead of oak: the panels move less', () => {
     const cherry = change(base, speciesOps(base, 'spc_black_cherry'))
-    expect(changes(base, cherry)).toEqual(['Panel, bottom section, Panel, middle section, Panel, top section: 19 5/32″ wide (was 19 1/32″)'])
+    expect(changes(base, cherry)).toEqual(['Panel: 19 5/32″ wide (was 19 1/32″)'])
   })
 
   it('a loose tenon adds a row', () => {
