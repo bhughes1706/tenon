@@ -12,7 +12,7 @@ import type { Board } from '../../board.js'
 import type { Joint } from '../../joint.js'
 import type { Anchor } from '../schema.js'
 import type { Block, FrameBlock, Section, Split } from './schema.js'
-import { sectionPlaces, type SectionBounds } from './frame.js'
+import { glassCornerJoints, sectionPlaces, wellShaped, type SectionBounds } from './frame.js'
 import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
 
@@ -147,12 +147,6 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
 
 // ── Dividers fixed to their sections ─────────────────────────────────────────
 
-// Whether every section is split or filled, and every split has one more section than dividers:
-// the shape the bounds of a section are read from. A block that isn't is refused for its shape
-// first, and its dividers are checked once it is.
-const wellShaped = (s: Section): boolean =>
-  !!s.split !== !!s.fill && (!s.split || (s.split.sections.length === s.split.dividers.length + 1 && s.split.sections.every(wellShaped)))
-
 const faces = (from: Anchor, to: Anchor, lo: string, hi: string): boolean =>
   from.of === lo && from.at === 'max' && to.of === hi && to.at === 'min'
 
@@ -174,7 +168,8 @@ function fixedToSection(b: Board, split: Split, bounds: SectionBounds, block: st
 
 // Each divider of a frame block that isn't fixed to its own section (door design §5.1). A divider,
 // or a part bounding its section, that the piece lacks, that is a copy or that the layout uses
-// twice is told already.
+// twice is told already, as is a block not well shaped (frame.ts wellShaped): its dividers are
+// checked once it is.
 function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map<string, number>, out: string[]): void {
   if (!wellShaped(block.root)) return
   const told = (id: string): boolean => !boards.has(id) || !!boards.get(id)!.generated || (uses.get(id) ?? 0) > 1
@@ -212,8 +207,9 @@ export function blockRefusals(before: Model, after: Model): string[] {
 // that can't take the step would leave the rabbet open there, so the batch that brings one is
 // refused, whichever edit it is: the glass put in, or a corner joint changed under it. What can't
 // take the step: a joint that isn't a mortise and tenon, a loose tenon, and a tenon the step
-// precondition refuses (shorter than the step). Read on the model as the rules leave it, where the
-// joints have their sizes.
+// precondition refuses (shorter than the step). The corners are frame.ts glassCornerJoints, the
+// same list the steps are made from. Read on the model as the rules leave it, where the joints
+// have their sizes.
 function cornerFault(j: Joint, a: Board, b: Board, step: number): string | null {
   if (j.type !== 'mortise_tenon') return `a ${j.type.replace(/_/g, ' ')} joint can't take them`
   if (j.params.loose) return "a loose tenon can't take them"
@@ -229,27 +225,20 @@ function cornerProblems(model: Model): string[] {
   const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
   const out: string[] = []
   for (const block of model.blocks ?? []) {
-    if (block.type !== 'frame' || !wellShaped(block.root)) continue
-    for (const { section, bounds } of sectionPlaces(block)) {
-      const fill = section.fill
-      if (fill?.kind !== 'glass' || fill.held !== 'rabbet_first') continue
-      const o = model.openings.find((x) => x.id === fill.opening)
-      const step = o?.kind === 'rect' && o.rabbet ? value(o.rabbet.depth) : NaN
-      if (!(step > 0)) continue
-      const across = [bounds.left, bounds.right]
-      const up = [bounds.bottom, bounds.top]
-      for (const j of model.joints) {
-        if (j.generated || j.enabled === false) continue
-        if (!((across.includes(j.a) && up.includes(j.b)) || (up.includes(j.a) && across.includes(j.b)))) continue
-        const a = boards.get(j.a)
-        const b = boards.get(j.b)
-        const why = a && b ? cornerFault(j, a, b, step) : null
-        if (why) {
-          out.push(
-            `Rabbet first needs long-and-short shoulders where ${b!.name} meets ${a!.name}, and ${why}. ` +
-              `Hold the glass by routing after glue-up, or in the groove.`,
-          )
-        }
+    if (block.type !== 'frame') continue
+    // The joints frame.ts steps are these, less the ones that can't step; a disabled joint is left
+    // out here (it carves nothing either way).
+    for (const { joint: j, depth } of glassCornerJoints(model, block)) {
+      const step = value(depth)
+      if (j.enabled === false || !(step > 0)) continue
+      const a = boards.get(j.a)
+      const b = boards.get(j.b)
+      const why = a && b ? cornerFault(j, a, b, step) : null
+      if (why) {
+        out.push(
+          `Rabbet first needs long-and-short shoulders where ${b!.name} meets ${a!.name}, and ${why}. ` +
+            `Hold the glass by routing after glue-up, or in the groove.`,
+        )
       }
     }
   }

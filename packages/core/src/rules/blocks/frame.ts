@@ -18,7 +18,7 @@ import {
   makeSectionId,
 } from '../../ids.js'
 import { DEFAULT_MAX_STRIP_WIDTH } from '../../board.js'
-import { MortiseTenonParamsSchema } from '../../joint.js'
+import { MortiseTenonParamsSchema, type Joint } from '../../joint.js'
 import type { Model } from '../../model.js'
 import type { Op } from '../../ops.js'
 import { tenonLenRule, tenonThickRule, type ShopDefaults } from '../../shop.js'
@@ -329,6 +329,12 @@ export function frameBlock(model: Model): FrameBlock | null {
   return (model.blocks ?? []).find((b): b is FrameBlock => b.type === 'frame') ?? null
 }
 
+// Whether every section is split or filled, and every split has one more section than dividers:
+// the shape the bounds of a section are read from (sectionPlaces). blockRefusals (validate.ts)
+// refuses a block that isn't for its shape first; what reads its bounds waits until it is.
+export const wellShaped = (s: Section): boolean =>
+  !!s.split !== !!s.fill && (!s.split || (s.split.sections.length === s.split.dividers.length + 1 && s.split.sections.every(wellShaped)))
+
 // The four parts whose faces bound a section (board ids): left and right along x, bottom and top
 // along y.
 export type SectionBounds = { left: string; right: string; bottom: string; top: string }
@@ -437,12 +443,15 @@ export function replaceSection(block: FrameBlock, id: string, next: Section): Fr
 // ── Glass corners ────────────────────────────────────────────────────────────
 
 // The joints at the corners of each of a frame's glass sections held rabbet first (door design
-// §5.5), by id, with the number their step follows: its opening's rabbet depth. Every mortise and
-// tenon (not a loose one, which has no shoulders) between a part bounding the section across and
-// one bounding it up and down: its shoulder on the back steps that far into the part it enters,
-// filling the rabbet that part has along its edge.
-export function glassCorners(model: Model, block: FrameBlock): Map<string, string> {
-  const out = new Map<string, string>()
+// §5.5), each with the number its step follows: its opening's rabbet depth. Every joint the rules
+// didn't make between a part bounding the section across and one bounding it up and down, of any
+// kind, enabled or not. One list for both sides of R23: glassCorners picks those that step, and
+// the corner refusals (validate.ts) those that must be able to. [] for a block not well shaped.
+export type GlassCorner = { joint: Joint; depth: string }
+
+export function glassCornerJoints(model: Model, block: FrameBlock): GlassCorner[] {
+  if (!wellShaped(block.root)) return []
+  const out: GlassCorner[] = []
   for (const { section, bounds } of sectionPlaces(block)) {
     const fill = section.fill
     if (fill?.kind !== 'glass' || fill.held !== 'rabbet_first') continue
@@ -450,10 +459,22 @@ export function glassCorners(model: Model, block: FrameBlock): Map<string, strin
     if (o?.kind !== 'rect' || !o.rabbet) continue
     const across = [bounds.left, bounds.right]
     const up = [bounds.bottom, bounds.top]
-    for (const j of model.joints) {
-      if (j.generated || j.type !== 'mortise_tenon' || j.params.loose) continue
-      if ((across.includes(j.a) && up.includes(j.b)) || (up.includes(j.a) && across.includes(j.b))) out.set(j.id, o.rabbet.depth)
+    for (const joint of model.joints) {
+      if (joint.generated) continue
+      const { a, b } = joint
+      if ((across.includes(a) && up.includes(b)) || (up.includes(a) && across.includes(b))) out.push({ joint, depth: o.rabbet.depth })
     }
+  }
+  return out
+}
+
+// The corner joints that step, by id, with the number the step follows: each mortise and tenon
+// but a loose one, which has no shoulders (and is refused at a corner). Its shoulder on the back
+// steps that far into the part it enters, filling the rabbet that part has along its edge.
+export function glassCorners(model: Model, block: FrameBlock): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const { joint, depth } of glassCornerJoints(model, block)) {
+    if (joint.type === 'mortise_tenon' && !joint.params.loose) out.set(joint.id, depth)
   }
   return out
 }
