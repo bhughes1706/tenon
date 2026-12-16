@@ -232,9 +232,19 @@ export function panelTemplate(door: Door, within: Section): Board | null {
 }
 
 // A panel filling `opening`, `across` × `up`: the template's kind, species, stock, fit and links,
-// else the door's panel numbers; its grain along its longer side, glued up for its own width.
-function panelBoard(door: Door, template: Board | null, id: string, opening: string, [across, up]: [number, number]): BoardInput {
-  const upright = up >= across
+// else the door's panel numbers; its grain along its longer side, glued up for its own width (R13).
+// Made `like` a kept panel of its size (R41b), it is that panel's copy instead: its turn, so its
+// grain runs as that one's, and its strips.
+function panelBoard(
+  door: Door,
+  template: Board | null,
+  id: string,
+  opening: string,
+  [across, up]: [number, number],
+  like: Board | null = null,
+): BoardInput {
+  if (like) template = like
+  const upright = like ? Math.abs(like.transform.rot[2]) % 180 === 90 : up >= across
   const n = (name: string) => startSize(numberValue(door.model, name))
   const stile = door.boards.get(door.block.parts.stile_l)!
   const own = template && {
@@ -251,10 +261,11 @@ function panelBoard(door: Door, template: Board | null, id: string, opening: str
     kind: own?.kind ?? 'panel',
     species: own?.species ?? stile.species,
     sawn: own?.sawn ?? 'flat',
-    dims: { l: startSize(Math.max(across, up)), w: startSize(Math.min(across, up)), t: own?.t ?? n('panel_t') },
-    transform: { pos: [0, 0, 0], rot: upright ? UPRIGHT : FLAT },
+    ...(like ? { grain: like.grain } : {}),
+    dims: { l: startSize(upright ? up : across), w: startSize(upright ? across : up), t: own?.t ?? n('panel_t') },
+    transform: { pos: [0, 0, 0], rot: like ? [...like.transform.rot] : upright ? UPRIGHT : FLAT },
     panel_fit: own ? own.panel_fit : { groove_depth: n('groove_d'), cut_at: door.shop.doors.panel_cut_at, groove_width: n('groove_w') },
-    glue_up: glueUp(Math.min(across, up)),
+    glue_up: like ? like.glue_up && { ...like.glue_up } : glueUp(Math.min(across, up)),
     place: { kind: 'fills', opening, fit: 'groove' },
     links: own?.links ?? { 'dims.t': 'panel_t', 'panel_fit.groove_depth': 'groove_d', 'panel_fit.groove_width': 'groove_w' },
   })
@@ -283,17 +294,38 @@ function sectionSizes(door: Door, bounds: SectionBounds, dir: Dir, count: number
 }
 
 // A section filled with a panel: its opening and panel ops, and its record (a new section unless
-// `id` is given).
-export function newSection(door: Door, template: Board | null, bounds: SectionBounds, size: [number, number], id?: string): { ops: Op[]; section: Section } {
+// `id` is given). `like`: the kept panel it copies (keptLike).
+export function newSection(
+  door: Door,
+  template: Board | null,
+  bounds: SectionBounds,
+  size: [number, number],
+  id?: string,
+  like: Board | null = null,
+): { ops: Op[]; section: Section } {
   const opening = door.ids('opn_')
   const panel = door.ids('brd_')
   return {
     ops: [
       { op: 'add_opening', opening: rectOpening(opening, bounds) },
-      { op: 'add_board', board: panelBoard(door, template, panel, opening, size) },
+      { op: 'add_board', board: panelBoard(door, template, panel, opening, size, like) },
     ],
     section: { id: id ?? door.ids('sec_'), split: null, fill: { kind: 'panel', board: panel, opening } },
   }
+}
+
+// The panel a new section at `at` in a split is made like (R41b): the panel of the nearest section
+// the split keeps whose opening will be the new one's size (`sizes`, by place in the split after
+// the edit; `kept`, each kept section with its place), the lower on a tie; null when none is.
+// A split made fresh (splitOps: splitSection, sameInSiblings) keeps no section, so its panels are
+// all made for their own size (R13).
+function keptLike(door: Door, kept: { section: Section; at: number }[], sizes: [number, number][], at: number): Board | null {
+  const same = (p: [number, number], q: [number, number]) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6
+  const near = kept
+    .filter((k) => k.section.fill?.kind === 'panel' && sizes[k.at] && same(sizes[k.at], sizes[at]))
+    .sort((p, q) => Math.abs(p.at - at) - Math.abs(q.at - at) || p.at - q.at)
+  const fill = near[0]?.section.fill
+  return (fill && door.boards.get(fill.board)) ?? null
 }
 
 // ── Taking parts out ─────────────────────────────────────────────────────────
@@ -556,12 +588,17 @@ export function setSplitCount(
   ops.push(...goneSections.flatMap(clearOps), ...goneDividers.map((id): Op => ({ op: 'remove_board', id })))
   const removedAt = ops.length
 
-  // New sections between the edge section and the dividers that stay.
+  // New sections between the edge section and the dividers that stay, each made like a kept
+  // panel its size (keptLike).
   const panel = panelTemplate(door, place.section)
   const sizes = sectionSizes(door, bounds, split.dir, count, width.value, spacing)
+  const kept = low
+    ? s.map((section, k) => ({ section, at: k === 0 ? 0 : k + count - n }))
+    : s.map((section, k) => ({ section, at: k === n ? count : k }))
   const added = Array.from({ length: Math.max(0, count - n) }, (_, i) => {
     const at = low ? 1 + i : n + i
-    const made = newSection(door, panel, childBounds(bounds, { dir: split.dir, dividers }, at), sizes[at])
+    const like = keptLike(door, kept, sizes, at)
+    const made = newSection(door, panel, childBounds(bounds, { dir: split.dir, dividers }, at), sizes[at], undefined, like)
     ops.push(...made.ops)
     return made.section
   })

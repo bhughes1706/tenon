@@ -53,18 +53,19 @@ describe('describeChanges: the door the screen changes', () => {
   })
 
   it('a third middle rail: more rails, narrower panels', () => {
-    // The new panel is made as a new split makes one (its glue-up the shop's), so it is a row of its own.
+    // The new panel's opening is the kept panels' size, so it is made like them, their grain and
+    // strips (R41b): the four panels are one row.
     expect(changes(base, withMids(base, 3))).toEqual([
       'Intermediate rail 3 / Intermediate rail 2 / Intermediate rail 1: 3 now (was 2)',
-      'Panel: 13 5/16″ wide (was 19 1/32″)',
-      'Panel, row 2 from the top: added',
+      'Panel: 4 now (was 3), 13 5/16″ wide (was 19 1/32″)',
     ])
   })
 
   it('the last middle rail removed: the panel changes, the rail is gone', () => {
     const one = withMids(base, 1)
     const none = change(one, removeSplit(one, 'blk_three_panel_1', 'sec_three_panel_1'))
-    // The one panel left is made as a new one is, its grain up the door.
+    // The one panel left is made as a new one is, its grain along its longer side, up the door
+    // (R41c; R13, R31).
     expect(changes(one, none)).toEqual([
       'Panel: 1 now (was 2), 65 7/8″ long (was 32 7/8″), 32 1/2″ wide (was 30 9/16″)',
       'Intermediate rail: gone',

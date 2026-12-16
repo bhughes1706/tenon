@@ -529,6 +529,75 @@ describe('setSplitCount', () => {
     expect(blockOf(d).root.split!.dividers).toEqual([split.dividers[1]])
     expect(sectionAt(d, 0).fill?.board).toBe(bottom.fill!.board)
   })
+
+  // R41b: a panel a split edit makes with the same opening as a panel the split keeps is made like
+  // it, its turn and its strips; any other new panel takes its grain along its longer side and the
+  // shop's glue-up for its width (R13). The kept panels keep theirs.
+  const stepStrips = (m: Model): Op[] =>
+    panels(m).map((p): Op => ({ op: 'update_board', id: p.id, patch: { glue_up: { ...p.glue_up!, strips: p.glue_up!.strips + 1 } } }))
+  const turnUp = (m: Model): Op[] =>
+    panels(m).map((p): Op => ({ op: 'update_board', id: p.id, patch: { transform: { pos: [...p.transform.pos], rot: [0, 0, 90] } } }))
+  const panelRows = (m: Model) => {
+    const ids = new Set(panels(m).map((p) => p.id))
+    return generateCutlist(m, OPTS).rows.filter((r) => r.boardIds.some((id) => ids.has(id)))
+  }
+
+  it('the pocket door, its strips stepped, then one more middle rail: four panels alike, one cut row', () => {
+    const { m, ids, blk, root } = door(POCKET, 'r')
+    let d = edit(m, splitSection(m, blk, root, 'rails', 2, shop, ids))
+    const strips = panels(d)[0].glue_up!.strips + 1
+    d = edit(d, stepStrips(d))
+    d = edit(d, setSplitCount(d, blk, root, 3, shop, ids))
+    const four = panels(d)
+    expect(four).toHaveLength(4)
+    for (const p of four) {
+      expect(p.glue_up).toEqual({ ...four[0].glue_up, strips })
+      expect(p.transform.rot).toEqual(four[0].transform.rot)
+    }
+    // One row: the four panels' strips, each glued up from `strips`.
+    expect(panelRows(d)).toHaveLength(1)
+    expect(panelRows(d)[0].boardIds).toHaveLength(4)
+    expect(panelRows(d)[0].qty).toBe(4 * strips)
+  })
+
+  it('turned up the door too: the new panel takes the turn', () => {
+    const { m, ids, blk, root } = door(POCKET, 'u')
+    let d = edit(m, splitSection(m, blk, root, 'rails', 2, shop, ids))
+    d = edit(d, [...stepStrips(d), ...turnUp(d)])
+    d = edit(d, setSplitCount(d, blk, root, 3, shop, ids))
+    for (const p of panels(d)) {
+      expect(p.transform.rot).toEqual([0, 0, 90])
+      expect(p.glue_up).toEqual(panels(d)[0].glue_up)
+    }
+    expect(panelRows(d)).toHaveLength(1)
+  })
+
+  it('a new panel no kept panel matches in size takes its own grain and strips', () => {
+    const { m, ids, blk, root } = door(POCKET, 'v')
+    let d = edit(m, splitSection(m, blk, root, 'rails', 2, shop, ids))
+    const spacing = { kind: 'graduated', step: 1, from: 'max' } as const
+    const split = blockOf(d).root.split!
+    d = change(d, [
+      ...split.dividers.map((id): Op => {
+        const p = board(d, id).place
+        if (p?.kind !== 'axes' || p.y.rule !== 'divide') throw new Error('a divided rail')
+        return { op: 'set_placement', id, place: { ...p, y: { ...p.y, spacing } } }
+      }),
+      { op: 'set_block', block: { ...blockOf(d), root: { ...blockOf(d).root, split: { ...split, spacing } } } },
+    ])
+    const kept = new Set(panels(d).map((p) => p.id))
+    const before = new Map(panels(d).map((p) => [p.id, p.glue_up]))
+    d = edit(d, stepStrips(d))
+    d = edit(d, setSplitCount(d, blk, root, 3, shop, ids))
+    const made = panels(d).filter((p) => !kept.has(p.id))
+    expect(made).toHaveLength(1)
+    const [across, up] = [made[0].dims.l, made[0].dims.w]
+    expect(across).toBeGreaterThan(up)
+    expect(made[0].transform.rot).toEqual([0, 0, 0])
+    expect(made[0].glue_up).toEqual({ max_strip_width: 5.5, strips: Math.ceil(up / 5.5) })
+    // The kept panels keep the strips stepped.
+    for (const p of panels(d).filter((q) => kept.has(q.id))) expect(p.glue_up!.strips).toBe(before.get(p.id)!.strips + 1)
+  })
 })
 
 describe('removeSplit', () => {

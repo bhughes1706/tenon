@@ -92,7 +92,8 @@ describe('numberOps', () => {
     const m = starter('Three-panel door')
     const ops = numberOps(m, 'stile_w', 4.5)
     expect(ops).toEqual([{ op: 'set_number', name: 'stile_w', value: 4.5 }])
-    // 42 − 2 × 4 1/2, and the tenon length follows the stile (0.6 of it, down to 1/16″): 2 11/16″ an end.
+    // 42 − 2 × 4 1/2, and the tenon length follows the stile (0.6 of it, down to 1/16″): 2 11/16″ an
+    // end. Its How I build rule, by design (R41a).
     expect(board(change(m, ops), 'brd_three_panel_3').dims.l).toBe(38.375)
   })
 })

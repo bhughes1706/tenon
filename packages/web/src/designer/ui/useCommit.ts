@@ -101,25 +101,35 @@ export interface DoorEditOpts {
   toast?: string | ((ops: Op[]) => string | undefined) // said once saved; a function is given the batch
 }
 
-// A choice on the door as it is when it is made: `build` says what changes, from the latest model
-// and its door (one click after another each see the one before), and the batch goes through
-// useCommit. True when the engine on this side took the batch; false when there was nothing to
-// change (no batch is sent, so no undo step), no door, or the engine refused (its refusal is on
-// screen), so a caller that goes on to open something can tell.
-export function useDoorEdit(): (build: (model: Model, door: Door) => Op[], opts?: DoorEditOpts) => boolean {
+// An edit's batch through useCommit, the one place that tells whether the engine took it (the
+// door edits here, the layout edits in useBlockEdit). True when the engine on this side took the
+// batch; false when there was nothing to change (no batch is sent, so no undo step) or the engine
+// refused (its refusal is on screen), so a caller that goes on to open something can tell.
+export function useSendBatch(): (ops: Op[], opts?: DoorEditOpts) => boolean {
   const commit = useCommit()
-  const cutOpts = useCutlistOpts()
   return useCallback(
-    (build, { key, toast } = {}) => {
-      const now = designerData(useModelStore.getState().model, cutOpts)
-      if (!now.model || !now.door) return false
-      const ops = build(now.model, now.door)
+    (ops, { key, toast } = {}) => {
       if (ops.length === 0) return false
       const n = useModelStore.getState().commit.n
       void commit(ops, { key, toast: typeof toast === 'function' ? toast(ops) : toast })
       return useModelStore.getState().commit.n !== n // dispatch checks and applies before it returns
     },
-    [commit, cutOpts],
+    [commit],
+  )
+}
+
+// A choice on the door as it is when it is made: `build` says what changes, from the latest model
+// and its door (one click after another each see the one before), and the batch goes out through
+// useSendBatch. False as well when there is no door.
+export function useDoorEdit(): (build: (model: Model, door: Door) => Op[], opts?: DoorEditOpts) => boolean {
+  const send = useSendBatch()
+  const cutOpts = useCutlistOpts()
+  return useCallback(
+    (build, opts) => {
+      const now = designerData(useModelStore.getState().model, cutOpts)
+      return now.model && now.door ? send(build(now.model, now.door), opts) : false
+    },
+    [send, cutOpts],
   )
 }
 
