@@ -335,15 +335,16 @@ export type SectionBounds = { left: string; right: string; bottom: string; top: 
 // is, one for each split from the root down.
 export type SectionPlace = { section: Section; parent: Section | null; index: number; bounds: SectionBounds; words: string[] }
 
-// Where child k of a split sits among n, from the low coordinate.
+// Where child k of a split sits among n, from the low coordinate: "upper section", "left section";
+// past three, "row 2 from the top", "column 1 from the left".
 function placeWord(dir: 'rails' | 'mullions', k: number, n: number): string {
   if (dir === 'rails') {
-    if (n === 2) return ['lower', 'upper'][k]
-    if (n === 3) return ['bottom', 'middle', 'top'][k]
+    if (n === 2) return `${['lower', 'upper'][k]} section`
+    if (n === 3) return `${['bottom', 'middle', 'top'][k]} section`
     return `row ${n - k} from the top`
   }
-  if (n === 2) return ['left', 'right'][k]
-  if (n === 3) return ['left', 'middle', 'right'][k]
+  if (n === 2) return `${['left', 'right'][k]} section`
+  if (n === 3) return `${['left', 'middle', 'right'][k]} section`
   return `column ${k + 1} from the left`
 }
 
@@ -363,7 +364,7 @@ export function sectionPlaces(block: FrameBlock): SectionPlace[] {
       const lo = split.dividers[k - 1] ?? (rails ? bounds.bottom : bounds.left)
       const hi = split.dividers[k] ?? (rails ? bounds.top : bounds.right)
       const inner = rails ? { ...bounds, bottom: lo, top: hi } : { ...bounds, left: lo, right: hi }
-      visit(child, section, k, inner, [...words, `${placeWord(split.dir, k, n)} section`])
+      visit(child, section, k, inner, [...words, placeWord(split.dir, k, n)])
     })
   }
   visit(block.root, null, 0, { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }, [])
@@ -391,8 +392,8 @@ export function sectionBounds(block: FrameBlock, id: string): SectionBounds {
   return p.bounds
 }
 
-// Where a section is, in words, from the outside in: "top section", "left section, upper section";
-// "" for the root. Throws for a section the block doesn't have.
+// Where a section is, in words, from the outside in: "top section", "left section, upper section",
+// "row 2 from the top"; "" for the root. Throws for a section the block doesn't have.
 export function sectionWords(block: FrameBlock, sectionId: string): string {
   const p = placeOf(block, sectionId)
   if (!p) throw noSection(block, sectionId)

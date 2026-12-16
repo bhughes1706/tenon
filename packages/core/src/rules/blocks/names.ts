@@ -22,10 +22,12 @@ const EPS = 1e-9
 //     stile" and the other the "Lock stile";
 //   - rails: "Top rail" and "Bottom rail";
 //   - rail dividers: on a door taller than 60″, "Lock rail" when centred 30″–42″ from the bottom,
-//     else "Intermediate rail"; on a shorter door, "Middle rail". Several of one name are numbered
+//     else "Intermediate rail"; on a shorter door, "Middle rail", with the section words of its
+//     split when it is nested: "Middle rail, left section". A lock or intermediate rail takes its
+//     section words only when another shares its name. Rails that still share a name are numbered
 //     from the top: "Middle rail 1";
-//   - mullions: "Mullion", numbered from the left when a split has several, with the section words
-//     of their split when the door has more than one mullion split: "Mullion, top section";
+//   - mullions: "Mullion" (all of a split alike, so the cut list can say "Mullion ×3"), with the
+//     section words of their split when the door has more than one mullion split: "Mullion, top section";
 //   - fills: "Panel", "Glass" and "Glass stop", with their section's words when the door has more
 //     than one of that kind: "Panel, upper section".
 // A slab block's board is the "Door".
@@ -39,8 +41,8 @@ export function partNames(model: Model, block: Block): Record<string, string> {
   return names
 }
 
-// The names a frame's parts take from where they are. A renamed divider is left out of the
-// numbering: the others are numbered as if it weren't there.
+// The names a frame's parts take from where they are. A renamed rail is left out of the sharing
+// and the numbering: the others are named as if it weren't there.
 function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Record<string, string> {
   const names: Record<string, string> = {}
   const boards = new Map(model.boards.map((b) => [b.id, b]))
@@ -65,7 +67,8 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
   // Where a board stands: its centre, from the evaluated model.
   const centre = (id: string, axis: 0 | 1): number => boards.get(id)?.transform.pos[axis] ?? 0
   const passage = (model.piece?.size[1] ?? 0) > PASSAGE_HEIGHT
-  const rails: string[] = []
+  // Each rail divider not renamed: its name before any words, and the words of its split's section.
+  const rails: { id: string; base: string; words: string[] }[] = []
 
   for (const { section, words } of places) {
     const split = section.split
@@ -73,17 +76,13 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
       for (const id of split.dividers) {
         const y = centre(id, 1)
         const lock = y >= LOCK_RAIL[0] - EPS && y <= LOCK_RAIL[1] + EPS
-        names[id] = passage ? (lock ? 'Lock rail' : 'Intermediate rail') : 'Middle rail'
-        if (!renamed.has(id)) rails.push(id)
+        const base = passage ? (lock ? 'Lock rail' : 'Intermediate rail') : 'Middle rail'
+        names[id] = base
+        if (!renamed.has(id)) rails.push({ id, base, words })
       }
     }
     if (split?.dir === 'mullions') {
-      // Left to right: a split's dividers are listed from the low coordinate.
-      const own = split.dividers.filter((id) => !renamed.has(id))
-      for (const id of split.dividers) {
-        const k = own.indexOf(id)
-        names[id] = withWords(own.length > 1 && k >= 0 ? `Mullion ${k + 1}` : 'Mullion', words, mullionGroups > 1)
-      }
+      for (const id of split.dividers) names[id] = withWords('Mullion', words, mullionGroups > 1)
     }
     const fill = section.fill
     if (fill?.kind === 'panel') names[fill.board] = withWords('Panel', words, fills.panel > 1)
@@ -93,16 +92,29 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
     }
   }
 
-  // Rails that share a name are numbered from the top (left to right at one height).
-  const shared = new Map<string, number>()
-  for (const id of rails) shared.set(names[id], (shared.get(names[id]) ?? 0) + 1)
+  // A nested middle rail says its section; a lock or intermediate rail only when another shares its
+  // name. Rails whose names are still shared are then numbered from the top (left to right at one
+  // height), the number after the rail: "Middle rail 1, left section".
+  const tally = (texts: string[]): Map<string, number> => {
+    const n = new Map<string, number>()
+    for (const t of texts) n.set(t, (n.get(t) ?? 0) + 1)
+    return n
+  }
+  const bases = tally(rails.map((r) => r.base))
+  const said = rails.map((r) => ({ ...r, words: r.base === 'Middle rail' || bases.get(r.base)! > 1 ? r.words : [] }))
+  const full = (r: { base: string; words: string[] }, n?: number): string =>
+    withWords(n === undefined ? r.base : `${r.base} ${n}`, r.words, true)
+  const shared = tally(said.map((r) => full(r)))
   const counted = new Map<string, number>()
-  const fromTop = [...rails].sort((p, q) => centre(q, 1) - centre(p, 1) || centre(p, 0) - centre(q, 0))
-  for (const id of fromTop) {
-    const text = names[id]
-    if (shared.get(text)! < 2) continue
+  const fromTop = [...said].sort((p, q) => centre(q.id, 1) - centre(p.id, 1) || centre(p.id, 0) - centre(q.id, 0))
+  for (const r of fromTop) {
+    const text = full(r)
+    if (shared.get(text)! < 2) {
+      names[r.id] = text
+      continue
+    }
     counted.set(text, (counted.get(text) ?? 0) + 1)
-    names[id] = `${text} ${counted.get(text)}`
+    names[r.id] = full(r, counted.get(text))
   }
   return names
 }

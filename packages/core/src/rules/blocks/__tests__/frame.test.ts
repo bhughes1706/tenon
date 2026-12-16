@@ -252,7 +252,13 @@ describe('makeFrameDoorOps', () => {
     const tiny = makeFrameDoorOps({ ...SHAKER, size: [4, 30, 0.75] }, SHOP_DEFAULTS, seqIds('tiny'))
     const v = validateOps(tiny, makeEmptyModel('mdl_t', 'T'))
     expect(v.ok).toBe(false)
-    expect(v.errors.join(' ')).toMatch(/RULE_/)
+    expect(v.errors).toEqual(
+      ['Top rail', 'Bottom rail'].map(
+        (rail) =>
+          `RULE_SPAN_TOO_SHORT: ${rail} has no room between Left stile's right edge (2 1/4″) and Right stile's left edge ` +
+          `(1 3/4″). Make Left stile and Right stile narrower, or make the piece wider.`,
+      ),
+    )
   })
 })
 

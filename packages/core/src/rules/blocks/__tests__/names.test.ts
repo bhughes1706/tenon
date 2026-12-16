@@ -135,7 +135,7 @@ describe('part names', () => {
     expect(nameOf(at36, blockOf(at36).root.split!.dividers[0])).toBe('Middle rail')
   })
 
-  it('mullions: one group says no section, several are numbered from the left, two groups say their section', () => {
+  it('mullions: one group says no section, several share one name, two groups say their section', () => {
     const { m, ids } = door(CABINET)
     const root = blockOf(m).root.id
     const one = split(m, root, 'mullions', 1, ids)
@@ -144,7 +144,8 @@ describe('part names', () => {
     expect(nameOf(one, sectionAt(one, 1).fill!.board)).toBe('Panel, right section')
 
     const two = split(m, root, 'mullions', 2, seqIds('two'))
-    expect(blockOf(two).root.split!.dividers.map((id) => nameOf(two, id))).toEqual(['Mullion 1', 'Mullion 2'])
+    // All of one split alike, so the cut list can say "Mullion ×2".
+    expect(blockOf(two).root.split!.dividers.map((id) => nameOf(two, id))).toEqual(['Mullion', 'Mullion'])
     expect([0, 1, 2].map((k) => nameOf(two, sectionAt(two, k).fill!.board))).toEqual([
       'Panel, left section',
       'Panel, middle section',
@@ -165,6 +166,39 @@ describe('part names', () => {
     // The rails keep theirs.
     expect(blockOf(both).root.split!.dividers.map((id) => nameOf(both, id))).toEqual(['Middle rail 2', 'Middle rail 1'])
     expect(names(both).filter((n) => n.startsWith('Panel'))).toHaveLength(5)
+  })
+
+  it('a nested middle rail says its section; a lock rail only when another shares its name', () => {
+    // A rail in each column of a two-panel cabinet door, at one height.
+    const { m, ids } = door(CABINET)
+    const columns = split(m, blockOf(m).root.id, 'mullions', 1, ids)
+    const left = sectionAt(columns, 0).id
+    const right = sectionAt(columns, 1).id
+    const one = split(columns, left, 'rails', 1, seqIds('c1'))
+    const railOf = (x: Model, section: string, k = 0) => findSection(blockOf(x), section)!.section.split!.dividers[k]
+    expect(nameOf(one, railOf(one, left))).toBe('Middle rail, left section')
+    const both = split(one, right, 'rails', 1, seqIds('c2'))
+    expect([nameOf(both, railOf(both, left)), nameOf(both, railOf(both, right))]).toEqual([
+      'Middle rail, left section',
+      'Middle rail, right section',
+    ])
+    // Two in one column still share a name with their section: numbered from the top.
+    const two = split(columns, left, 'rails', 2, seqIds('c3'))
+    expect([nameOf(two, railOf(two, left, 1)), nameOf(two, railOf(two, left, 0))]).toEqual([
+      'Middle rail 1, left section',
+      'Middle rail 2, left section',
+    ])
+
+    // On a passage door the rails in each column, centred 41 3/4″ up, are lock rails: alone, a lock
+    // rail needs no section; two of them say theirs.
+    const passage = door(PASSAGE, 'p')
+    const cols = split(passage.m, blockOf(passage.m).root.id, 'mullions', 1, passage.ids)
+    const [l, r] = [sectionAt(cols, 0).id, sectionAt(cols, 1).id]
+    const lone = split(cols, l, 'rails', 1, seqIds('p1'))
+    expect(lone.boards.find((b) => b.id === railOf(lone, l))!.transform.pos[1]).toBe(41.75)
+    expect(nameOf(lone, railOf(lone, l))).toBe('Lock rail')
+    const pair = split(lone, r, 'rails', 1, seqIds('p2'))
+    expect([nameOf(pair, railOf(pair, l)), nameOf(pair, railOf(pair, r))]).toEqual(['Lock rail, left section', 'Lock rail, right section'])
   })
 
   it('glass and its stops, with their section when there is more than one', () => {
@@ -233,18 +267,18 @@ describe('part names', () => {
     expect(words(split(m, root, 'rails', 1, seqIds('w1')))).toEqual(['lower section', 'upper section'])
     expect(words(split(m, root, 'rails', 2, seqIds('w2')))).toEqual(['bottom section', 'middle section', 'top section'])
     expect(words(split(m, root, 'rails', 3, seqIds('w3')))).toEqual([
-      'row 4 from the top section',
-      'row 3 from the top section',
-      'row 2 from the top section',
-      'row 1 from the top section',
+      'row 4 from the top',
+      'row 3 from the top',
+      'row 2 from the top',
+      'row 1 from the top',
     ])
     expect(words(split(m, root, 'mullions', 1, seqIds('w4')))).toEqual(['left section', 'right section'])
     expect(words(split(m, root, 'mullions', 2, seqIds('w5')))).toEqual(['left section', 'middle section', 'right section'])
     expect(words(split(m, root, 'mullions', 3, seqIds('w6')))).toEqual([
-      'column 1 from the left section',
-      'column 2 from the left section',
-      'column 3 from the left section',
-      'column 4 from the left section',
+      'column 1 from the left',
+      'column 2 from the left',
+      'column 3 from the left',
+      'column 4 from the left',
     ])
     // Nested: a mullion in the top of three rows.
     const rows = split(m, root, 'rails', 2, ids)
