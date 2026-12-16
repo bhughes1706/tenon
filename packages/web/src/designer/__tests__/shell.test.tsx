@@ -187,6 +187,38 @@ describe('routes', () => {
   })
 })
 
+describe('a piece that will not load', () => {
+  it('a deleted piece says so, with no door drawn and no save line', async () => {
+    renderScreen(pocket(), { path: '/designer/mdl_gone' })
+
+    expect(await within(await screen.findByRole('region', { name: 'The door' }, { timeout: 5000 })).findByText(
+      'This piece was deleted.',
+    )).toBeTruthy()
+    expect(stage().querySelector('svg.draw')).toBeNull()
+    expect(within(banner()).queryByText(/Saved|Not saved/)).toBeNull()
+  })
+
+  it('a tab to a door deleted meanwhile leaves nothing of the last door on screen, and an edit goes nowhere', async () => {
+    const { user, api } = await openPocket() // the closet door is in the job, but not on the server
+    const before = store().model!
+
+    await user.click(within(tabs()).getByRole('button', { name: 'Closet door' }))
+
+    expect(await within(stage()).findByText('This piece was deleted.')).toBeTruthy()
+    expect(stage().querySelector('svg.draw')).toBeNull()
+    expect(store().model).toBeNull()
+    // The open tab is named for the closet door, not for the pocket door before it.
+    const open = within(tabs()).getByRole('button', { name: 'Closet door' })
+    expect(open.getAttribute('aria-current')).toBe('true')
+    expect(within(banner()).queryByText(/Saved|Not saved/)).toBeNull()
+
+    let ok: boolean | undefined
+    await act(async () => void (ok = await store().dispatch(numberOps(before, 'size.0', 36))))
+    expect(ok).toBe(false)
+    expect(api.applyModelOps).not.toHaveBeenCalled()
+  })
+})
+
 describe('an empty piece', () => {
   it('the stage says so and offers the Doors shelf', async () => {
     const { user } = renderScreen(makeEmptyModel('mdl_new', 'Untitled'))

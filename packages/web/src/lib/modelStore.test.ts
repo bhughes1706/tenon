@@ -16,6 +16,9 @@ const store = () => useModelStore.getState()
 type UndoEntry = ReturnType<typeof store>['undoStack'][number]
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+// A starter door saved as the piece `id`: the server keeps a piece's doc under its own id.
+// Doors from the same starter share their board ids, and both start at the same rev.
+const door = (id: string, name: Parameters<typeof starter>[0] = 'Three-panel door'): Model => ({ ...starter(name), id })
 const stileW = (m: Model | null) => m?.piece?.numbers.find((n) => n.name === 'stile_w')?.value
 const setStile = (value: number): Op[] => [{ op: 'set_number', name: 'stile_w', value }]
 const entry = (from: number, to: number): UndoEntry => ({ forward: setStile(to), inverse: setStile(from) })
@@ -29,7 +32,7 @@ function fakeServer(pieces: Record<string, Model>): Map<string, Model> {
   const docs = new Map(Object.entries(pieces).map(([id, m]) => [id, clone(m)]))
   const row = (id: string) => {
     const doc = docs.get(id)
-    if (!doc) throw new Error(`model ${id}: 404`)
+    if (!doc) throw Object.assign(new Error(`model ${id}: 404`), { status: 404 })
     return { id, job_id: null, name: doc.name, rev: doc.rev, doc: clone(doc), thumbnail: null, created_at: '', updated_at: '' }
   }
   fetchRow.mockImplementation(async (id) => row(id))
@@ -62,7 +65,7 @@ afterEach(() => {
 
 describe('dispatch validates on the client first', () => {
   it('refuses a batch the engine refuses: nothing posted, the model unchanged, the refusal kept', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const earlier = entry(5, 5.25)
     useModelStore.setState({ modelId: 'mdl_a', model, undoStack: [earlier] })
 
@@ -81,7 +84,7 @@ describe('dispatch validates on the client first', () => {
   })
 
   it('numbers each refusal, and dismissRefusal clears it and its copy in error', async () => {
-    useModelStore.setState({ modelId: 'mdl_a', model: starter('Three-panel door') })
+    useModelStore.setState({ modelId: 'mdl_a', model: door('mdl_a') })
     await store().dispatch(setStile(22))
     const first = store().refusal!.n
     await store().dispatch(setStile(22))
@@ -93,7 +96,7 @@ describe('dispatch validates on the client first', () => {
   })
 
   it('posts an accepted batch as the engine normalised it, with one undo step, as an edit', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     fakeServer({ mdl_a: model })
     useModelStore.setState({ modelId: 'mdl_a', model, refusal: { errors: ['earlier'], ruleErrors: [], n: 1 } })
     const id = makeBoardId()
@@ -119,7 +122,7 @@ describe('dispatch validates on the client first', () => {
 describe('posts run one at a time, in order', () => {
   it('five rapid edits: five posts in order, each on the model before it, five undo steps', async () => {
     vi.useFakeTimers()
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     let inFlight = 0
     let most = 0
     post.mockImplementation((_id, expectedRev) => {
@@ -151,7 +154,7 @@ describe('posts run one at a time, in order', () => {
   })
 
   it('a refused post drops the posts queued behind it: they were built on the edit it lost', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const docs = fakeServer({ mdl_a: model })
     const serverSays = turnedDown(1, ['RULE_BAD_COUNT: no'], [{ code: 'RULE_BAD_COUNT', msg: 'no' }])
     post.mockResolvedValueOnce(serverSays)
@@ -169,7 +172,7 @@ describe('posts run one at a time, in order', () => {
 
 describe('when the server turns a post down', () => {
   it('a 422 after the client accepted: reloads the server model, keeps its refusal, clears history', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const server = clone(model)
     const ruleErrors: RuleError[] = [{ code: 'RULE_BAD_COUNT', msg: 'Middle rails must be a whole number.' }]
     post.mockResolvedValue(turnedDown(1, ['RULE_BAD_COUNT: Middle rails must be a whole number.'], ruleErrors))
@@ -190,7 +193,7 @@ describe('when the server turns a post down', () => {
   })
 
   it('a 409: reloads the server model, clears history and says so', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const server = { ...change(model, setStile(6)), rev: 4 }
     post.mockResolvedValue(turnedDown(4, ['rev conflict: you sent expected_rev 1 but the model is now at rev 4']))
     refetch.mockResolvedValue(server)
@@ -211,7 +214,7 @@ describe('when the server turns a post down', () => {
 
   it('a 404 body: no TypeError, the piece is said to be deleted', async () => {
     post.mockResolvedValue({ error: 'not found' } as unknown as OpResult)
-    useModelStore.setState({ modelId: 'mdl_a', model: starter('Three-panel door') })
+    useModelStore.setState({ modelId: 'mdl_a', model: door('mdl_a') })
 
     const ok = await store().dispatch(setStile(5.25))
 
@@ -222,7 +225,7 @@ describe('when the server turns a post down', () => {
   })
 
   it('any other body that is not an OpResult (a 500): reloads the server model with the server’s words', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const server = clone(model)
     post.mockResolvedValue({ error: 'FOREIGN KEY constraint failed' } as unknown as OpResult)
     refetch.mockResolvedValue(server)
@@ -242,7 +245,7 @@ describe('when the server turns a post down', () => {
   })
 
   it('a network failure: reloads the server model, says why, clears history', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const server = clone(model)
     post.mockRejectedValue(new Error('Failed to fetch'))
     refetch.mockResolvedValue(server)
@@ -259,7 +262,7 @@ describe('when the server turns a post down', () => {
 
 describe('undo and redo', () => {
   it('go through the same post queue and mark the commit undo / redo', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     fakeServer({ mdl_a: model })
     useModelStore.setState({ modelId: 'mdl_a', model })
     await store().dispatch(setStile(5.25))
@@ -280,7 +283,7 @@ describe('undo and redo', () => {
   })
 
   it('keeps at most 80 steps on each stack', async () => {
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     fakeServer({ mdl_a: model })
     const old = Array.from({ length: 80 }, (_, i) => entry(5, 5 + (i + 1) / 64))
     useModelStore.setState({ modelId: 'mdl_a', model, undoStack: old })
@@ -300,7 +303,7 @@ describe('undo and redo', () => {
 
 describe('history per piece', () => {
   it('gives a piece its history back when it is opened again at the same rev', async () => {
-    fakeServer({ mdl_a: starter('Three-panel door'), mdl_b: starter('Slab door') })
+    fakeServer({ mdl_a: door('mdl_a'), mdl_b: door('mdl_b', 'Slab door') })
     await store().load('mdl_a')
     expect(store().commit.kind).toBe('load')
     await store().dispatch(setStile(5.25))
@@ -322,7 +325,7 @@ describe('history per piece', () => {
   })
 
   it('does not give it back when the piece moved on while it was closed', async () => {
-    const docs = fakeServer({ mdl_a: starter('Three-panel door'), mdl_b: starter('Slab door') })
+    const docs = fakeServer({ mdl_a: door('mdl_a'), mdl_b: door('mdl_b', 'Slab door') })
     await store().load('mdl_a')
     await store().dispatch(setStile(5.25))
     await store().dispatch(setStile(5.5))
@@ -337,7 +340,7 @@ describe('history per piece', () => {
   })
 
   it('reads a piece left with posts on their way once they have landed; another piece does not wait', async () => {
-    const docs = fakeServer({ mdl_a: starter('Three-panel door'), mdl_b: starter('Slab door') })
+    const docs = fakeServer({ mdl_a: door('mdl_a'), mdl_b: door('mdl_b', 'Slab door') })
     const answer = post.getMockImplementation()!
     post.mockImplementation((...args) => new Promise((resolve) => setTimeout(() => resolve(answer(...args)), 10)))
     await store().load('mdl_a')
@@ -352,6 +355,64 @@ describe('history per piece', () => {
     expect(stileW(docs.get('mdl_a')!)).toBe(5.5)
     expect(stileW(store().model)).toBe(5.5)
     expect(store().undoStack).toHaveLength(2)
+  })
+})
+
+describe('a load that fails', () => {
+  // fetchModelRow's error for a status the server answered with.
+  const failed = (id: string, status: number) => Object.assign(new Error(`model ${id}: ${status}`), { status })
+
+  it('leaves no model on screen: an edit posts nothing, and no history is filed under the piece', async () => {
+    // Two doors from the same starter: the same board ids, the same rev. A post of A's edit to B
+    // would be taken.
+    fakeServer({ mdl_a: door('mdl_a'), mdl_b: door('mdl_b') })
+    await store().load('mdl_a')
+    await store().dispatch(setStile(5.25))
+    const undo = store().undoStack
+    expect(undo).toHaveLength(1)
+    fetchRow.mockRejectedValueOnce(failed('mdl_b', 500))
+
+    await store().load('mdl_b')
+
+    expect(store().modelId).toBe('mdl_b')
+    expect(store().model).toBeNull()
+    expect(store().loading).toBe(false)
+    expect(store().undoStack).toEqual([])
+    expect(store().redoStack).toEqual([])
+    expect(store().error).toBe('model mdl_b: 500')
+
+    post.mockClear()
+    expect(await store().dispatch(setStile(5.5))).toBe(false)
+    await store().undo()
+    expect(post).not.toHaveBeenCalled()
+    expect(store().model).toBeNull()
+
+    // Leaving B files nothing under it; A still has its own history.
+    await store().load('mdl_a')
+    expect(store().histories).not.toHaveProperty('mdl_b')
+    expect(store().undoStack).toEqual(undo)
+  })
+
+  it('a 404 says the piece was deleted', async () => {
+    fakeServer({ mdl_a: door('mdl_a') })
+    await store().load('mdl_a')
+    fetchRow.mockRejectedValueOnce(failed('mdl_b', 404))
+
+    await store().load('mdl_b')
+
+    expect(store().model).toBeNull()
+    expect(store().error).toBe('This piece was deleted.')
+  })
+
+  it('a model that is not the open piece takes no edit and files no history', async () => {
+    fakeServer({ mdl_a: door('mdl_a'), mdl_b: door('mdl_b') })
+    useModelStore.setState({ modelId: 'mdl_b', model: door('mdl_a'), undoStack: [entry(5, 5.25)] })
+
+    expect(await store().dispatch(setStile(5.5))).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+
+    await store().load('mdl_a')
+    expect(store().histories).not.toHaveProperty('mdl_b')
   })
 })
 
@@ -381,7 +442,7 @@ class FakeEventSource {
 describe('connectEvents', () => {
   it('a model_changed from another writer refreshes the model as a remote commit', async () => {
     vi.stubGlobal('EventSource', FakeEventSource)
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     const theirs = change(model, setStile(6))
     refetch.mockResolvedValue(theirs)
     useModelStore.setState({ modelId: 'mdl_a', model, undoStack: [entry(4.75, 5)] })
@@ -405,7 +466,7 @@ describe('connectEvents', () => {
 
   it('ignores model_changed while this window’s posts are still on their way', async () => {
     vi.stubGlobal('EventSource', FakeEventSource)
-    const model = starter('Three-panel door')
+    const model = door('mdl_a')
     let answer!: (r: OpResult) => void
     post.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
     useModelStore.setState({ modelId: 'mdl_a', model })

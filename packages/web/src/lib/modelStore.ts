@@ -57,6 +57,9 @@ export type CommitKind = 'edit' | 'undo' | 'redo' | 'load' | 'remote'
 export const EXTERNAL_TOAST = 'Model updated externally — undo history cleared'
 export const RECONNECTED_TOAST = 'Reconnected — model refreshed'
 
+// `error` for a piece the server no longer has: a read or a post of it answered 404.
+export const DELETED_ERROR = 'This piece was deleted.'
+
 interface ModelState {
   modelId: string | null
   model: Model | null
@@ -231,13 +234,15 @@ export const useModelStore = create<ModelState>((set, get) => {
   // Validates `ops` against the model on screen, as the server will, and applies the batch the
   // engine hands back (defaults filled in) — that is also what gets posted. `stacks` gives the
   // undo/redo change for the batch as applied. Refused: the refusal is kept and nothing changes.
+  // A model that is not the open piece's (any slip that left one piece's on screen under another's
+  // id) takes no edit: it would be checked against one piece and posted to the other.
   function commitLocal(
     ops: Op[],
     kind: 'edit' | 'undo' | 'redo',
     stacks: (applied: Op[], before: Model) => Partial<ModelState>,
   ): Promise<boolean> {
     const { modelId, model: before, loading } = get()
-    if (!modelId || !before || loading) return Promise.resolve(false)
+    if (!modelId || !before || loading || before.id !== modelId) return Promise.resolve(false)
     const v = validateOps(ops, before)
     if (!v.ok) {
       set({ refusal: refusalOf(v.errors, v.rule_errors), error: joined(v.errors) })
@@ -292,7 +297,7 @@ export const useModelStore = create<ModelState>((set, get) => {
       }
       generations.set(modelId, generation(modelId) + 1)
       set((s) => ({ histories: without(s.histories, modelId) }))
-      if (get().modelId === modelId) set({ error: 'This piece was deleted.' })
+      if (get().modelId === modelId) set({ error: DELETED_ERROR })
       return false
     }
 
@@ -387,10 +392,11 @@ export const useModelStore = create<ModelState>((set, get) => {
       disposeMeshes(get().meshes)
       disposeMeshes(get().jointMeshes)
       // Keep the outgoing piece's history (a piece reloaded gets its own back). Mid-load, the
-      // model on screen is still the piece before, so there is nothing of this one's to keep.
+      // model on screen is still the piece before, so there is nothing of this one's to keep; nor
+      // is there when the model on screen is another piece's.
       const out = get()
       const histories =
-        out.modelId && out.model && !out.loading
+        out.modelId && out.model && !out.loading && out.model.id === out.modelId
           ? { ...out.histories, [out.modelId]: { rev: out.model.rev, undo: out.undoStack, redo: out.redoStack } }
           : out.histories
       set({
@@ -433,7 +439,15 @@ export const useModelStore = create<ModelState>((set, get) => {
         })
       } catch (e) {
         if (seq !== loads) return
-        set({ loading: false, error: e instanceof Error ? e.message : 'failed to load model' })
+        // Nothing of the piece before stays on screen under this one's id: no model, no history.
+        const status = (e as { status?: unknown } | null)?.status
+        set({
+          model: null,
+          undoStack: [],
+          redoStack: [],
+          loading: false,
+          error: status === 404 ? DELETED_ERROR : e instanceof Error ? e.message : 'failed to load model',
+        })
       }
     },
 

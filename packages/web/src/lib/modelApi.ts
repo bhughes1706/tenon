@@ -12,9 +12,10 @@ export interface ModelRow {
   updated_at: string
 }
 
+// A failed read throws an Error whose `status` is the server's (404: there is no such piece).
 export async function fetchModelRow(id: string): Promise<ModelRow> {
   const res = await fetch(`/api/models/${id}`)
-  if (!res.ok) throw new Error(`model ${id}: ${res.status}`)
+  if (!res.ok) throw Object.assign(new Error(`model ${id}: ${res.status}`), { status: res.status })
   return (await res.json()) as ModelRow
 }
 
