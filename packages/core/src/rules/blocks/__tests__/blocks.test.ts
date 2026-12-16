@@ -76,6 +76,7 @@ const rect = (id: string, name: string) => ({
   plane: 'xy' as const,
   lo: [P('min'), P('min')] as [ReturnType<typeof P>, ReturnType<typeof P>],
   hi: [P('max'), P('max')] as [ReturnType<typeof P>, ReturnType<typeof P>],
+  rabbet: null,
 })
 
 function layoutDoor(withBlock = true): Model {

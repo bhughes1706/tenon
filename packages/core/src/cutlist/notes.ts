@@ -21,6 +21,8 @@ import { profileExtents } from '../geometry/edgeProfiles.js'
 // the count/width math. They're already reached from that entry via geometry/preconditions.
 // (Other joints' dims here are still hand-duplicated defaults, per the header note above.)
 import { boxSpacing, dovetailSpacing } from '../eval/joints/spacing.js'
+import { grooveSeat, openingDetails } from '../rules/openings.js'
+import { sectionPlaces } from '../rules/blocks/frame.js'
 
 // role on a Joint: a = receives (mortised/dadoed/rabbeted), b = inserts (tenoned/housed).
 type Push = (boardId: string, note: string) => void
@@ -73,6 +75,8 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
     for (const [size, n] of e.loose) push(id, `mortise ${n > 1 ? 'each end' : 'one end'} ${size}`)
     push(id, `${f(byId.get(id)!.dims.l - e.depth)} between shoulders`)
   }
+
+  glassNotes(model, push, f)
 
   // A shape Tenon can't draw yet (an arch, a curve) is a reminder for the shop, last on the row.
   for (const board of model.boards) {
@@ -197,6 +201,45 @@ function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) 
       push(a.id, 'miter')
       push(b.id, 'miter')
       return
+  }
+}
+
+// A door's glass (door design §5.5): the rabbet round a glass opening, on each part bounding it,
+// in the words of the way it is cut; the stops' mitres; and a pane narrower than the groove it
+// sits in, bedded in silicone. The rabbet's sizes are its numbers' values.
+const SILICONE_PLAY = 1 / 16
+
+function glassNotes(model: Model, push: Push, f: (n: number) => string): void {
+  const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
+  const byId = new Map(model.boards.map((b) => [b.id, b]))
+  for (const opening of model.openings ?? []) {
+    if (opening.kind !== 'rect' || !opening.rabbet) continue
+    const d = value(opening.rabbet.depth)
+    const w = value(opening.rabbet.width)
+    if (!Number.isFinite(d) || !Number.isFinite(w)) continue
+    const note =
+      opening.rabbet.way === 'after'
+        ? `Rabbet ${f(d)} × ${f(w)} on the back, routed after glue-up inside the glass opening; square the corners by hand.`
+        : `Rabbet ${f(d)} × ${f(w)} on the back before glue-up; long-and-short shoulders.`
+    for (const detail of openingDetails(model, opening).openings) {
+      for (const { board } of detail.around) push(board.id, note)
+    }
+  }
+  for (const block of model.blocks ?? []) {
+    if (block.type !== 'frame') continue
+    for (const { section } of sectionPlaces(block)) {
+      const fill = section.fill
+      if (fill?.kind !== 'glass') continue
+      for (const id of fill.stops) push(id, 'Mitre the corners to fit.')
+      if (fill.held !== 'in_groove') continue
+      const pane = byId.get(fill.board)
+      const opening = (model.openings ?? []).find((o) => o.id === fill.opening)
+      const detail = opening && openingDetails(model, opening).openings[0]
+      const seat = detail && grooveSeat(detail)
+      if (pane && seat && seat.groove.width > pane.dims.t + SILICONE_PLAY + 1e-9) {
+        push(pane.id, 'The groove is wider than the glass: bed it in glazing silicone.')
+      }
+    }
   }
 }
 

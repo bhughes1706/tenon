@@ -346,6 +346,7 @@ export function removeMiddleRailOps(model: Model, door: Door): Op[] {
         plane: 'xy',
         lo: [edge(door.stileL, 'max'), edge(bottom.ids[0], 'max')],
         hi: [edge(door.stileR, 'min'), edge(top.ids[0], 'min')],
+        rabbet: null,
       },
     },
     ...fillersOf(model, gaps.id).map((f): Op => ({ op: 'set_placement', id: f.id, place: { ...f.place, opening: id } })),

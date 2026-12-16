@@ -351,6 +351,45 @@ exports[`joint golden carves (kernel-drift canary) > mortise_tenon (square haunc
 ]
 `;
 
+exports[`joint golden carves (kernel-drift canary) > mortise_tenon (stepped back shoulder, grooved stile) 1`] = `
+[
+  {
+    "bbox": {
+      "max": [
+        12,
+        1.25,
+        0.375,
+      ],
+      "min": [
+        -12,
+        -1.25,
+        -0.375,
+      ],
+    },
+    "id": "brd_a",
+    "tris": 62,
+    "volume": 42.319336,
+  },
+  {
+    "bbox": {
+      "max": [
+        3,
+        1.5,
+        0.375,
+      ],
+      "min": [
+        -3,
+        -1.5,
+        -0.375,
+      ],
+    },
+    "id": "brd_b",
+    "tris": 46,
+    "volume": 11.645508,
+  },
+]
+`;
+
 exports[`joint golden carves (kernel-drift canary) > mortise_tenon (wedged twin through) 1`] = `
 [
   {

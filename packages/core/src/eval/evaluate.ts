@@ -24,6 +24,7 @@ import {
   buildProfileCutter,
   edgeGrooveCutters,
   edgeProfileCutters,
+  openingRabbetCutters,
   overcutFrustumToBoard,
   overcutToBoard,
 } from './solids.js'
@@ -62,10 +63,14 @@ export async function evaluate(model: Model, cache?: EvalCache): Promise<EvalRes
 
   const boardById = new Map(model.boards.map((b) => [b.id, b]))
 
-  // 1. Seed every board's cutter list with its edge grooves (board features, §3.4),
-  //    then add the joint cutters from each enabled joint's JointFn.
+  // 1. Seed every board's cutter list with its edge grooves (board features, §3.4) and the
+  //    rabbets round glass openings (door design §5.5), then add the joint cutters from each
+  //    enabled joint's JointFn.
   const cuttersByBoard = new Map<string, Cutter[]>()
-  for (const board of model.boards) cuttersByBoard.set(board.id, [...edgeGrooveCutters(board), ...edgeProfileCutters(board)])
+  const rabbets = openingRabbetCutters(model)
+  for (const board of model.boards) {
+    cuttersByBoard.set(board.id, [...edgeGrooveCutters(board), ...edgeProfileCutters(board), ...(rabbets.get(board.id) ?? [])])
+  }
 
   const ctx: EvalCtx = { model, tol: CONTACT_TOL }
   for (const joint of model.joints) {

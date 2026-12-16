@@ -104,7 +104,7 @@ export const mortiseTenon: JointFn = (a, b, params) => {
   const {
     R, eAxis, tAxis, wAxis, tBand, through, depth, bBodyHigh, entryFace, bE,
     tenonBands, gapBand, haunch, haunchBand, haunchInnerHigh, haunchDepth, shoulders, wedged,
-    wedgeKerfs, loose, warnings,
+    wedgeKerfs, loose, step, stepLow, warnings,
   } = lay
 
   const aCut: Cutter[] = []
@@ -227,24 +227,34 @@ export const mortiseTenon: JointFn = (a, b, params) => {
   }
 
   // ── b: cheeks (thickness) — unchanged; the haunch stub is tenon-thickness too ──
+  // Long-and-short shoulders: the cheek on the stepped face stops `step` short of the shoulder
+  // line, so b keeps a lip that long on that face, its whole width, to fill a's rabbet. Every
+  // other cut on b that runs through its thickness then leaves that face's side of the tenon to
+  // the cheek (`rest`), or it would take the lip off again.
+  const stepped: Band = bBodyHigh ? [bE[0], bE[1] - step] : [bE[0] + step, bE[1]]
   const cheekLo = fromR(R)
   cheekLo[tAxis] = [R.min[tAxis], tBand[0]]
-  cheekLo[eAxis] = bE
+  cheekLo[eAxis] = step > 0 && stepLow ? stepped : bE
   pushBox(bCut, cheekLo, b, 'tenon_cheek')
   const cheekHi = fromR(R)
   cheekHi[tAxis] = [tBand[1], R.max[tAxis]]
-  cheekHi[eAxis] = bE
+  cheekHi[eAxis] = step > 0 && !stepLow ? stepped : bE
   pushBox(bCut, cheekHi, b, 'tenon_cheek')
+  const rest: Band | null = step > 0 ? (stepLow ? [tBand[0], R.max[tAxis]] : [R.min[tAxis], tBand[1]]) : null
+  const throughB = (s: ReturnType<typeof fromR>): ReturnType<typeof fromR> => {
+    if (rest) s[tAxis] = rest
+    return s
+  }
 
   // b: width shoulders — the haunch side's shoulder is replaced by the haunch band.
   if (shoulders.lo > 0 && shoulders.haunchSide !== 'lo') {
-    const s = fromR(R)
+    const s = throughB(fromR(R))
     s[wAxis] = [R.min[wAxis], R.min[wAxis] + shoulders.lo]
     s[eAxis] = bE
     pushBox(bCut, s, b, 'shoulder')
   }
   if (shoulders.hi > 0 && shoulders.haunchSide !== 'hi') {
-    const s = fromR(R)
+    const s = throughB(fromR(R))
     s[wAxis] = [R.max[wAxis] - shoulders.hi, R.max[wAxis]]
     s[eAxis] = bE
     pushBox(bCut, s, b, 'shoulder')
@@ -254,14 +264,14 @@ export const mortiseTenon: JointFn = (a, b, params) => {
   if (haunch !== 'none' && haunchBand) {
     const stubE: Band = bBodyHigh ? [bE[0], bE[1] - haunchDepth] : [bE[0] + haunchDepth, bE[1]]
     if (haunch === 'square') {
-      const s = fromR(R)
+      const s = throughB(fromR(R))
       s[wAxis] = haunchBand
       s[eAxis] = stubE
       pushBox(bCut, s, b, 'haunch')
     } else if (bE[1] - bE[0] > 1e-9) {
       // Sloped: removal starts at the stub tip on the inner edge and at the shoulder
       // line on the board edge (stub depth tapers to zero — hidden from the end grain).
-      const tFull: Band = [R.min[tAxis], R.max[tAxis]]
+      const tFull: Band = rest ?? [R.min[tAxis], R.max[tAxis]]
       const innerRect = rectFor(wAxis, { [tAxis]: tFull, [eAxis]: stubE } as Partial<Record<Axis, Band>>)
       const outerRect = rectFor(wAxis, { [tAxis]: tFull, [eAxis]: bE } as Partial<Record<Axis, Band>>)
       bCut.push(
@@ -282,7 +292,7 @@ export const mortiseTenon: JointFn = (a, b, params) => {
   // b: twin — remove the middle third between the two tenons; with a haunch it stays as a
   // stub as long as the haunch (the groove depth) and tenon-thick (the cheeks are off).
   if (gapBand && gapBand[1] - gapBand[0] > 1e-9) {
-    const s = fromR(R)
+    const s = throughB(fromR(R))
     s[wAxis] = gapBand
     s[eAxis] = gapStub ? (bBodyHigh ? [bE[0], bE[1] - haunchDepth] : [bE[0] + haunchDepth, bE[1]]) : bE
     pushBox(bCut, s, b, gapStub ? 'haunch' : 'shoulder')

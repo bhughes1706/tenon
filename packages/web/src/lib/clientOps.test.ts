@@ -260,6 +260,7 @@ function doorModel(): Model {
     {
       id: 'opn_spare', name: 'Spare opening', kind: 'rect', plane: 'xy',
       lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')], hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+      rabbet: null,
     },
   )
   return m

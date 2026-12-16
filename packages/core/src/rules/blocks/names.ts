@@ -3,14 +3,16 @@
 // "Panel, upper section". The layout edits make parts with these names and append nameOps to each
 // batch, so the names follow the layout as it changes. A part Brian renamed is in its block's
 // `renamed` and keeps his name. The numbers a split owns are labelled with the same words
-// ("Mullion width, top section"), and labelOps keeps them in step the same way.
+// ("Mullion width, top section"), and labelOps keeps them in step the same way. withNames, which
+// every layout edit ends with, also brings the stepped shoulders at rabbet-first glass corners into
+// line with the layout (frame.ts shoulderOps).
 
 import type { Model } from '../../model.js'
 import type { Op, SetNumberOp } from '../../ops.js'
 import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
 import type { Block, FrameBlock } from './schema.js'
-import { nestsIn, sectionPlaces } from './frame.js'
+import { nestsIn, sectionPlaces, shoulderOps } from './frame.js'
 
 // A door taller than this is a passage door, whose middle rails are a lock rail and intermediate
 // rails; a lock rail's centre is this far from the bottom.
@@ -144,8 +146,9 @@ function renames(after: Model): Op[] {
   return out
 }
 
-// A layout edit's batch, then the renames and relabels it brings (nameOps, labelOps), worked out on
-// the one model it leaves. A number the batch makes takes its label in the op that makes it.
+// A layout edit's batch, then the renames and relabels it brings (nameOps, labelOps) and the
+// stepped shoulders its glass calls for (shoulderOps), worked out on the one model it leaves. A
+// number the batch makes takes its label in the op that makes it.
 export function withNames(model: Model, batch: Op[]): Op[] {
   const after = settle(model, batch)
   if (!after) return batch
@@ -153,7 +156,7 @@ export function withNames(model: Model, batch: Op[]): Op[] {
   const labels = relabels(model, after)
   const made = new Map(labels.filter((o) => !had.has(o.name)).map((o) => [o.name, o.label]))
   const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(op.name) ? { ...op, label: made.get(op.name) } : op))
-  return [...labelled, ...renames(after), ...labels.filter((o) => had.has(o.name))]
+  return [...labelled, ...renames(after), ...shoulderOps(after), ...labels.filter((o) => had.has(o.name))]
 }
 
 // The model `pending` leaves, evaluated; null when it would be refused.

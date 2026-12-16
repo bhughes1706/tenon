@@ -69,6 +69,17 @@ const GOLDENS: Golden[] = [
     b: board({ id: 'brd_b', l: 6, w: 3, t: 0.75, pos: [10.5, 3, 0], rot: [0, 0, 90] }),
     params: { haunch: 'sloped' },
   },
+  // ── build 1, Task 9: the long-and-short shoulder of rabbet-first glass ──
+  {
+    name: 'mortise_tenon',
+    label: 'mortise_tenon (stepped back shoulder, grooved stile)',
+    a: board({
+      id: 'brd_a', l: 24, w: 2.5, t: 0.75, pos: [0, 0, 0],
+      edge_grooves: [{ id: 'egv_panel', edge: 'top', depth: 0.375, width: 0.25, offset: 0 }],
+    }),
+    b: board({ id: 'brd_b', l: 6, w: 3, t: 0.75, pos: [10.5, 3, 0], rot: [0, 0, 90] }),
+    params: { haunch: 'square', step: 0.375 },
+  },
   {
     name: 'mortise_tenon',
     label: 'mortise_tenon (wedged twin through)',

@@ -127,6 +127,19 @@ export type Placement = z.infer<typeof PlacementSchema>
 
 // ── Openings ─────────────────────────────────────────────────────────────────
 
+const NUMBER_NAME_MESSAGE =
+  'a number name is lowercase letters, digits and underscores, starting with a letter (stile_w)'
+const numberName = z.string().regex(/^[a-z][a-z0-9_]*$/, NUMBER_NAME_MESSAGE)
+
+// The rabbet round a glass opening (build 1, Task 9; door design §5.5), cut in the parts around it
+// from the back face: `depth` into their edges, `width` through their thickness, each the name of a
+// number. `after`: routed after glue-up inside the opening, its corners squared by hand. `first`:
+// each part rabbeted along its edge before glue-up, so the joints at the corners step.
+export const OpeningRabbetSchema = z
+  .object({ way: z.enum(['after', 'first']), depth: numberName, width: numberName })
+  .strict()
+export type OpeningRabbet = z.infer<typeof OpeningRabbetSchema>
+
 export const OpeningSchema = z.discriminatedUnion('kind', [
   z
     .object({
@@ -136,6 +149,7 @@ export const OpeningSchema = z.discriminatedUnion('kind', [
       plane: z.enum(['xy', 'xz', 'yz']),
       lo: z.tuple([AnchorSchema, AnchorSchema]),
       hi: z.tuple([AnchorSchema, AnchorSchema]),
+      rabbet: OpeningRabbetSchema.nullable().default(null),
     })
     .strict(),
   // The count + 1 gaps of that board's repeat.
@@ -146,10 +160,6 @@ export const OpeningSchema = z.discriminatedUnion('kind', [
 export type Opening = z.infer<typeof OpeningSchema>
 
 // ── Named numbers, the piece and links ───────────────────────────────────────
-
-const NUMBER_NAME_MESSAGE =
-  'a number name is lowercase letters, digits and underscores, starting with a letter (stile_w)'
-const numberName = z.string().regex(/^[a-z][a-z0-9_]*$/, NUMBER_NAME_MESSAGE)
 
 export const NamedNumberSchema = z
   .object({

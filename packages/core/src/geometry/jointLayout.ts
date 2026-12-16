@@ -17,6 +17,8 @@
 //     through, width_shoulders and haunch are ignored.
 //   - loose: b's end touches a. One band where a haunched tenon's would be (no haunch cut);
 //     twin, through, wedged and drawbore are ignored.
+//   - step (long-and-short shoulders, rabbet-first glass): b's shoulder on its step face sits
+//     `step` further into a than the other, at most the tenon's length; none on a loose tenon.
 //
 // geometry/preconditions.ts imports this module (grooveFacing), so this one must not import
 // that one; the contact tolerance is repeated below for that reason.
@@ -50,6 +52,11 @@ export interface MTLayoutSummary {
   loose: boolean
   shoulders: { lo: number; hi: number }
   mortises: AABB[]
+  // Where b's shoulder sits on its front face and on its back face (its own local z+ and z−),
+  // along b's length in world coordinates: the same but for a stepped shoulder, whose stepped
+  // face's line is `step` further into a.
+  step: number
+  shoulderLines: { front: number; back: number }
 }
 
 // The pair-frame boxes the layout needs; aabb.ts PairFrame satisfies it, and so does a pair
@@ -83,6 +90,8 @@ export interface PairMTLayout {
   shoulders: { lo: number; hi: number; haunchSide: 'lo' | 'hi' | null } // width shoulders cut on b
   stub: boolean
   loose: boolean
+  step: number // how much further into a the stepped face's shoulder sits (0: square shoulders)
+  stepLow: boolean // the stepped face is on the low side of tAxis
   warnings: Warning[]
 }
 
@@ -228,6 +237,13 @@ export function pairJointLayout(
     }
   }
 
+  // Long-and-short shoulders: never longer than the tenon, and none on a loose tenon (b only
+  // touches a). b's back is its local −z, on the low side of tAxis when its +z points up tAxis.
+  const stepParam = typeof params.step === 'number' && params.step > 0 && !loose ? params.step : 0
+  const step = Math.min(stepParam, bE[1] - bE[0])
+  const backLow = bAxes[2][tAxis] > 0
+  const stepLow = params.step_face === 'front' ? !backLow : backLow
+
   if (tenonThk < tB / 4 - 1e-9) {
     warnings.push({
       code: WarningCode.TENON_THIN_FOR_STOCK,
@@ -243,7 +259,7 @@ export function pairJointLayout(
     haunchInnerHigh,
     haunchDepth,
     shoulders: { lo: shLo, hi: shHi, haunchSide: loose ? null : haunchSide },
-    stub, loose, warnings,
+    stub, loose, step, stepLow, warnings,
   }
 }
 
@@ -282,6 +298,19 @@ export function jointLayout(a: Board, b: Board, params: MortiseTenonParams): MTL
   const lo = first - (haunchBand && haunchBand[1] <= first + EPS ? haunchBand[1] : span[0])
   const hi = (haunchBand && haunchBand[0] >= last - EPS ? haunchBand[0] : span[1]) - last
 
+  // The shoulder lines along b's length, turned into the world's the same way: square at the face
+  // b enters by, the stepped face's `step` further into a. Which face is b's back: its local −z
+  // is on the low side of tAxis when its +z points up it.
+  const along = (axis: Axis, v: number): number => {
+    const e: Vec3 = [Ra[0][axis], Ra[1][axis], Ra[2][axis]]
+    const t = Math.sign(e[dominantAxis(e)]) || 1
+    return t * (a.transform.pos[0] * e[0] + a.transform.pos[1] * e[1] + a.transform.pos[2] * e[2]) + t * v
+  }
+  const square = along(lay.eAxis, lay.entryFace)
+  const stepped = along(lay.eAxis, lay.bBodyHigh ? lay.entryFace - lay.step : lay.entryFace + lay.step)
+  const backStepped = lay.stepLow === pf.bAxes[2][lay.tAxis] > 0
+  const shoulderLines = { front: backStepped ? square : stepped, back: backStepped ? stepped : square }
+
   // Each pocket, in a's own frame (the pair frame): the tenon band across the width, the tenon's
   // thickness across a's, and `depth` in from the face the tenon enters by (all the way through
   // for a through tenon, whose depth is a's whole extent). Then turned into the world's.
@@ -307,6 +336,8 @@ export function jointLayout(a: Board, b: Board, params: MortiseTenonParams): MTL
     loose: lay.loose,
     shoulders: { lo, hi },
     mortises,
+    step: lay.step,
+    shoulderLines,
   }
 }
 

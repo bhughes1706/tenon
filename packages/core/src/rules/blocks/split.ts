@@ -153,15 +153,15 @@ type End = { into: string; short: boolean }
 const endsOf = (door: Door, bounds: SectionBounds, dir: Dir): End[] =>
   alongBounds(bounds, dir).map((into) => ({ into, short: into !== door.block.parts.stile_l && into !== door.block.parts.stile_r }))
 
-// The joint at one end of a divider, copied from `template` with no haunch and single: into a
-// stile it takes the door's tenon numbers and goes through as the door's do, doubled on a wide
-// rail; into a divider it takes the split's divider tenon length and is blind. A stub or a butt
-// stays as it is at both ends.
+// The joint at one end of a divider, copied from `template` with no haunch and single, its
+// shoulders square (a step is for a glass corner: shoulderOps): into a stile it takes the door's
+// tenon numbers and goes through as the door's do, doubled on a wide rail; into a divider it takes
+// the split's divider tenon length and is blind. A stub or a butt stays as it is at both ends.
 function endJoint(door: Door, template: Joint, id: string, end: End, divider: string, opts: { tenon: string | null; twin: boolean }): JointInput {
   if (template.type !== 'mortise_tenon') {
     return { ...template, id, a: end.into, b: divider, enabled: true, links: { ...template.links }, generated: null }
   }
-  const { haunch: _haunch, twin: _twin, through: _through, ...params } = template.params
+  const { haunch: _haunch, twin: _twin, through: _through, step: _step, step_face: _face, ...params } = template.params
   const links: Record<string, string> = {}
   // The door's own tenon numbers where it has them (the split's tenon is made in the same batch).
   const link = (path: string, name: string) => {
@@ -223,7 +223,7 @@ function dividerBoard(door: Door, id: string, dir: Dir, bounds: SectionBounds, k
 
 // The panel a new section's panels copy: the first in `within`, else the first in the door; null
 // when the door has none (all glass).
-function panelTemplate(door: Door, within: Section): Board | null {
+export function panelTemplate(door: Door, within: Section): Board | null {
   for (const s of [...sectionsIn(within), ...sectionsIn(door.block.root)]) {
     const b = s.fill?.kind === 'panel' ? door.boards.get(s.fill.board) : undefined
     if (b) return b
@@ -261,7 +261,7 @@ function panelBoard(door: Door, template: Board | null, id: string, opening: str
 }
 
 // The opening inside four bounds, [across, up], from the boards as they stand (NaN when one is gone).
-function openingSize(door: Door, b: SectionBounds): { x: [number, number]; y: [number, number] } {
+export function openingSize(door: Door, b: SectionBounds): { x: [number, number]; y: [number, number] } {
   const box = (id: string) => {
     const board = door.boards.get(id)
     return board ? worldAABB(board) : null
@@ -284,7 +284,7 @@ function sectionSizes(door: Door, bounds: SectionBounds, dir: Dir, count: number
 
 // A section filled with a panel: its opening and panel ops, and its record (a new section unless
 // `id` is given).
-function newSection(door: Door, template: Board | null, bounds: SectionBounds, size: [number, number], id?: string): { ops: Op[]; section: Section } {
+export function newSection(door: Door, template: Board | null, bounds: SectionBounds, size: [number, number], id?: string): { ops: Op[]; section: Section } {
   const opening = door.ids('opn_')
   const panel = door.ids('brd_')
   return {
@@ -301,7 +301,7 @@ function newSection(door: Door, template: Board | null, bounds: SectionBounds, s
 // Everything in a section's subtree comes out, the section's own fill or dividers included, in an
 // order each op can take: the fills (panels, glass and its stops), then their openings, then the
 // dividers, a nested split's before those it stands against. A board's joints go with it.
-function clearOps(section: Section): Op[] {
+export function clearOps(section: Section): Op[] {
   const leaves = sectionsIn(section).flatMap((s) => (s.fill ? [s.fill] : []))
   const dividers = (s: Section): string[] => [...(s.split?.sections ?? []).flatMap(dividers), ...(s.split?.dividers ?? [])]
   return [
@@ -327,6 +327,19 @@ const splitNumbers = (section: Section): string[] =>
     if (!split) return []
     return [split.width, ...(split.tenon ? [split.tenon] : []), ...(split.spacing.kind === 'set' ? [split.spacing.at] : [])]
   })
+
+// The door-wide numbers glass reads (Task 9): its thickness and clearance, and the rabbet width,
+// seat and stop thickness that follow from them. Made when the first glass section needs them
+// (fill.ts), and dropped as a split's own numbers are once no fill reads them (R19).
+export const GLASS_NUMBERS = ['glass_t', 'glass_clear', 'glass_rabbet_w', 'glass_seat', 'stop_t'] as const
+const isGlassNumber = (name: string): boolean => (GLASS_NUMBERS as readonly string[]).includes(name)
+
+// The numbers that may go with a subtree when it comes out: its splits' (splitNumbers), and the
+// glass numbers when it holds glass. dropUnused keeps any of them something still reads.
+export const ownedNumbers = (section: Section): string[] => [
+  ...splitNumbers(section),
+  ...(sectionsIn(section).some((s) => s.fill?.kind === 'glass') ? GLASS_NUMBERS : []),
+]
 
 // The names an opening reads: any of its fields but its id and its name that holds one (Task 9's
 // glass rabbet names two).
@@ -361,11 +374,11 @@ function unusedNumbers(after: Model, candidates: string[]): string[] {
   }
 }
 
-// `ops`, with the split-owned numbers (SPLIT_OWNED) among `candidates` they leave unused removed
-// after `at` of them. The door's middle rail width is the door's, not its root split's (R17): it
-// stays.
+// `ops`, with the split-owned numbers (SPLIT_OWNED) and the glass numbers (GLASS_NUMBERS) among
+// `candidates` they leave unused removed after `at` of them. The door's middle rail width is the
+// door's, not its root split's (R17): it stays.
 export function dropUnused(model: Model, ops: Op[], names: string[], at: number): Op[] {
-  const candidates = names.filter((name) => SPLIT_OWNED.test(name))
+  const candidates = names.filter((name) => SPLIT_OWNED.test(name) || isGlassNumber(name))
   if (candidates.length === 0) return ops
   const after: Model = JSON.parse(JSON.stringify(model))
   for (const op of ops) applyOpInPlace(after, op, [])
@@ -423,7 +436,8 @@ function moveSection(door: Door, section: Section, from: string, to: string): { 
 // spaced, one batch:
 //   1-5. splitOps: the fill out, the split's numbers, the dividers, their joints, a panel in each
 //        new section;
-//   6. the block, the section now split; 7. the names and number labels that follow (withNames).
+//   6. the block, the section now split; the glass numbers, when its glass was the door's last;
+//   7. the names, number labels and stepped shoulders that follow (withNames).
 export function splitSection(
   model: Model,
   blockId: string,
@@ -438,7 +452,7 @@ export function splitSection(
   if (!door || !place?.section.fill || place.section.split || !Number.isInteger(count) || count < 1) return []
   const made = splitOps(door, place, dir, count, freeK(model))
   const ops: Op[] = [...made.ops, { op: 'set_block', block: replaceSection(keptNames(door.block, made.ops), sectionId, made.section) }]
-  return withNames(model, ops)
+  return withNames(model, dropUnused(model, ops, ownedNumbers(place.section), clearOps(place.section).length))
 }
 
 // The ops that split a filled section, and the section as they leave it (split, its id kept):
@@ -561,16 +575,16 @@ export function setSplitCount(
 
   const next: Split = { ...split, dividers, sections }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, { ...place.section, split: next }) })
-  const batch = dropUnused(model, ops, goneSections.flatMap(splitNumbers), removedAt)
+  const batch = dropUnused(model, ops, goneSections.flatMap(ownedNumbers), removedAt)
   return withNames(model, batch)
 }
 
 // A split section → filled with one panel again: everything inside it comes out (its dividers and
 // their joints, every section in it, split or filled, with their openings and panels), the numbers
-// its splits own (div_w_<k>, div_tenon_<k>, pos_<k>) that nothing else uses go, and one opening and
-// one panel go back as a new split would make them. The door's middle rail width stays, even when
-// the root split made it (R17): the next root rails split uses it. `shop` and `ids` serve that
-// panel, as for the other edits.
+// its splits own (div_w_<k>, div_tenon_<k>, pos_<k>) and the glass numbers its glass read that
+// nothing else uses go, and one opening and one panel go back as a new split would make them. The
+// door's middle rail width stays, even when the root split made it (R17): the next root rails
+// split uses it. `shop` and `ids` serve that panel, as for the other edits.
 export function removeSplit(
   model: Model,
   blockId: string,
@@ -588,6 +602,6 @@ export function removeSplit(
   const made = newSection(door, panelTemplate(door, place.section), place.bounds, [x[1] - x[0], y[1] - y[0]], sectionId)
   ops.push(...made.ops)
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, made.section) })
-  const batch = dropUnused(model, ops, splitNumbers(place.section), removedAt)
+  const batch = dropUnused(model, ops, ownedNumbers(place.section), removedAt)
   return withNames(model, batch)
 }

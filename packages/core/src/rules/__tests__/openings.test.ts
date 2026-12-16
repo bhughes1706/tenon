@@ -7,13 +7,14 @@ import { B, P, door } from './fixtures.js'
 // plus a 10″ bottom rail and a 5″ middle rail repeating twice between the bottom rail's top
 // edge (10) and the top rail's bottom edge (75), spanning the stiles.
 
-const rect = (over: Partial<Extract<Opening, { kind: 'rect' }>> = {}): Opening => ({
+const rect = (over: Partial<Omit<Extract<Opening, { kind: 'rect' }>, 'rabbet'>> = {}): Opening => ({
   id: 'opn_rect',
   name: 'Panel opening',
   kind: 'rect',
   plane: 'xy',
   lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')],
   hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+  rabbet: null,
   ...over,
 })
 

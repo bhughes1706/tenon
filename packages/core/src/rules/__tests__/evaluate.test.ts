@@ -232,6 +232,7 @@ const SCENARIOS: { name: string; code: RuleErrorCode; build: () => Model }[] = [
         plane: 'xy',
         lo: [B('brd_stile_l', 'max'), B('brd_rail_top', 'min')],
         hi: [B('brd_stile_r', 'min'), B('brd_rail_bot', 'max')],
+        rabbet: null,
       })
       return setBoard(m, 'brd_panel', { place: { kind: 'fills', opening: 'opn_rect', fit: 'groove' } })
     },
@@ -257,6 +258,7 @@ const SCENARIOS: { name: string; code: RuleErrorCode; build: () => Model }[] = [
         plane: 'xy',
         lo: [B('brd_gone', 'max'), B('brd_rail_bot', 'max')],
         hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+        rabbet: null,
       })
       return setBoard(m, 'brd_panel', { place: { kind: 'fills', opening: 'opn_rect', fit: 'groove' } })
     },
@@ -764,6 +766,7 @@ describe('evaluateRules: repeats, openings and fills', () => {
           plane: 'xy',
           lo: [B('brd_stile_l', 'max'), B('brd_rail_bot', 'max')],
           hi: [B('brd_stile_r', 'min'), B('brd_rail_top', 'min')],
+          rabbet: null,
         },
       ]
       return setBoard(m, 'brd_panel', {

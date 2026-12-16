@@ -87,6 +87,11 @@ export const MortiseTenonParamsSchema = z
     // Loose tenon: b stops at a (the boards touch), both are mortised `depth` deep, and the
     // tenon is its own cut-list row. Needs `depth`; not with `stub`.
     loose: z.boolean().default(false),
+    // Long-and-short shoulders (rabbet-first glass, door design §5.5): b's shoulder on `step_face`
+    // (its own back, local z−, or front) sits `step` further into a than the other, filling a's
+    // rabbet. 0 is square shoulders; at most the tenon's length; not on a loose tenon.
+    step: z.number().nonnegative().default(0),
+    step_face: z.enum(['front', 'back']).default('back'),
   })
   .strict()
 export type MortiseTenonParams = z.infer<typeof MortiseTenonParamsSchema>

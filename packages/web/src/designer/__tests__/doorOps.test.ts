@@ -528,6 +528,7 @@ describe('middle rails', () => {
         plane: 'xy',
         lo: [{ of: 'brd_stile_l', at: 'max' }, { of: 'brd_rail_bottom', at: 'max' }],
         hi: [{ of: 'brd_stile_r', at: 'min' }, { of: 'brd_rail_top', at: 'min' }],
+        rabbet: null,
       },
     })
     expect(place).toEqual({ op: 'set_placement', id: 'brd_panel', place: { kind: 'fills', opening: id, fit: 'groove' } })

@@ -19,7 +19,7 @@ import type { AxisRule, Spacing } from '../schema.js'
 import { face, nestsIn, randomIds, replaceSection, rowOf, type IdMaker, type SectionPlace } from './frame.js'
 import { positionLabel, withNames } from './names.js'
 import type { Section, Split } from './schema.js'
-import { acrossBounds, dropUnused, freeK, keptNames, numberValue, openDoor, splitOps, type Door, type Num } from './split.js'
+import { acrossBounds, dropUnused, freeK, keptNames, numberValue, openDoor, ownedNumbers, splitOps, type Door, type Num } from './split.js'
 
 type Dir = Split['dir']
 const EVEN: Spacing = { kind: 'even' }
@@ -215,8 +215,9 @@ export function siblingsToMatch(model: Model, blockId: string, sectionId: string
 // (siblingsToMatch), one batch: each takes as many dividers the same way as it holds through the
 // splits nested in it (rowOf; a nested side stands for the section it is part of), spaced evenly as
 // splitSection makes them, all sharing its width number; each split makes its own
-// divider tenon length where its ends need one, as splitSection does. Then the block, and the names
-// and labels (a width every row shares says no section). [] when it isn't split or none is filled.
+// divider tenon length where its ends need one, as splitSection does. Then the block, the glass
+// numbers when the glass it replaced was the door's last, and the names and labels (a width every
+// row shares says no section). [] when it isn't split or none is filled.
 export function sameInSiblings(
   model: Model,
   blockId: string,
@@ -233,7 +234,8 @@ export function sameInSiblings(
   const width: Num = { name: split.width, value: numberValue(model, split.width), make: null }
   const ops: Op[] = []
   let block = door.block
-  for (const sibling of rowmates(door, place).filter((p) => p.section.fill)) {
+  const siblings = rowmates(door, place).filter((p) => p.section.fill)
+  for (const sibling of siblings) {
     const taken = new Set(ops.flatMap((o) => (o.op === 'set_number' ? [o.name] : [])))
     const made = splitOps(door, sibling, split.dir, count, freeK(model, taken), width)
     ops.push(...made.ops)
@@ -241,5 +243,5 @@ export function sameInSiblings(
   }
   if (ops.length === 0) return []
   ops.push({ op: 'set_block', block: keptNames(block, ops) })
-  return withNames(model, ops)
+  return withNames(model, dropUnused(model, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length))
 }

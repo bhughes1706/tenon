@@ -15,7 +15,10 @@
 // (an overcut that landed inside the board would silently remove extra material).
 import type { Manifold, ManifoldToplevel, Mat4 } from 'manifold-3d'
 import type { Board } from '../board.js'
-import type { Vec3 } from '../geometry/aabb.js'
+import type { Model } from '../model.js'
+import { isAxisAligned, worldAABB, worldBoxToLocal, type AABB, type Vec3 } from '../geometry/aabb.js'
+import { openingDetails, type OpeningDetail } from '../rules/openings.js'
+import { sectionPlaces } from '../rules/blocks/frame.js'
 import type { CutterBox, CutterFrustum, CutterProfile } from './types.js'
 import { frustumCorners, frustumRectAxes } from './types.js'
 import { profileCurve } from './profiles.js'
@@ -264,4 +267,126 @@ export function buildProfileCutter(M: ManifoldStatic, c: CutterProfile): { manif
   const manifold = placed.asOriginal()
   placed.delete()
   return { manifold, originalId: manifold.originalID() }
+}
+
+// ── The rabbet round a glass opening (door design §5.5) ─────────────────────
+// A rect opening with a rabbet is cut from the back face, `depth` into the parts round it and
+// `width` deep into the door's thickness (its numbers' values):
+//   after — routed after glue-up: the opening grown by the depth on every side, one box cutting
+//           every part it meets (not the glass or its stops, which go in after);
+//   first — cut on each part bounding the opening before glue-up: along the part's edge facing
+//           the opening, past the corners to the far faces of the two parts beside it (a stile
+//           rabbeted from the far edge of one rail to the far edge of the other), clipped to the
+//           part. The joints there have stepped shoulders to meet it (rules/blocks/frame.ts).
+// World boxes by board, for the carve (openingRabbetCutters) and for tests.
+const RABBET_EPS = 1e-9
+
+export function openingRabbets(model: Model): Map<string, AABB[]> {
+  const out = new Map<string, AABB[]>()
+  const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
+  const add = (board: Board, box: AABB): void => {
+    const cut = clip(box, worldAABB(board))
+    if (!cut) return
+    const list = out.get(board.id)
+    if (list) list.push(cut)
+    else out.set(board.id, [cut])
+  }
+  const glazing = glazingBoards(model)
+  for (const opening of model.openings ?? []) {
+    if (opening.kind !== 'rect' || !opening.rabbet) continue
+    const depth = value(opening.rabbet.depth)
+    const width = value(opening.rabbet.width)
+    if (!(depth > 0) || !(width > 0)) continue
+    for (const detail of openingDetails(model, opening).openings) {
+      const parts = detail.around.filter(({ board }) => isAxisAligned(board))
+      if (parts.length === 0) continue
+      const [u, v] = detail.axes
+      const n = 3 - u - v
+      const back = Math.min(...parts.map(({ board }) => worldAABB(board).min[n]))
+      const box = (lo: [number, number], hi: [number, number]): AABB => {
+        const min: Vec3 = [0, 0, 0]
+        const max: Vec3 = [0, 0, 0]
+        ;[min[u], min[v], min[n]] = [lo[0], lo[1], back]
+        ;[max[u], max[v], max[n]] = [hi[0], hi[1], back + width]
+        return { min, max }
+      }
+      if (opening.rabbet.way === 'after') {
+        const grown = box([detail.min[0] - depth, detail.min[1] - depth], [detail.max[0] + depth, detail.max[1] + depth])
+        for (const board of model.boards) {
+          if (!glazing.has(board.id) && isAxisAligned(board)) add(board, grown)
+        }
+        continue
+      }
+      for (const { board, axis } of parts) add(board, firstRabbet(detail, board, axis, parts, depth, box))
+    }
+  }
+  return out
+}
+
+// The rabbet on one part bounding the opening, cut before glue-up (way 'first').
+function firstRabbet(
+  detail: OpeningDetail,
+  board: Board,
+  axis: number,
+  parts: { board: Board; axis: number }[],
+  depth: number,
+  box: (lo: [number, number], hi: [number, number]) => AABB,
+): AABB {
+  const k = axis === detail.axes[0] ? 0 : 1 // the plane axis the part bounds the opening on
+  const o = 1 - k // the one its edge runs along
+  const along = detail.axes[o]
+  const mid = (detail.min[k] + detail.max[k]) / 2
+  const own = worldAABB(board)
+  const low = (own.min[axis] + own.max[axis]) / 2 < mid
+  // Into the part from the opening's edge on that side.
+  const across: [number, number] = low ? [detail.min[k] - depth, detail.min[k]] : [detail.max[k], detail.max[k] + depth]
+  // Along the edge: to the far faces of the parts bounding the other way, else the opening's edges.
+  const beside = parts.filter((p) => p.axis === along).map((p) => worldAABB(p.board))
+  const lowSide = beside.filter((b) => (b.min[along] + b.max[along]) / 2 < (detail.min[o] + detail.max[o]) / 2)
+  const highSide = beside.filter((b) => (b.min[along] + b.max[along]) / 2 >= (detail.min[o] + detail.max[o]) / 2)
+  const from = lowSide.length > 0 ? Math.min(...lowSide.map((b) => b.min[along])) : detail.min[o]
+  const to = highSide.length > 0 ? Math.max(...highSide.map((b) => b.max[along])) : detail.max[o]
+  const lo: [number, number] = [0, 0]
+  const hi: [number, number] = [0, 0]
+  ;[lo[k], hi[k]] = across
+  ;[lo[o], hi[o]] = [from, to]
+  return box(lo, hi)
+}
+
+// A door's panes and their stops: the rabbet routed after glue-up doesn't cut them.
+function glazingBoards(model: Model): Set<string> {
+  const out = new Set(model.boards.filter((b) => b.kind === 'glass').map((b) => b.id))
+  for (const block of model.blocks ?? []) {
+    if (block.type !== 'frame') continue
+    for (const { section } of sectionPlaces(block)) {
+      if (section.fill?.kind === 'glass') for (const id of [section.fill.board, ...section.fill.stops]) out.add(id)
+    }
+  }
+  return out
+}
+
+// The part of `box` inside `within`, or null when they only touch.
+function clip(box: AABB, within: AABB): AABB | null {
+  const min: Vec3 = [0, 0, 0]
+  const max: Vec3 = [0, 0, 0]
+  for (let i = 0; i < 3; i++) {
+    min[i] = Math.max(box.min[i], within.min[i])
+    max[i] = Math.min(box.max[i], within.max[i])
+    if (max[i] - min[i] <= RABBET_EPS) return null
+  }
+  return { min, max }
+}
+
+// The rabbets as each board's cutters, in its own frame.
+export function openingRabbetCutters(model: Model): Map<string, CutterBox[]> {
+  const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const out = new Map<string, CutterBox[]>()
+  for (const [id, boxes] of openingRabbets(model)) {
+    const board = byId.get(id)!
+    out.set(
+      id,
+      boxes.map((b) => ({ ...worldBoxToLocal(board, b), feature: 'rabbet' as const })),
+    )
+  }
+  return out
 }

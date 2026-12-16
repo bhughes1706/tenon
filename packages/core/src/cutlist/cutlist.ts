@@ -6,11 +6,12 @@
 // ft² (sheet) rounded up per row → waste factor + species cost in a per-species materials
 // summary. Machining notes come from notes.ts, plus panel-fit/glue-up notes added here
 // (they need species data from opts, which notes.ts deliberately doesn't take). Loose
-// tenons are stock of their own: one row per size, after the boards.
+// tenons are stock of their own: one row per size, after the boards. Glass is bought, not
+// milled: its rows come last, at their finished size, and count no wood (door design §5.5).
 
 import type { Model } from '../model.js'
 import type { Warning } from '../common.js'
-import { DEFAULT_MAX_STRIP_WIDTH } from '../board.js'
+import { DEFAULT_MAX_STRIP_WIDTH, type Board } from '../board.js'
 import { SETTINGS_DEFAULTS } from '../settings.js'
 import { machiningNotes } from './notes.js'
 import { roughThickness, quarterLabel, LENGTH_ALLOWANCE, WIDTH_ALLOWANCE } from './rough.js'
@@ -35,12 +36,12 @@ export interface CutlistDims {
 export interface CutlistRow {
   qty: number
   finished: CutlistDims
-  rough: CutlistDims
-  thicknessLabel: string // "4/4", "8/4"; "" for sheets
-  species: string // spc_ id
-  speciesName: string
-  kind: CutlistKind
-  boardFeet: number // per ROW (qty incl.), rough dims, rounded up; 0 for sheets
+  rough: CutlistDims // a pane of glass: its finished size
+  thicknessLabel: string // "4/4", "8/4"; "" for sheets; "1/8 glass" for glass
+  species: string // spc_ id (glass: its board's, which the cut list ignores)
+  speciesName: string // "Glass" for glass
+  kind: CutlistKind | 'glass' // glass: a bought pane, its own group, no wood or cost
+  boardFeet: number // per ROW (qty incl.), rough dims, rounded up; 0 for sheets and glass
   areaFt2: number // per ROW; 0 for solids
   notes: string[]
   boardIds: string[] // boards merged into this row (selection hook for ch.11)
@@ -93,6 +94,32 @@ export interface CutlistOpts {
 const round2 = (n: number) => Math.round(n * 100) / 100
 const round4 = (n: number) => Math.round(n * 10000) / 10000
 
+// A glass board into its row of identical panes (the same size and notes): its finished size is
+// its own (the rules size the pane with its clearance), and so is its rough size.
+function addPane(panes: Map<string, CutlistRow>, board: Board, notes: string[], fr: (n: number) => string): void {
+  const finished: CutlistDims = { ...board.dims }
+  const key = [round4(finished.l), round4(finished.w), round4(finished.t), notes.join('|')].join('~')
+  let row = panes.get(key)
+  if (!row) {
+    row = {
+      qty: 0,
+      finished,
+      rough: { ...finished },
+      thicknessLabel: `${fr(finished.t)} glass`,
+      species: board.species,
+      speciesName: 'Glass',
+      kind: 'glass',
+      boardFeet: 0,
+      areaFt2: 0,
+      notes: [...notes],
+      boardIds: [],
+    }
+    panes.set(key, row)
+  }
+  row.qty += board.qty
+  row.boardIds.push(board.id)
+}
+
 export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult {
   const precision = opts.fractionPrecision ?? 16
   const sheetAreaFt2 = opts.sheetAreaFt2 ?? 32
@@ -108,7 +135,13 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
 
   // ── 1) group identical boards (finished dims, species, kind, machining-note set) ──
   const groups = new Map<string, CutlistRow>()
+  const panes = new Map<string, CutlistRow>()
   for (const board of model.boards) {
+    // A pane of glass is bought cut to size: no species, no allowance, no board feet.
+    if (board.kind === 'glass') {
+      addPane(panes, board, notesByBoard.get(board.id) ?? [], fr)
+      continue
+    }
     const spc = opts.species[board.species]
     if (!spc) unknownSpecies.add(board.species)
     const isSheet = board.kind === 'sheet'
@@ -272,6 +305,7 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
   // ── 3) per-species materials summary: waste factor + cost (§7.5) ──
   const matMap = new Map<string, CutlistMaterial>()
   for (const row of rows) {
+    if (row.kind === 'glass') continue // glass isn't wood: its rows join after the materials
     let m = matMap.get(row.species)
     if (!m) {
       m = {
@@ -308,6 +342,8 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
   }
   const materials = [...matMap.values()].sort((x, y) => x.speciesName.localeCompare(y.speciesName))
   const totalCost = round2(materials.reduce((s, m) => s + m.cost, 0))
+
+  rows.push(...panes.values()) // the Glass group, last; not wood, so not in the materials
 
   for (const id of unknownSpecies) {
     warnings.push({

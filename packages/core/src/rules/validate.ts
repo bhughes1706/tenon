@@ -167,8 +167,17 @@ export function placementRefusals(m: Model, p: Placement, self: string | undefin
   }
 }
 
-export const openingRefusals = (m: Model, o: OpeningInput, missing: Missing): string[] =>
-  boardRefs(m, o.kind === 'rect' ? [...o.lo, ...o.hi].map((a) => a.of) : [o.of], missing)
+// A rect opening's rabbet (round glass) reads two numbers the piece must have.
+export const openingRefusals = (m: Model, o: OpeningInput, missing: Missing): string[] => [
+  ...boardRefs(m, o.kind === 'rect' ? [...o.lo, ...o.hi].map((a) => a.of) : [o.of], missing),
+  ...(o.kind === 'rect' && o.rabbet ? [...new Set([o.rabbet.depth, o.rabbet.width])] : [])
+    .filter((name) => !m.piece?.numbers.some((n) => n.name === name))
+    .map(
+      (name) =>
+        `the opening “${o.name}” has a rabbet that reads ${name}, but the piece has no number named ${name} — ` +
+        `${knownNumbers(m)}. Add it first with set_number (a new number needs a label), earlier in this same batch if you like.`,
+    ),
+]
 
 // ── Hardware ─────────────────────────────────────────────────────────────────
 
@@ -408,7 +417,8 @@ export function removeBoardRefusal(m: Model, b: Board): string | null {
   )
 }
 
-// remove_number of a number still linked, listing each user once with the fields it links.
+// remove_number of a number still linked, listing each user once with the fields it links: a part,
+// a joint, or an opening's rabbet.
 export function removeNumberRefusal(m: Model, name: string): string | null {
   const users: string[] = []
   const add = (who: string, links: Record<string, string> | undefined) => {
@@ -419,6 +429,9 @@ export function removeNumberRefusal(m: Model, name: string): string | null {
   }
   for (const b of m.boards) if (!b.generated) add(b.name, b.links)
   for (const j of m.joints) if (!j.generated) add(jointWords(m, j), j.links)
+  for (const o of m.openings) {
+    if (o.kind === 'rect' && o.rabbet) add(`the opening “${o.name}”`, { 'rabbet.depth': o.rabbet.depth, 'rabbet.width': o.rabbet.width })
+  }
   if (users.length === 0) return null
   return (
     `${numberRef(m, name)} is still used by ${listNames(users)}. Remove those links first with set_links ` +

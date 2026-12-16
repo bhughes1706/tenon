@@ -116,7 +116,8 @@ export const glueUp = (across: number): BoardInput['glue_up'] => {
 export const UPRIGHT: [number, number, number] = [0, 0, 90]
 export const FLAT: [number, number, number] = [0, 0, 0]
 
-// A section's opening: the rectangle between the inner faces of the four parts bounding it.
+// A section's opening: the rectangle between the inner faces of the four parts bounding it, with
+// no rabbet (a glass opening has one: fill.ts).
 export const rectOpening = (id: string, b: SectionBounds): Extract<Op, { op: 'add_opening' }>['opening'] => ({
   id,
   name: 'Panel',
@@ -124,6 +125,7 @@ export const rectOpening = (id: string, b: SectionBounds): Extract<Op, { op: 'ad
   plane: 'xy',
   lo: [face(b.left, 'max'), face(b.bottom, 'max')],
   hi: [face(b.right, 'min'), face(b.top, 'min')],
+  rabbet: null,
 })
 
 // ── makeFrameDoorOps ─────────────────────────────────────────────────────────
@@ -430,6 +432,59 @@ export function replaceSection(block: FrameBlock, id: string, next: Section): Fr
   const swap = (s: Section): Section =>
     s.id === id ? next : s.split ? { ...s, split: { ...s.split, sections: s.split.sections.map(swap) } } : s
   return { ...block, root: swap(block.root) }
+}
+
+// ── Glass corners ────────────────────────────────────────────────────────────
+
+// The joints at the corners of each of a frame's glass sections held rabbet first (door design
+// §5.5), by id, with the number their step follows: its opening's rabbet depth. Every mortise and
+// tenon (not a loose one, which has no shoulders) between a part bounding the section across and
+// one bounding it up and down: its shoulder on the back steps that far into the part it enters,
+// filling the rabbet that part has along its edge.
+export function glassCorners(model: Model, block: FrameBlock): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const { section, bounds } of sectionPlaces(block)) {
+    const fill = section.fill
+    if (fill?.kind !== 'glass' || fill.held !== 'rabbet_first') continue
+    const o = model.openings.find((x) => x.id === fill.opening)
+    if (o?.kind !== 'rect' || !o.rabbet) continue
+    const across = [bounds.left, bounds.right]
+    const up = [bounds.bottom, bounds.top]
+    for (const j of model.joints) {
+      if (j.generated || j.type !== 'mortise_tenon' || j.params.loose) continue
+      if ((across.includes(j.a) && up.includes(j.b)) || (up.includes(j.a) && across.includes(j.b))) out.set(j.id, o.rabbet.depth)
+    }
+  }
+  return out
+}
+
+// The stepped shoulders a model's glass calls for, as ops; withNames (names.ts) appends them to
+// every layout edit, so they follow the layout as the names do. A joint at a rabbet-first glass
+// corner (glassCorners) steps on the back by following the rabbet's depth; a joint whose step
+// follows a number and is at no such corner any more stops stepping (unlinked, then cleared). A
+// step typed by hand, following no number, is left as it is.
+export function shoulderOps(model: Model): Op[] {
+  const want = new Map<string, string>()
+  for (const block of model.blocks ?? []) {
+    if (block.type === 'frame') for (const [id, depth] of glassCorners(model, block)) want.set(id, depth)
+  }
+  const out: Op[] = []
+  for (const j of model.joints) {
+    if (j.generated || j.type !== 'mortise_tenon') continue
+    const follows = j.links['params.step']
+    const depth = want.get(j.id)
+    if (depth !== undefined) {
+      if (follows === depth || (follows === undefined && j.params.step > 0)) continue
+      out.push({ op: 'set_links', target: j.id, links: { 'params.step': depth } })
+      if (j.params.step_face !== 'back') out.push({ op: 'update_joint', id: j.id, patch: { params: { step_face: 'back' } } })
+    } else if (follows !== undefined) {
+      out.push(
+        { op: 'set_links', target: j.id, links: { 'params.step': null } },
+        { op: 'update_joint', id: j.id, patch: { params: { step: null } } },
+      )
+    }
+  }
+  return out
 }
 
 // ── Roles ────────────────────────────────────────────────────────────────────

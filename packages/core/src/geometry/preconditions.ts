@@ -146,6 +146,22 @@ export function checkJointPrecondition(
         }
       }
 
+      // Long-and-short shoulders: the stepped shoulder reaches into a, so it needs b to enter a
+      // (not a loose tenon, whose boards only touch) at least as far as the step.
+      const step = typeof params.step === 'number' ? params.step : 0
+      if (step > 0 && loose) {
+        return {
+          ok: false,
+          reason: `A loose tenon has no shoulders to step: ${b.name} only touches ${a.name}. Set step to 0, or use a tenon cut on ${b.name}.`,
+        }
+      }
+      if (step > engagement + CONTACT_TOL) {
+        return {
+          ok: false,
+          reason: `${b.name}'s stepped shoulder would reach ${fmt(step)} into ${a.name}, past its ${fmt(engagement)} tenon. Make the step no longer than the tenon.`,
+        }
+      }
+
       // Loose tenon: the boards only touch, both are mortised `depth` deep, and the loose
       // tenon joins them — so no ½″ minimum, but a depth is required and must stay inside.
       if (loose) {
