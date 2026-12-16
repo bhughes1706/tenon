@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import {
   SHOP_DEFAULTS,
+  SPLIT_OWNED,
   evaluateRules,
   frameBlock,
   makeFrameDoorOps,
+  nestsIn,
+  rowOf,
   sameInSiblings,
   seqIds,
   setDividerPosition,
@@ -344,5 +347,44 @@ describe('setSplitSpacing', () => {
     const set = pocket('g1', 1)
     const at = edit(set.d, setDividerPosition(set.d, set.blk, set.rails[0], 36, shop, set.ids))
     expect(setSplitSpacing(at, set.blk, set.root, graduated)).toEqual([])
+  })
+})
+
+// What the screen reads of a layout: the row a split makes through the splits nested in it, and
+// which numbers a split owns (exported for the numbers column and the divider card, Task 16).
+describe('rowOf, nestsIn and SPLIT_OWNED', () => {
+  it('a row is the sections its dividers make: the pocket door has three, its rail set or not', () => {
+    const { d, blk, rails, ids } = pocket('r')
+    const root = blockOf(d).root
+    expect(rowOf(root)).toHaveLength(3)
+    expect(rowOf(root)).toEqual(root.split!.sections)
+    // The lower rail set at 36 inches is its own split; the upper one is nested in the section
+    // above it, and the row is still the three panels.
+    const s = edit(d, setDividerPosition(d, blk, rails[0], 36, shop, ids))
+    const set = blockOf(s).root
+    expect(set.split!.dividers).toHaveLength(1)
+    expect(nestsIn(set.split!.sections[1], set.split!)).toBe(true)
+    expect(nestsIn(set.split!.sections[0], set.split!)).toBe(false) // a panel: not split at all
+    expect(rowOf(set)).toHaveLength(3)
+    expect(rowOf(set).map((x) => x.id)).toEqual([set.split!.sections[0].id, ...set.split!.sections[1].split!.sections.map((x) => x.id)])
+  })
+
+  it('a section that is not split is a row of its own', () => {
+    const { d } = pocket('r1')
+    const panel = sectionAt(d, 0)
+    expect(rowOf(panel)).toEqual([panel])
+  })
+
+  it('a split made inside a panel is not part of the door row: it has a width of its own', () => {
+    const { d, blk, ids } = pocket('r2')
+    const panel = sectionAt(d, 0)
+    const s = edit(d, splitSection(d, blk, panel.id, 'rails', 1, shop, ids))
+    expect(nestsIn(sectionAt(s, 0), blockOf(s).root.split!)).toBe(false)
+    expect(rowOf(blockOf(s).root)).toHaveLength(3)
+  })
+
+  it('the numbers a split owns: a divider width, its tenon length, a set position, not the door ones', () => {
+    for (const name of ['div_w_1', 'div_w_12', 'div_tenon_3', 'pos_2']) expect(SPLIT_OWNED.test(name)).toBe(true)
+    for (const name of ['mid_rail_w', 'stile_w', 'tenon_len', 'tenon_t', 'div_w', 'pos_', 'glass_1', 'xdiv_w_1']) expect(SPLIT_OWNED.test(name)).toBe(false)
   })
 })

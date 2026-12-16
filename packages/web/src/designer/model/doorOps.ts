@@ -16,11 +16,12 @@ import {
   jointLayout,
   localAxisAlong,
   makeJointId,
+  rowOf,
   setSplitCount,
   spaceEvenly,
   splitSection,
 } from '@tenon/core'
-import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults, Split } from '@tenon/core'
+import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
 import { railOf } from './door.js'
 import type { Door, DoorRail, JointKind, RailWhich } from './door.js'
 import { inT } from './inches.js'
@@ -332,19 +333,13 @@ const frameOf = (model: Model) => {
   return block?.type === 'frame' ? block : null
 }
 
-// The dividers in a split's row: its own and those of the splits nested in it, the same way with the
-// same width number (core's nestsIn). A divider set at a position is a split of its own, and the
-// dividers either side of it are nested in its sections this way, so the door still reads as one row.
-function rowDividers(split: Split): number {
-  const nested = split.sections.filter((s) => s.split && s.split.dir === split.dir && s.split.width === split.width)
-  return split.dividers.length + nested.reduce((n, s) => n + rowDividers(s.split!), 0)
-}
-
-// How many middle rails the door has: the root row's, through the splits nested in it; null when it
-// has none (a root filled, or split by mullions).
+// How many middle rails the door has: the root row's, through the splits nested in it (core's rowOf:
+// a divider set at a position is a split of its own, and the dividers either side of it are nested in
+// its sections, so the door still reads as one row); null when it has none (a root filled, or split
+// by mullions). A row of n + 1 sections has n dividers.
 export function midRailCount(model: Model): number | null {
-  const split = frameOf(model)?.root.split
-  return split?.dir === 'rails' ? rowDividers(split) : null
+  const root = frameOf(model)?.root
+  return root?.split?.dir === 'rails' ? rowOf(root).length - 1 : null
 }
 
 // The door with `count` middle rails: the root split's count changed (0 takes the split away), or

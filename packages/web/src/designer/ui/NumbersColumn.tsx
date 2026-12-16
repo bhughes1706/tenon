@@ -13,13 +13,14 @@
 // through useCommit.
 
 import { Fragment, useCallback, useMemo } from 'react'
+import { SPLIT_OWNED } from '@tenon/core'
 import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
 import { closeUpRail, groupOf, railOf, splitOf } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
-import { countHeld, OPENINGS_NOTE, SPLIT_OWNED } from '../model/dividers.js'
+import { countHeld, OPENINGS_NOTE } from '../model/dividers.js'
 import type { CountHeld } from '../model/dividers.js'
 import { doorThrough, evenRailsOps, haunchOps, haunchRefusal, midRailCount, midRailsOps, numberOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
@@ -57,8 +58,9 @@ const POSITIVE: ReadonlySet<string> = new Set([
   'stile_w', 'top_rail_w', 'bottom_rail_w', 'mid_rail_w', 'panel_t', 'groove_d', 'groove_w', 'tenon_len', 'tenon_t',
 ])
 
-// A split's own width and divider tenon length (made with the split): more than 0 too.
-const SPLIT_SIZE = /^(div_w|div_tenon)_\d+$/
+// A split's own width and divider tenon length (made with the split): more than 0 too. Its set
+// position is a place, not a size.
+const isSplitSize = (key: string): boolean => SPLIT_OWNED.test(key) && !key.startsWith('pos_')
 
 // A number's label as the column shows it; a board's own size (typed on the drawing) as its label
 // there reads ("Plank length").
@@ -247,7 +249,7 @@ export function useNumberActions(): NumberActions {
         }
         return
       }
-      if ((POSITIVE.has(key) || SPLIT_SIZE.test(key) || boardDimOf(model, key)) && v <= 0) {
+      if ((POSITIVE.has(key) || isSplitSize(key) || boardDimOf(model, key)) && v <= 0) {
         refuse(key, `${labelOf(model, key)} has to be more than 0.`)
         return
       }
