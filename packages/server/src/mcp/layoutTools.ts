@@ -8,7 +8,9 @@
 import { z } from 'zod'
 import type pino from 'pino'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { removeSplit, sameInSiblings, setDividerPosition, setSectionFill, setSplitCount, spaceEvenly, splitSection } from '@tenon/core'
+import {
+  SpacingSchema, removeSplit, sameInSiblings, setDividerPosition, setSectionFill, setSplitCount, setSplitSpacing, spaceEvenly, splitSection,
+} from '@tenon/core'
 import type { FrameBlock, IdMaker, Model, Op, ShopDefaults } from '@tenon/core'
 import { blockNaming, frameWithDivider, frameWithSection, getDoorLayout } from '../lib/doorLayout.js'
 import { HowIBuildError, getHowIBuild, setHowIBuild } from '../lib/howIBuild.js'
@@ -63,7 +65,8 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
     description:
       'Read how a door is laid out: its panels as a tree of sections, from the whole door down. Each section has an ' +
       'id (sec_…) and either holds a panel or a pane of glass (its board id and name, and for glass the way it is held ' +
-      'and how many stops) or is split by middle rails or mullions: the split lists its dividers (board id, name, and ' +
+      'and how many stops) or is split by middle rails or mullions: the split says how it is spaced (even, ' +
+      'graduated, openings or set; change it with set_split_spacing) and lists its dividers (board id, name, and ' +
       'where each is centred, in inches, from the bottom for a rail or from the left for a mullion, lowest first) and ' +
       'its sections in the same order. "where" says in words which part of the door a section is ("top section", ' +
       '"left section, upper section"). Also the door\'s stiles and top and bottom rails with their board ids, and how ' +
@@ -168,6 +171,26 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
     inputSchema: { ...model, section_id: sectionId },
   }, async (args) => run('same_split_in_other_panels', args,
     onSection(args.section_id, (b, m, shop, ids) => sameInSiblings(m, b.id, args.section_id, shop, ids))))
+
+  // ── set_split_spacing ─────────────────────────────────────────────────────
+  server.registerTool('set_split_spacing', {
+    description:
+      'Change how a split\'s middle rails or mullions are spaced: section_id is the split section (get_door_layout ' +
+      'shows the section ids, and how each split is spaced now). spacing is one of: {"kind": "even"}, every panel ' +
+      'the same size, the way a split starts; {"kind": "graduated", "step": 1, "from": "min"}, each panel a set ' +
+      'amount (step, in inches) bigger than the one before it, like the drawers of a chest, or {"kind": "graduated", ' +
+      '"ratio": 1.5, "from": "min"}, each a set multiple of the one before (give step or ratio, not both); or ' +
+      '{"kind": "openings", "sizes": [6, 7], "from": "min"}, you give the size of each panel, one size for each rail ' +
+      'or mullion, so one fewer than the panels, and the last panel takes what is left. "from" is the end the ' +
+      'counting starts at: "min" is the bottom of the door for rails, the left for mullions; "max" is the top or ' +
+      'right. For graduated, the panel at that end is the smallest. The rails or mullions keep their ids, joints, ' +
+      'widths and names; only where they sit changes. Does nothing if the split is spaced that way already, if the ' +
+      'section isn\'t split, or if one of its dividers is set to a position (space_evenly on it first). Refused, in ' +
+      'words, if the sizes don\'t fit in the room. A later set_split_count on a by-openings split is refused, because ' +
+      'its sizes are kept: give it new sizes here, or spacing "even", first. Use get_door_layout to find section ids.',
+    inputSchema: { ...model, section_id: sectionId, spacing: SpacingSchema },
+  }, async (args) => run('set_split_spacing', args,
+    onSection(args.section_id, (b, m) => setSplitSpacing(m, b.id, args.section_id, args.spacing))))
 
   // ── set_section_fill ──────────────────────────────────────────────────────
   server.registerTool('set_section_fill', {

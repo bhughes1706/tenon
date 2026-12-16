@@ -423,8 +423,8 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       'and bottom rail and a tree of sections, each split or filled; or a slab). It only names boards, openings and ' +
       'numbers that exist, and the batch is refused, in words, if the record and the boards disagree; prefer the ' +
       'layout tools (get_door_layout, split_section, set_split_count, remove_split, set_divider_position, ' +
-      'space_evenly, same_split_in_other_panels, set_section_fill, rename_part), which make the boards, joints, ' +
-      'openings, numbers and record together, in one step.\n' +
+      'space_evenly, same_split_in_other_panels, set_split_spacing, set_section_fill, rename_part), which make the ' +
+      'boards, joints, openings, numbers and record together, in one step.\n' +
       '- remove_block {id: blk_…}: takes the record away (prefer the layout tools); its boards stay as plain boards.\n' +
       '- set_links {target: brd_… | jnt_…, links: {path: name | null}}: fields that follow named numbers; null removes a link.\n' +
       '- add_opening {opening} (id optional, opn_…): a rect or a repeat\'s gaps for panels to fill.\n' +
