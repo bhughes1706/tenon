@@ -15,6 +15,7 @@ import {
   ModelSchema, HardwareTypeSchema, evaluateRules, buildStarterPieces, makeLibraryId, STARTER_HARDWARE,
 } from '@tenon/core'
 import type { Model, HardwareType } from '@tenon/core'
+import { getHowIBuild } from './howIBuild.js'
 
 export const LIBRARY_SHELVES = ['doors', 'cases', 'drawers', 'parts', 'hardware'] as const
 export type LibraryShelf = (typeof LIBRARY_SHELVES)[number]
@@ -127,8 +128,9 @@ export function renameLibraryItem(id: string, name: string): LibraryItem | null 
 // A model as it is kept on a shelf: the rules' generated copies left out (evaluation makes them
 // again), rev 0, a plain meta, and no origin — the item IS the original, not a copy of one. The
 // job is a column of the models table, not part of the doc, so it never comes along. Refused
-// when the rules are refusing the piece, because a model could not be made from it.
-function shelvedDoc(model: Model, now: string): Model {
+// when the rules are refusing the piece, because a model could not be made from it. Saving uses
+// it, and so does the conversion of stored documents at start (convertDocs.ts).
+export function shelvedDoc(model: Model, now: string): Model {
   const copy = JSON.parse(JSON.stringify(model)) as Model
   copy.boards = copy.boards.filter((b) => b.generated == null)
   copy.joints = copy.joints.filter((j) => j.generated == null)
@@ -240,27 +242,69 @@ export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
 
 // ── Seeding ──────────────────────────────────────────────────────────────────
 
-// The starter doors and hardware, put on the shelves when they are empty (server start). Stored
-// the way saving stores them. Returns how many items it added: 0 when the library has anything.
+// The starters this build puts on the shelves: the nine doors (core's buildStarterPieces, from How
+// I build) and the hardware types. The settings row `library_starters_version` records that the
+// shelves have had them: 2 is the nine doors. No row, or a lower number, means the library is empty
+// or still as the first seeding left it (three doors with no starter_key, and the hardware).
+const STARTERS_VERSION = 2
+// The three starters the first seeding made, which kept their names in the nine.
+const OLD_STARTER_NAMES = ['Three-panel door', 'Shaker cabinet door', 'Slab door']
+
+function startersVersion(): number {
+  const row = getDb().prepare("SELECT value FROM settings WHERE key = 'library_starters_version'").get() as { value: string } | undefined
+  if (!row) return 0
+  try {
+    const v: unknown = JSON.parse(row.value)
+    return typeof v === 'number' ? v : 0
+  } catch {
+    return 0
+  }
+}
+
+// Puts the starters on the shelves (server start, after the documents are converted). Stored the
+// way saving stores them. Below version 2 it:
+//   1. deletes the untouched old starters: Doors items with no starter_key, one of the three old
+//      names, and created_at = updated_at (the first seeding made them in one moment, and saving
+//      over or renaming one moves updated_at);
+//   2. adds each of the nine whose key isn't on a shelf yet, with its starter_key;
+//   3. adds the hardware types only when the hardware shelf is empty;
+//   4. records version 2.
+// All in one transaction. At version 2 or above it does nothing, so a starter Brian deleted stays
+// deleted. Returns how many items it added.
 export function seedStarterLibrary(): number {
   const db = getDb()
-  const { n } = db.prepare('SELECT COUNT(*) AS n FROM library_items').get() as { n: number }
-  if (n > 0) return 0
+  if (startersVersion() >= STARTERS_VERSION) return 0
 
   const now = new Date().toISOString()
   const insert = db.prepare(
-    'INSERT INTO library_items (id, shelf, name, doc, thumbnail, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+    'INSERT INTO library_items (id, shelf, name, doc, thumbnail, created_at, updated_at, starter_key) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
   )
   let added = 0
   db.transaction(() => {
-    for (const { shelf, name, doc } of buildStarterPieces()) {
-      insert.run(makeLibraryId(), shelf, name, JSON.stringify(shelvedDoc(doc, now)), now, now)
+    db.prepare(
+      `DELETE FROM library_items WHERE shelf = 'doors' AND starter_key IS NULL AND created_at = updated_at
+         AND name IN (${OLD_STARTER_NAMES.map(() => '?').join(', ')})`,
+    ).run(...OLD_STARTER_NAMES)
+
+    const have = new Set(
+      (db.prepare('SELECT starter_key FROM library_items WHERE starter_key IS NOT NULL').all() as { starter_key: string }[]).map((r) => r.starter_key),
+    )
+    for (const { key, shelf, name, doc } of buildStarterPieces(getHowIBuild())) {
+      if (have.has(key)) continue
+      insert.run(makeLibraryId(), shelf, name, JSON.stringify(shelvedDoc(doc, now)), now, now, key)
       added++
     }
-    for (const type of STARTER_HARDWARE) {
-      insert.run(makeLibraryId(), 'hardware', type.name, JSON.stringify(checkHardwareType(type)), now, now)
-      added++
+
+    const { n } = db.prepare("SELECT COUNT(*) AS n FROM library_items WHERE shelf = 'hardware'").get() as { n: number }
+    if (n === 0) {
+      for (const type of STARTER_HARDWARE) {
+        insert.run(makeLibraryId(), 'hardware', type.name, JSON.stringify(checkHardwareType(type)), now, now, null)
+        added++
+      }
     }
+
+    db.prepare("INSERT INTO settings (key, value) VALUES ('library_starters_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(JSON.stringify(STARTERS_VERSION))
   })()
   return added
 }

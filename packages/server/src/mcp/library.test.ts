@@ -73,7 +73,7 @@ describe('the library tools', () => {
   it('list_library lists a shelf, and get_library_item reads one with its doc', async () => {
     const doors = await tool('list_library', { shelf: 'doors' })
     expect(doors.isError).toBe(false)
-    expect(doors.body.map((i: { name: string }) => i.name)).toEqual(['Three-panel door', 'Shaker cabinet door', 'Slab door'])
+    expect(doors.body.map((i: { name: string }) => i.name)).toEqual(['Three-panel door', 'Shaker cabinet door', 'Two panels side by side', 'Four-panel door', 'Five-panel door', 'Six-panel door', 'Two over one', 'Glass over panel', 'Slab door'])
 
     const item = await tool('get_library_item', { id: doors.body[0].id })
     expect(item.body.doc.piece.size).toEqual([42, 80, 1.75])

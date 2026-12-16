@@ -25,7 +25,7 @@ describe('openDb', () => {
   })
 
   it('refuses to start when migrations are missing, naming them and where they go', () => {
-    // A database at version 4, as the server left it before 005 and 006, and a new build whose
+    // A database at version 4, as the server left it before 005, 006 and 007, and a new build whose
     // dist/migrations was copied without them.
     const data = tmp('tenon-guard-')
     const old = new Database(path.join(data, 'tenon.db'))
@@ -42,15 +42,15 @@ describe('openDb', () => {
     expect(thrown).toBeInstanceOf(Error)
     const msg = (thrown as Error).message
     expect(msg).toContain('schema version 4')
-    expect(msg).toContain('needs 6')
-    expect(msg).toContain('005_hardware_from_drawing.sql, 006_library.sql')
+    expect(msg).toContain('needs 7')
+    expect(msg).toContain('005_hardware_from_drawing.sql, 006_library.sql, 007_starters_and_glass.sql')
     expect(msg).toContain(dir)
     expect(msg).toContain('dist/migrations')
 
     // with the files in place, the same database migrates and opens
     for (const f of REQUIRED_MIGRATIONS.slice(4)) fs.copyFileSync(path.join(SOURCE, f), path.join(dir, f))
     const db = openDb(data, dir)
-    expect(db.pragma('user_version', { simple: true })).toBe(6)
+    expect(db.pragma('user_version', { simple: true })).toBe(7)
   })
 
   it('refuses a gap too, before running anything: 006 run without 005 would skip it for good', () => {

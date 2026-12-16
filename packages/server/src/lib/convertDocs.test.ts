@@ -1,0 +1,430 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import Database from 'better-sqlite3'
+import { ModelSchema, applyOps, buildStarterPieces, validateOps } from '@tenon/core'
+import type { Model, ShopDefaults } from '@tenon/core'
+import { openDb, getDb, REQUIRED_MIGRATIONS } from '../db.js'
+import { convertDocs } from './convertDocs.js'
+import { deleteLibraryItem, listLibrary, seedStarterLibrary } from './library.js'
+import { oldShelvedDoor, oldThreePanelDoor } from './testFixtures/oldThreePanelDoor.js'
+
+// The conversion of stored documents at server start (build 1, Task 12). Brian's real database
+// goes through it at deploy, so these tests hold it to three promises: one backup, made before
+// anything is written; one transaction; and no row ever lost. They build a database as the server
+// left it before this build (migrations 001-006, old docs at version 2) and open it as the server
+// does. The starters, which the same start-up seeds, follow at the end.
+
+const SOURCE = path.join(__dirname, '../../migrations')
+const T0 = '2026-11-01T10:00:00.000Z'
+const T1 = '2026-11-02T09:30:00.000Z'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tenon-convert-'))
+const backups = (data: string) => fs.readdirSync(data).filter((f) => /^pre-convert-.*\.db$/.test(f))
+
+// A database as the server left it before this build: migrations 001-006 run, then `fill`.
+function databaseAtSix(fill: (db: Database.Database) => void): string {
+  const data = tmp()
+  const db = new Database(path.join(data, 'tenon.db'))
+  for (const f of REQUIRED_MIGRATIONS.slice(0, 6)) db.exec(fs.readFileSync(path.join(SOURCE, f), 'utf8'))
+  db.pragma('user_version = 6')
+  fill(db)
+  db.close()
+  return data
+}
+
+const text = (doc: unknown): string => (typeof doc === 'string' ? doc : JSON.stringify(doc))
+
+const putModel = (db: Database.Database, id: string, rev: number, doc: unknown) =>
+  db.prepare('INSERT INTO models (id, job_id, name, rev, doc, thumbnail, created_at, updated_at) VALUES (?, NULL, ?, ?, ?, NULL, ?, ?)')
+    .run(id, 'A model', rev, text(doc), T0, T0)
+
+const putSnapshot = (db: Database.Database, modelId: string, rev: number, doc: unknown) =>
+  db.prepare('INSERT INTO model_snapshots (model_id, rev, doc, created_at) VALUES (?, ?, ?, ?)').run(modelId, rev, text(doc), T0)
+
+const putItem = (db: Database.Database, id: string, shelf: string, name: string, doc: unknown, created: string, updated: string) =>
+  db.prepare('INSERT INTO library_items (id, shelf, name, doc, thumbnail, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)')
+    .run(id, shelf, name, text(doc), created, updated)
+
+type AnyRow = Record<string, unknown>
+const row = (db: Database.Database, sql: string, ...args: unknown[]) => db.prepare(sql).get(...args) as AnyRow
+const docOf = (r: AnyRow): Model => JSON.parse(r.doc as string) as Model
+// Every row of the three tables, as stored: two starts must leave exactly this.
+const everything = (db: Database.Database) => ({
+  models: db.prepare('SELECT * FROM models ORDER BY id').all() as AnyRow[],
+  snapshots: db.prepare('SELECT * FROM model_snapshots ORDER BY model_id, rev').all() as AnyRow[],
+  library: db.prepare('SELECT * FROM library_items ORDER BY id').all() as AnyRow[],
+})
+
+// What the real start-up says is not what these tests are about.
+beforeEach(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('a server start over a database with old documents', () => {
+  it('a database with old docs is converted once, with one backup', () => {
+    const old = oldThreePanelDoor('mdl_OLDONE0001', 7)
+    const data = databaseAtSix((db) => {
+      putModel(db, 'mdl_OLDONE0001', 7, old)
+      putSnapshot(db, 'mdl_OLDONE0001', 5, oldThreePanelDoor('mdl_OLDONE0001', 5))
+      putItem(db, 'lib_OLDONE0001', 'doors', 'My pocket door', oldShelvedDoor('mdl_SHELF00001'), T0, T1)
+    })
+    expect(old.boards.some((b) => b.generated)).toBe(true) // the old doc holds the rules' copies
+
+    const first = openDb(data)
+    const afterFirst = everything(first)
+
+    // The model: converted, its revision up by exactly one (in the column and in the doc, which the
+    // edit pipeline reads), kept under its own id, every board id of the old door still there.
+    const m = row(first, "SELECT * FROM models WHERE id = 'mdl_OLDONE0001'")
+    expect(m.rev).toBe(8)
+    expect(m.updated_at).not.toBe(T0)
+    expect(m.created_at).toBe(T0)
+    const model = docOf(m)
+    expect(model).toMatchObject({ doc_version: 3, rev: 8, id: 'mdl_OLDONE0001' })
+    expect(ModelSchema.safeParse(model).success).toBe(true)
+    expect(model.blocks).toHaveLength(1)
+    expect(model.boards.map((b) => b.id).sort()).toEqual(old.boards.map((b) => b.id).sort())
+    expect(model.boards.some((b) => b.generated)).toBe(false) // the former copies are ordinary boards now
+    expect(model.boards.map((b) => b.id)).toContain('brd_rail_mid__1')
+
+    // The snapshot: only its doc. Its revision is the one it was taken at.
+    const s = row(first, "SELECT * FROM model_snapshots WHERE model_id = 'mdl_OLDONE0001'")
+    expect(s.rev).toBe(5)
+    expect(s.created_at).toBe(T0)
+    expect(docOf(s)).toMatchObject({ doc_version: 3, rev: 5 })
+    expect(docOf(s).blocks).toHaveLength(1)
+
+    // The library item: its doc converted, stored as the library keeps them (no copies, rev 0),
+    // its row's own dates left alone, so the shelf still knows an untouched item from a saved one.
+    const l = row(first, "SELECT * FROM library_items WHERE id = 'lib_OLDONE0001'")
+    expect(l).toMatchObject({ name: 'My pocket door', shelf: 'doors', created_at: T0, updated_at: T1 })
+    expect(docOf(l)).toMatchObject({ doc_version: 3, rev: 0 })
+    expect(docOf(l).blocks).toHaveLength(1)
+    expect(docOf(l).boards.some((b) => b.generated)).toBe(false)
+    first.close()
+
+    // The second start finds nothing to do: not one byte changes, and no second backup is made.
+    const second = openDb(data)
+    expect(everything(second)).toEqual(afterFirst)
+    second.close()
+    expect(backups(data)).toHaveLength(1)
+
+    // The backup is the database as it was, before anything was written to it.
+    const backup = new Database(path.join(data, backups(data)[0]), { readonly: true })
+    expect(docOf(row(backup, "SELECT doc FROM models WHERE id = 'mdl_OLDONE0001'"))).toMatchObject({ doc_version: 2, rev: 7 })
+    expect(row(backup, "SELECT rev FROM models WHERE id = 'mdl_OLDONE0001'").rev).toBe(7)
+    expect(docOf(row(backup, "SELECT doc FROM model_snapshots WHERE rev = 5"))).toMatchObject({ doc_version: 2 })
+    expect(docOf(row(backup, "SELECT doc FROM library_items WHERE id = 'lib_OLDONE0001'"))).toMatchObject({ doc_version: 2 })
+    backup.close()
+  })
+
+  it('a fresh database makes no backup', () => {
+    const data = tmp()
+    openDb(data).close()
+    expect(backups(data)).toEqual([])
+
+    // Nor does one that holds only documents of the current version.
+    const db = openDb(data)
+    putModel(db, 'mdl_CURRENT001', 3, { ...buildStarterPieces()[0].doc, id: 'mdl_CURRENT001', rev: 3 })
+    db.close()
+    const again = openDb(data)
+    expect(docOf(row(again, "SELECT doc FROM models WHERE id = 'mdl_CURRENT001'"))).toMatchObject({ doc_version: 3 })
+    expect(row(again, "SELECT rev FROM models WHERE id = 'mdl_CURRENT001'").rev).toBe(3)
+    again.close()
+    expect(backups(data)).toEqual([])
+  })
+})
+
+// convertDocs run directly, over a database opened (and migrated) as the server opens it.
+describe('convertDocs', () => {
+  const open = () => {
+    const data = tmp()
+    return { data, db: openDb(data) }
+  }
+  const logOf = () => {
+    const lines = { info: [] as string[], error: [] as string[] }
+    return { lines, log: { info: (m: string) => lines.info.push(m), error: (m: string) => lines.error.push(m) } }
+  }
+
+  it('one bad row never stops the rest: it is left as it is, logged by table and id, and counted apart', () => {
+    const { data, db } = open()
+    const garbage = '{"id": "mdl_BROKEN0001", "boards": ['
+    const notAModel = JSON.stringify({ hello: 'world' })
+    putModel(db, 'mdl_GOOD000001', 2, oldThreePanelDoor('mdl_GOOD000001', 2))
+    putModel(db, 'mdl_BROKEN0001', 4, garbage)
+    putModel(db, 'mdl_GOOD000002', 9, oldThreePanelDoor('mdl_GOOD000002', 9))
+    putModel(db, 'mdl_NOTAMODEL01', 1, notAModel)
+    putModel(db, 'mdl_NULLDOC0001', 1, 'null')
+    putSnapshot(db, 'mdl_GOOD000001', 1, oldThreePanelDoor('mdl_GOOD000001', 1))
+    putSnapshot(db, 'mdl_BROKEN0001', 3, garbage)
+    putItem(db, 'lib_GOOD000001', 'doors', 'Good door', oldShelvedDoor('mdl_SHELF00001'), T0, T0)
+    putItem(db, 'lib_BROKEN0001', 'doors', 'Broken door', garbage, T0, T0)
+    // The hardware shelf holds hardware types, not documents: it is not looked at.
+    const knob = JSON.stringify({ name: 'Knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null })
+    putItem(db, 'lib_KNOB0000001', 'hardware', 'Knob', knob, T0, T0)
+    const before = everything(db)
+
+    const { lines, log } = logOf()
+    const counts = convertDocs(db, data, log)
+
+    expect(counts).toEqual({ models: 2, snapshots: 1, library: 1, failed: 5 })
+    // The good ones, all in the same run.
+    for (const id of ['mdl_GOOD000001', 'mdl_GOOD000002']) {
+      expect(docOf(row(db, 'SELECT doc FROM models WHERE id = ?', id))).toMatchObject({ doc_version: 3 })
+    }
+    expect(row(db, "SELECT rev FROM models WHERE id = 'mdl_GOOD000002'").rev).toBe(10)
+    expect(docOf(row(db, "SELECT doc FROM model_snapshots WHERE model_id = 'mdl_GOOD000001'"))).toMatchObject({ doc_version: 3 })
+    expect(docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_GOOD000001'"))).toMatchObject({ doc_version: 3 })
+    // The bad ones, byte for byte as they were, revision and all.
+    const after = everything(db)
+    const keep = (rows: AnyRow[], key: string, ids: string[]) => rows.filter((r) => ids.includes(r[key] as string))
+    expect(keep(after.models, 'id', ['mdl_BROKEN0001', 'mdl_NOTAMODEL01', 'mdl_NULLDOC0001']))
+      .toEqual(keep(before.models, 'id', ['mdl_BROKEN0001', 'mdl_NOTAMODEL01', 'mdl_NULLDOC0001']))
+    expect(keep(after.snapshots, 'model_id', ['mdl_BROKEN0001'])).toEqual(keep(before.snapshots, 'model_id', ['mdl_BROKEN0001']))
+    expect(keep(after.library, 'id', ['lib_BROKEN0001', 'lib_KNOB0000001']))
+      .toEqual(keep(before.library, 'id', ['lib_BROKEN0001', 'lib_KNOB0000001']))
+    // No row lost, none added.
+    expect(after.models).toHaveLength(5)
+    expect(after.snapshots).toHaveLength(2)
+    expect(after.library).toHaveLength(3)
+
+    // Each bad row is named by its table and id.
+    const said = lines.error.join('\n')
+    expect(lines.error).toHaveLength(5)
+    expect(said).toContain('models mdl_BROKEN0001')
+    expect(said).toContain('models mdl_NOTAMODEL01')
+    expect(said).toContain('models mdl_NULLDOC0001')
+    expect(said).toContain('model_snapshots mdl_BROKEN0001 rev 3')
+    expect(said).toContain('library_items lib_BROKEN0001')
+    expect(said).not.toContain('lib_KNOB0000001')
+    expect(lines.info.join('\n')).toMatch(/2 models, 1 snapshot, 1 library item/)
+    expect(backups(data)).toHaveLength(1)
+  })
+
+  it('rows that are not doors are converted too, so they are not tried at every start', () => {
+    const { data, db } = open()
+    const bench = ModelSchema.parse({
+      id: 'mdl_BENCH000001',
+      rev: 4,
+      name: 'Bench',
+      units: 'in',
+      boards: [{ id: 'brd_top', name: 'Top', species: 'spc_white_oak', dims: { l: 30, w: 12, t: 0.75 }, transform: { pos: [0, 0, 0], rot: [0, 0, 0] } }],
+      joints: [],
+      groups: [],
+      meta: { notes: 'from 2025', created_at: T0, updated_at: T0 },
+    })
+    putModel(db, 'mdl_BENCH000001', 4, { ...bench, doc_version: 1 })
+    putItem(db, 'lib_BENCH000001', 'parts', 'Bench top', { ...bench, doc_version: 1 }, T0, T1)
+
+    const first = convertDocs(db, data, logOf().log)
+    expect(first).toEqual({ models: 1, snapshots: 0, library: 1, failed: 0 })
+    expect(docOf(row(db, "SELECT doc FROM models WHERE id = 'mdl_BENCH000001'"))).toMatchObject({
+      doc_version: 3, rev: 5, blocks: [], boards: [{ id: 'brd_top' }],
+    })
+    expect(row(db, "SELECT rev FROM models WHERE id = 'mdl_BENCH000001'").rev).toBe(5)
+    expect(row(db, "SELECT updated_at FROM library_items WHERE id = 'lib_BENCH000001'").updated_at).toBe(T1)
+
+    // Nothing is left to do: no counts, and no second backup.
+    expect(convertDocs(db, data, logOf().log)).toEqual({ models: 0, snapshots: 0, library: 0, failed: 0 })
+    expect(backups(data)).toHaveLength(1)
+  })
+
+  it('a library doc comes back as saving would store it: no generated copies', () => {
+    const { data, db } = open()
+    // A door with a peg repeated up it is not one the block form holds, so it comes back as it was.
+    // A shelf never holds the rules' copies, but this one does; the write must leave them out.
+    const piece = (at: 'min' | 'max') => ({ of: 'piece', at })
+    const door = oldThreePanelDoor('mdl_PEGDOOR0001')
+    const addPeg = [{
+      op: 'add_board',
+      board: {
+        id: 'brd_peg', name: 'Peg', species: 'spc_white_oak', dims: { l: 2, w: 1, t: 1 }, transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
+        place: {
+          kind: 'axes',
+          x: { rule: 'span', from: { of: 'brd_stile_l', at: 'max' }, to: { of: 'brd_stile_r', at: 'min' } },
+          y: { rule: 'repeat', count: 3, from: piece('min'), to: piece('max') },
+          z: { rule: 'at', mine: 'min', to: piece('min') },
+        },
+      },
+    }]
+    const checked = validateOps(addPeg, door)
+    if (!checked.ok) throw new Error(checked.errors.join(' | '))
+    const withPegs: Model = { ...applyOps(door, checked.ops).model, doc_version: 2, rev: 0 }
+    expect(withPegs.boards.filter((b) => b.generated?.from === 'brd_peg')).toHaveLength(2)
+    putItem(db, 'lib_PEGDOOR0001', 'doors', 'Door with pegs', withPegs, T0, T1)
+
+    expect(convertDocs(db, data, logOf().log)).toEqual({ models: 0, snapshots: 0, library: 1, failed: 0 })
+    const stored = docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_PEGDOOR0001'"))
+    expect(stored).toMatchObject({ doc_version: 3, rev: 0 })
+    expect(stored.boards.some((b) => b.generated)).toBe(false)
+    expect(stored.joints.some((j) => j.generated)).toBe(false)
+    expect(stored.boards.map((b) => b.id)).toContain('brd_peg')
+    expect(stored.boards.map((b) => b.id)).not.toContain('brd_peg__1')
+  })
+
+  it('writes everything in one transaction: a write that fails leaves every row as it was', () => {
+    const { data, db } = open()
+    putModel(db, 'mdl_GOOD000001', 2, oldThreePanelDoor('mdl_GOOD000001', 2))
+    putSnapshot(db, 'mdl_GOOD000001', 1, oldThreePanelDoor('mdl_GOOD000001', 1))
+    putItem(db, 'lib_GOOD000001', 'doors', 'Good door', oldShelvedDoor('mdl_SHELF00001'), T0, T0)
+    const before = everything(db)
+    // The library item is written last; this makes its write fail after the model's has been made.
+    db.exec("CREATE TRIGGER no_library_writes BEFORE UPDATE ON library_items BEGIN SELECT RAISE(ABORT, 'disk said no'); END")
+
+    expect(() => convertDocs(db, data, logOf().log)).toThrowError(/disk said no/)
+    expect(everything(db)).toEqual(before) // the model and the snapshot were rolled back too
+    expect(backups(data)).toHaveLength(1) // and the backup was made before any of it
+
+    // The next start, with the fault gone, converts all of it.
+    db.exec('DROP TRIGGER no_library_writes')
+    expect(convertDocs(db, data, logOf().log)).toEqual({ models: 1, snapshots: 1, library: 1, failed: 0 })
+    expect(docOf(row(db, "SELECT doc FROM models WHERE id = 'mdl_GOOD000001'"))).toMatchObject({ doc_version: 3, rev: 3 })
+  })
+
+  it('does not convert when the backup fails: it throws, and nothing is written', () => {
+    const { data, db } = open()
+    putModel(db, 'mdl_GOOD000001', 2, oldThreePanelDoor('mdl_GOOD000001', 2))
+    const before = everything(db)
+
+    const nowhere = path.join(data, 'no', 'such', 'folder')
+    expect(() => convertDocs(db, nowhere, logOf().log)).toThrowError(/back up.*nothing was converted/s)
+    expect(everything(db)).toEqual(before)
+    expect(fs.existsSync(nowhere)).toBe(false)
+  })
+
+  it('rows it cannot convert make no backup and no change', () => {
+    const { data, db } = open()
+    putModel(db, 'mdl_BROKEN0001', 4, '{"id": ')
+    const before = everything(db)
+    const { lines, log } = logOf()
+    expect(convertDocs(db, data, log)).toEqual({ models: 0, snapshots: 0, library: 0, failed: 1 })
+    expect(everything(db)).toEqual(before)
+    expect(backups(data)).toEqual([])
+    expect(lines.error).toHaveLength(1)
+  })
+
+  it('makes the backup in a folder with a quote in its name', () => {
+    const { db } = open()
+    const there = path.join(tmp(), "Brian's backups")
+    fs.mkdirSync(there)
+    putModel(db, 'mdl_GOOD000001', 2, oldThreePanelDoor('mdl_GOOD000001', 2))
+    expect(convertDocs(db, there, logOf().log).models).toBe(1)
+    expect(backups(there)).toHaveLength(1)
+  })
+})
+
+// The starters, which the same start-up seeds once conversion is done (seedStarterLibrary).
+describe('the starter library across a start', () => {
+  const OLD_STARTERS = ['Three-panel door', 'Shaker cabinet door', 'Slab door']
+  const KEYS = ['three_panel', 'shaker', 'two_side', 'four_panel', 'five_panel', 'six_panel', 'two_over_one', 'glass_over_panel', 'slab']
+  const doors = () =>
+    getDb().prepare("SELECT id, name, starter_key FROM library_items WHERE shelf = 'doors' ORDER BY created_at, rowid").all() as
+      { id: string; name: string; starter_key: string | null }[]
+  const version = () => {
+    const r = getDb().prepare("SELECT value FROM settings WHERE key = 'library_starters_version'").get() as { value: string } | undefined
+    return r ? (JSON.parse(r.value) as number) : undefined
+  }
+
+  it("old untouched starters are replaced by the nine; a user's saved door is converted, kept", () => {
+    const data = databaseAtSix((db) => {
+      // The three starters as the first seeding left them: one moment for all, no key.
+      for (const [i, name] of OLD_STARTERS.entries()) putItem(db, `lib_OLDSTART00${i}`, 'doors', name, oldShelvedDoor(`mdl_OLDSTART00${i}`), T0, T0)
+      putItem(db, 'lib_OLDHARDWARE', 'hardware', 'Old knob', { name: 'Old knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null }, T0, T0)
+      // Brian's own: saved from a model (so its dates are its own), and a starter he saved over.
+      putItem(db, 'lib_MYPOCKET001', 'doors', 'My pocket door', oldShelvedDoor('mdl_MYPOCKET001'), T0, T1)
+      putItem(db, 'lib_MYSLAB00001', 'doors', 'Slab door', oldShelvedDoor('mdl_MYSLAB00001'), T0, T1)
+    })
+    const db = openDb(data)
+
+    // Seeding adds the nine doors; the hardware shelf was not empty, so it is left alone.
+    expect(seedStarterLibrary()).toBe(9)
+    const shelf = doors()
+    const ids = shelf.map((i) => i.id)
+    for (let i = 0; i < 3; i++) expect(ids).not.toContain(`lib_OLDSTART00${i}`) // the old starters are gone
+    expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(['lib_MYPOCKET001', 'lib_MYSLAB00001'])
+    expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.starter_key)).toEqual(KEYS)
+    expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.name)).toEqual(
+      buildStarterPieces().map((p) => p.name),
+    )
+    expect(listLibrary('hardware').map((i) => i.id)).toEqual(['lib_OLDHARDWARE'])
+    expect(version()).toBe(2)
+
+    // His doors are converted, with their ids and their dates.
+    for (const id of ['lib_MYPOCKET001', 'lib_MYSLAB00001']) {
+      const r = row(db, 'SELECT * FROM library_items WHERE id = ?', id)
+      expect(r).toMatchObject({ created_at: T0, updated_at: T1 })
+      expect(docOf(r)).toMatchObject({ doc_version: 3, rev: 0 })
+      expect(docOf(r).blocks).toHaveLength(1)
+    }
+    // The starters are stored as saving stores them.
+    for (const r of db.prepare("SELECT doc FROM library_items WHERE starter_key IS NOT NULL").all() as AnyRow[]) {
+      const d = docOf(r)
+      expect(d).toMatchObject({ doc_version: 3, rev: 0 })
+      expect(d.blocks).toHaveLength(1)
+      expect(d.boards.some((b) => b.generated)).toBe(false)
+      expect(d.piece?.from).toBeNull()
+    }
+    db.close()
+  })
+
+  it('a fresh database gets the nine doors and the six hardware types', () => {
+    const db = openDb(tmp())
+    expect(seedStarterLibrary()).toBe(15)
+    expect(doors().map((i) => i.starter_key)).toEqual(KEYS)
+    expect(listLibrary('hardware')).toHaveLength(6)
+    expect(version()).toBe(2)
+    db.close()
+  })
+
+  it('a deleted starter does not come back on restart', () => {
+    const data = tmp()
+    const first = openDb(data)
+    seedStarterLibrary()
+    const slab = doors().find((i) => i.starter_key === 'slab')!
+    expect(deleteLibraryItem(slab.id)).toBe(true)
+    expect(doors()).toHaveLength(8)
+    first.close()
+
+    const second = openDb(data)
+    expect(seedStarterLibrary()).toBe(0)
+    expect(doors().map((i) => i.starter_key)).toEqual(KEYS.filter((k) => k !== 'slab'))
+    second.close()
+  })
+
+  it('a start that lost its version row adds only what is missing', () => {
+    // As if the last start stopped after the starters went in but before the version was written
+    // (it can't happen in one transaction, but the guard must hold anyway).
+    const db = openDb(tmp())
+    seedStarterLibrary()
+    db.prepare("DELETE FROM settings WHERE key = 'library_starters_version'").run()
+    db.prepare("DELETE FROM library_items WHERE starter_key = 'six_panel'").run()
+
+    expect(seedStarterLibrary()).toBe(1)
+    expect(doors().map((i) => i.starter_key).sort()).toEqual([...KEYS].sort()) // each once
+    expect(listLibrary('hardware')).toHaveLength(6) // the hardware shelf was not empty
+    expect(version()).toBe(2)
+    db.close()
+  })
+
+  it('the starters are built from How I build', () => {
+    const shop: ShopDefaults = {
+      joints: { tenon_t_fraction: 0.25, tenon_len_fraction: 0.6, double_tenon_over: 6, divider_tenon_clear: 0.25 },
+      doors: { mullion_w: 'stile', glass_held: 'rout_after', glass_t: 0.125, glass_clear: 0.0625, panel_cut_at: 'dry' },
+    }
+    const db = openDb(tmp())
+    db.prepare("INSERT INTO settings (key, value) VALUES ('how_i_build', ?)").run(JSON.stringify(shop))
+    seedStarterLibrary()
+
+    const tenonT = (m: Model) => m.piece!.numbers.find((n) => n.name === 'tenon_t')!.value
+    const stored = docOf(row(db, "SELECT doc FROM library_items WHERE starter_key = 'five_panel'"))
+    const mine = buildStarterPieces(shop).find((p) => p.key === 'five_panel')!.doc
+    const plain = buildStarterPieces().find((p) => p.key === 'five_panel')!.doc
+    expect(tenonT(stored)).toBe(tenonT(mine))
+    expect(tenonT(stored)).not.toBe(tenonT(plain))
+    db.close()
+  })
+})

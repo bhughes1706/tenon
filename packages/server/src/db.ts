@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import path from 'path'
 import fs from 'fs'
+import { convertDocs } from './lib/convertDocs.js'
 
 let _db: Database.Database | null = null
 
@@ -20,6 +21,7 @@ export const REQUIRED_MIGRATIONS = [
   '004_cherry_shrinkage.sql',
   '005_hardware_from_drawing.sql',
   '006_library.sql',
+  '007_starters_and_glass.sql',
 ] as const
 
 // In the production bundle (dist/), migrations are copied alongside index.js.
@@ -46,6 +48,9 @@ export function openDb(dataDir: string, migrationsDir: string = findMigrationsDi
     checkMigrations(db, migrationsDir, (f) => fs.existsSync(path.join(migrationsDir, f)))
     runMigrations(db, dataDir, migrationsDir)
     checkMigrations(db, migrationsDir, () => false)
+    // The stored documents older than the current version, converted once, after one backup. A
+    // throw (its backup or its transaction failed) leaves them as they were and stops the start.
+    convertDocs(db, dataDir)
   } catch (err) {
     db.close()
     throw err

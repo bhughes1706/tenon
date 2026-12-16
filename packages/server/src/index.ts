@@ -10,6 +10,7 @@ import clientsRouter from './routes/clients.js'
 import jobsRouter from './routes/jobs.js'
 import modelsRouter from './routes/models.js'
 import libraryRouter from './routes/library.js'
+import howIBuildRouter from './routes/howIBuild.js'
 import { seedStarterLibrary } from './lib/library.js'
 import hardwareRouter from './routes/hardware.js'
 import settingsRouter from './routes/settings.js'
@@ -38,11 +39,12 @@ const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(os.homedir(), '.t
 openDb(dataDir)
 log.info({ dataDir }, 'database ready')
 
-// Put the starter doors and hardware on the library's shelves the first time (an empty library).
-// A failure here must not keep the server from starting: the shelves are just empty then.
+// Put the nine starter doors and the hardware on the library's shelves (once: version 2 of the
+// starters), replacing the three untouched old ones. openDb has already converted the stored
+// documents. A failure here must not keep the server from starting: the shelves are just as they were.
 try {
   const seeded = seedStarterLibrary()
-  if (seeded > 0) log.info({ items: seeded }, 'library seeded with the starter doors and hardware')
+  if (seeded > 0) log.info({ items: seeded }, 'starter doors and hardware put on the library shelves')
 } catch (err) {
   log.error({ err }, 'could not seed the starter library')
 }
@@ -73,6 +75,7 @@ app.use('/api/clients', clientsRouter)
 app.use('/api/jobs', jobsRouter)
 app.use('/api/models', modelsRouter)
 app.use('/api/library', libraryRouter)
+app.use('/api/how-i-build', howIBuildRouter)
 app.use('/api/settings', settingsRouter)
 app.use('/api/species', speciesRouter)
 app.use('/api/bits', bitsRouter)

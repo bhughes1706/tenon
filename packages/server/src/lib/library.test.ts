@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { evaluateRules } from '@tenon/core'
+import { buildStarterPieces, evaluateRules } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { openDb, getDb } from '../db.js'
 import { createModel, getCutlist, listModels, loadModel, applyOpsCommit } from './modelService.js'
@@ -33,17 +33,24 @@ const rawModel = (id: string) => getDb().prepare('SELECT * FROM models WHERE id 
 const docOf = (itemId: string) => getLibraryItem(itemId)!.doc as Model
 
 describe('seedStarterLibrary', () => {
-  it('seeds three doors and six hardware types once', () => {
-    expect(seedStarterLibrary()).toBe(9)
+  it('seeds nine doors and six hardware types once', () => {
+    expect(seedStarterLibrary()).toBe(15)
     expect(listLibrary('doors').map((i) => i.name)).toEqual([
-      'Three-panel door', 'Shaker cabinet door', 'Slab door',
+      'Three-panel door', 'Shaker cabinet door', 'Two panels side by side', 'Four-panel door', 'Five-panel door',
+      'Six-panel door', 'Two over one', 'Glass over panel', 'Slab door',
     ])
     expect(listLibrary('hardware')).toHaveLength(6)
-    expect(listLibrary()).toHaveLength(9)
+    expect(listLibrary()).toHaveLength(15)
 
-    // A second call finds the shelves full and inserts nothing.
+    // Each door is kept with the key core gives its starter; the hardware has none.
+    const keys = getDb().prepare('SELECT shelf, starter_key FROM library_items ORDER BY created_at, rowid').all() as
+      { shelf: string; starter_key: string | null }[]
+    expect(keys.filter((k) => k.shelf === 'doors').map((k) => k.starter_key)).toEqual(buildStarterPieces().map((p) => p.key))
+    expect(keys.filter((k) => k.shelf === 'hardware').every((k) => k.starter_key === null)).toBe(true)
+
+    // A second call finds them seeded and inserts nothing.
     expect(seedStarterLibrary()).toBe(0)
-    expect(listLibrary()).toHaveLength(9)
+    expect(listLibrary()).toHaveLength(15)
   })
 
   it('stores each starter the way saving would: no copies, rev 0, no job, no origin', () => {
@@ -79,13 +86,19 @@ describe('createModel from a library item', () => {
     expect(model.rev).toBe(0)
     expect(model.meta).toEqual({ notes: '', created_at: row.created_at, updated_at: row.created_at }) // fresh, not the item's
 
-    // The panel and its two copies: three panels.
-    const panels = model.boards.filter((b) => b.id === 'brd_panel' || b.generated?.from === 'brd_panel')
-    expect(panels).toHaveLength(3)
-    // Ids of boards, joints and openings are the item's own.
-    expect(model.boards.some((b) => b.id === 'brd_stile_l')).toBe(true)
-    expect(model.joints.some((j) => j.id === 'jnt_top_l')).toBe(true)
-    expect(model.openings.some((o) => o.id === 'opn_gaps')).toBe(true)
+    // Its three panels are ordinary boards of the door's block, not copies the rules make.
+    expect(model.boards.filter((b) => b.kind === 'panel')).toHaveLength(3)
+    expect(model.boards.some((b) => b.generated)).toBe(false)
+    expect(model.blocks).toHaveLength(1)
+    // Ids of boards, joints, openings and blocks are the item's own.
+    const item = docOf(libId)
+    expect(model.boards.map((b) => b.id)).toEqual(item.boards.map((b) => b.id))
+    expect(model.joints.map((j) => j.id)).toEqual(item.joints.map((j) => j.id))
+    expect(model.openings.map((o) => o.id)).toEqual(item.openings.map((o) => o.id))
+    expect(model.blocks.map((b) => b.id)).toEqual(item.blocks.map((b) => b.id))
+    expect(model.boards.some((b) => b.id === 'brd_three_panel_1')).toBe(true)
+    expect(model.joints.some((j) => j.id === 'jnt_three_panel_1')).toBe(true)
+    expect(model.openings.some((o) => o.id === 'opn_three_panel_2')).toBe(true)
 
     const cut = getCutlist(row.id)!
     expect(cut.rows.length).toBeGreaterThan(0)
@@ -166,6 +179,25 @@ describe('createModel from a library item', () => {
 describe('saveToLibrary', () => {
   it('saving strips generated copies', () => {
     const { row } = createModel('Pocket door to keep', null, starterId('Three-panel door'))
+    // The starters hold no copies the rules make, so give the door something that repeats: a peg
+    // up the door's side, three of it, joined to the left stile.
+    const piece = (at: 'min' | 'max') => ({ of: 'piece', at })
+    const pegged = applyOpsCommit(row.id, 0, [
+      {
+        op: 'add_board',
+        board: {
+          id: 'brd_peg', name: 'Peg', species: 'spc_white_oak', dims: { l: 2, w: 1, t: 1 }, transform: { pos: [0, 0, 0], rot: [0, 0, 0] },
+          place: {
+            kind: 'axes',
+            x: { rule: 'span', from: { of: 'brd_three_panel_1', at: 'max' }, to: { of: 'brd_three_panel_2', at: 'min' } },
+            y: { rule: 'repeat', count: 3, from: piece('min'), to: piece('max') },
+            z: { rule: 'at', mine: 'min', to: piece('min') },
+          },
+        },
+      },
+      { op: 'add_joint', joint: { id: 'jnt_peg', type: 'butt', a: 'brd_three_panel_1', b: 'brd_peg', params: {} } },
+    ])!
+    expect(pegged.result.errors).toEqual([])
     const made = loadModel(row.id)!
     expect(made.boards.some((b) => b.generated)).toBe(true) // the starting point has copies
     expect(made.joints.some((j) => j.generated)).toBe(true)
@@ -176,6 +208,7 @@ describe('saveToLibrary', () => {
     expect(stored.boards.some((b) => b.generated)).toBe(false)
     expect(stored.joints.some((j) => j.generated)).toBe(false)
     expect(stored.boards.length).toBeLessThan(made.boards.length)
+    expect(stored.boards.some((b) => b.id === 'brd_peg')).toBe(true) // the peg itself is kept
     expect(stored.rev).toBe(0)
     expect(stored.piece?.from).toBeNull() // the shelf item is not a copy of anything
     // It evaluates back to the boards it was saved from.
@@ -302,17 +335,16 @@ describe('rename and delete', () => {
 describe('a resized door through the library', () => {
   it('saved and made again, its cut list is the resized door, and the first model is untouched', () => {
     const { row: first } = createModel('Cabinet door', JOB, starterId('Three-panel door'))
+    // The tenon length is not set: How I build's rule gives it, 3/5 of the stile, down to 1/16.
     const out = applyOpsCommit(first.id, 0, [
       { op: 'set_piece_size', size: [15, 30, 0.75] },
       { op: 'set_number', name: 'stile_w', value: 2.25 },
       { op: 'set_number', name: 'top_rail_w', value: 2.25 },
       { op: 'set_number', name: 'bottom_rail_w', value: 2.75 },
       { op: 'set_number', name: 'mid_rail_w', value: 2.25 },
-      { op: 'set_number', name: 'mid_rails', value: 1 },
       { op: 'set_number', name: 'panel_t', value: 0.25 },
       { op: 'set_number', name: 'groove_d', value: 0.375 },
       { op: 'set_number', name: 'groove_w', value: 0.25 },
-      { op: 'set_number', name: 'tenon_len', value: 1.25 },
       { op: 'set_number', name: 'tenon_t', value: 0.25 },
     ])!
     expect(out.result.errors).toEqual([])
@@ -326,14 +358,14 @@ describe('a resized door through the library', () => {
     const made = loadModel(second.id)!
     expect(made.piece?.size).toEqual([15, 30, 0.75])
     expect(made.piece?.from).toEqual({ library_id: item.id, name: 'Cabinet door, 15 × 30' })
-    const rails = made.boards.filter((b) => b.id.startsWith('brd_rail'))
-    expect(rails).toHaveLength(3) // top, bottom and the one middle rail
-    for (const r of rails) expect(r.dims.l).toBeCloseTo(10.5 + 2 * 1.25, 9)
-    expect(made.boards.filter((b) => b.id === 'brd_panel' || b.generated?.from === 'brd_panel')).toHaveLength(2)
+    const rails = made.boards.filter((b) => b.name.endsWith('rail'))
+    expect(rails).toHaveLength(4) // top, bottom and the starter's two middle rails
+    for (const r of rails) expect(r.dims.l).toBeCloseTo(10.5 + 2 * 1.3125, 9) // between the stiles, and a tenon at each end
+    expect(made.boards.filter((b) => b.kind === 'panel')).toHaveLength(3)
 
     const cut = getCutlist(second.id)!
     expect(cut).toEqual(getCutlist(first.id))
-    expect(cut.rows.some((r) => Math.abs(r.finished.l - 13) < 1e-9)).toBe(true)
+    expect(cut.rows.some((r) => Math.abs(r.finished.l - 13.125) < 1e-9)).toBe(true)
     expect(cut.rows.some((r) => Math.abs(r.finished.l - 38) < 1e-9)).toBe(false) // not the 42″ door's rails
   })
 })

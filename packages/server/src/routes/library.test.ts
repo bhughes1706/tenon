@@ -46,9 +46,9 @@ describe('/api/library', () => {
   it('lists a shelf, and every shelf', async () => {
     const doors = await call('GET', '/library?shelf=doors')
     expect(doors.status).toBe(200)
-    expect(doors.body.map((i: { name: string }) => i.name)).toEqual(['Three-panel door', 'Shaker cabinet door', 'Slab door'])
+    expect(doors.body.map((i: { name: string }) => i.name)).toEqual(['Three-panel door', 'Shaker cabinet door', 'Two panels side by side', 'Four-panel door', 'Five-panel door', 'Six-panel door', 'Two over one', 'Glass over panel', 'Slab door'])
     expect(doors.body[0].doc).toBeUndefined()
-    expect((await call('GET', '/library')).body).toHaveLength(9)
+    expect((await call('GET', '/library')).body).toHaveLength(15)
     expect((await call('GET', '/library?shelf=hardware')).body[0].hardware_type.kind).toBe('pocket_hanger')
   })
 
