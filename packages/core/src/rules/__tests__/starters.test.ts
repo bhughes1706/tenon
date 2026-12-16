@@ -143,6 +143,22 @@ describe('the starter doors', () => {
     expect(frameOf(m).root.split!.dividers).toHaveLength(2)
   })
 
+  it('the passage doors take their tenons from How I build; only the pocket door pins its own', () => {
+    const rule = (m: Model, name: string) => m.piece!.numbers.find((n) => n.name === name)!
+    for (const key of ['four_panel', 'five_panel', 'six_panel']) {
+      const m = byKey(key)
+      expect(rule(m, 'tenon_len'), key).toMatchObject({ follows: true, source: 'how_i_build' })
+      expect(rule(m, 'tenon_t'), key).toMatchObject({ value: 0.5625, follows: true, source: 'how_i_build' }) // 1/3 of 1 3/4″, to 1/16″
+    }
+    // A shop whose tenons are a quarter of the stock changes the new starters, not the golden door.
+    const thin = buildStarterPieces({ ...SHOP_DEFAULTS, joints: { ...SHOP_DEFAULTS.joints, tenon_t_fraction: 0.25 } })
+    const tenonT = (key: string) => rule(thin.find((s) => s.key === key)!.doc, 'tenon_t').value
+    expect(tenonT('four_panel')).toBe(0.4375)
+    expect(tenonT('six_panel')).toBe(0.4375)
+    expect(tenonT('three_panel')).toBe(0.5)
+    expect(rule(byKey('three_panel'), 'tenon_t')).toMatchObject({ value: 0.5, source: 'piece' })
+  })
+
   it('four and five panels: the matched mullions share a width, the middle rails follow theirs', () => {
     const four = byKey('four_panel')
     const root = frameOf(four).root.split!

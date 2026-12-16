@@ -3,8 +3,9 @@
 // the block record the edits write. The three older starters are in their own files; the index
 // (starters/index.ts) puts all nine in order. Every door here is one of two families:
 //   - a cherry cabinet door, 3/4″ thick, with the Shaker cabinet door's numbers and stub tenons;
-//   - an oak passage door, 32 to 36″ × 80″ × 1 3/4″, with the pocket door's panel, groove and
-//     tenon thickness, and tenons as long as How I build says (3/5 of the stile, down to 1/16″).
+//   - an oak passage door, 32 to 36″ × 80″ × 1 3/4″, with the pocket door's panel and groove, and
+//     tenons from How I build: both tenon numbers follow its rules (the pocket door alone pins its
+//     tenon thickness, for its golden), so editing How I build changes these starters.
 // Sizes the design leaves to the builder are chosen here.
 
 import { findSection, makeFrameDoorOps } from '../blocks/frame.js'
@@ -15,8 +16,8 @@ import { shakerSpec } from './shakerCabinetDoor.js'
 import type { Build } from './index.js'
 
 // An oak passage door of the given name, width and rail widths (stile, top, bottom and the middle
-// rails'); the panel is 1/2″ thick in a 1/2″ square groove and the tenons 1/2″ thick, as the pocket
-// door's are.
+// rails'); the panel is 1/2″ thick in a 1/2″ square groove, as the pocket door's is. The spec gives
+// no tenon number, so each follows its How I build rule.
 const passage = (b: Build, name: string, width: number, rails: { stile: number; top: number; bottom: number; middle: number }): void =>
   b.apply(
     makeFrameDoorOps(
@@ -32,7 +33,6 @@ const passage = (b: Build, name: string, width: number, rails: { stile: number; 
           panel_t: 0.5,
           groove_d: 0.5,
           groove_w: 0.5,
-          tenon_t: 0.5,
         },
         joint: 'mt',
       },
