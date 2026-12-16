@@ -96,15 +96,80 @@ export function placeWords(m: Model, p: Placement): string {
 
 // ── Ids and copies ───────────────────────────────────────────────────────────
 
-// Ids given on creation may not hold '__': `<sourceId>__<k>` is how the rules name copies.
-// (Copies are recognised by `generated`, never by the id, so an id made by the server with
-// '__' in it is an ordinary board.)
-export function copyMarkRefusal(kind: 'board' | 'joint' | 'opening' | 'hardware', id: string): string | null {
-  if (!id.includes('__')) return null
-  return (
-    `${kind} id '${id}' has '__' (two underscores together) in it, which marks the copies the rules make. ` +
-    `Give an id without '__', or leave the id out to have one made for you.`
-  )
+// The rules name the copies they make `<source>__<k>` (rules/evaluate.ts): a repeated board's
+// copies, the panels filling the further gaps of a repeat, and the copies of each joint on a
+// repeated board. A copy is told by its `generated` field, never by its id, so an id with '__' in
+// it is an ordinary one (a converted door keeps its former copies' ids, rules/blocks/convert.ts,
+// and undo sends them back), unless the part before a '__' is something that makes copies: then a
+// copy could come to have that id too. Openings and hardware are never copied.
+
+// What makes copies in a model, by id: its words ("Middle rail (brd_rail_mid) repeats") and the
+// name of the repeated board behind it.
+type CopyMaker = { words: string; repeats: string }
+
+function copyMakers(m: Model): Map<string, CopyMaker> {
+  const makers = new Map<string, CopyMaker>()
+  const repeats = ({ place: p }: Board): boolean => p?.kind === 'axes' && AXES.some((k) => p[k].rule === 'repeat')
+  const repeated = new Map(m.boards.filter((b) => !b.generated && repeats(b)).map((b) => [b.id, b]))
+  for (const b of repeated.values()) makers.set(b.id, { words: `${b.name} (${b.id}) repeats`, repeats: b.name })
+  for (const b of m.boards) {
+    if (b.generated || b.place?.kind !== 'fills') continue
+    const id = b.place.opening
+    const o = m.openings.find((x) => x.id === id)
+    const r = o?.kind === 'repeat_gaps' ? repeated.get(o.of) : undefined
+    if (r) makers.set(b.id, { words: `${b.name} (${b.id}) fills the gaps of ${r.name}, which repeats`, repeats: r.name })
+  }
+  for (const j of m.joints) {
+    const r = j.generated ? undefined : (repeated.get(j.a) ?? repeated.get(j.b))
+    if (r) makers.set(j.id, { words: `${jointWords(m, j)} (${j.id}) is on ${r.name}, which repeats`, repeats: r.name })
+  }
+  return makers
+}
+
+// Each board and joint (not a copy) whose id is the id of something that makes copies, then '__',
+// with what makes them.
+type CopyClash = CopyMaker & { kind: 'board' | 'joint'; id: string; name: string; maker: string }
+
+function copyClashes(m: Model): CopyClash[] {
+  const marked = [
+    ...m.boards.filter((b) => !b.generated && b.id.includes('__')).map((b) => ({ kind: 'board' as const, id: b.id, name: b.name })),
+    ...m.joints.filter((j) => !j.generated && j.id.includes('__')).map((j) => ({ kind: 'joint' as const, id: j.id, name: jointWords(m, j) })),
+  ]
+  if (marked.length === 0) return []
+  const makers = copyMakers(m)
+  return marked.flatMap((x) => {
+    for (let i = x.id.indexOf('__'); i > 0; i = x.id.indexOf('__', i + 1)) {
+      const maker = makers.get(x.id.slice(0, i))
+      if (maker) return [{ ...x, ...maker, maker: x.id.slice(0, i) }]
+    }
+    return []
+  })
+}
+
+// The refusals of a batch that takes `before` to `after` (unevaluated): each board or joint id a
+// copy could come to have that `after` brings. An id the batch gave on creation (`given`: id → the
+// index of its op) is told at its op; a board that starts repeating is told against the part that
+// already has one of its copies' ids. A clash `before` had is not the batch's.
+export function copyIdRefusals(before: Model, after: Model, given: Map<string, number>): string[] {
+  const key = (c: CopyClash): string => `${c.id}|${c.maker}`
+  const had = new Set(copyClashes(before).map(key))
+  return copyClashes(after)
+    .filter((c) => !had.has(key(c)))
+    .map((c) => {
+      const copies = `${c.maker}__1, ${c.maker}__2 and so on`
+      const at = given.get(c.id)
+      if (at !== undefined) {
+        return (
+          `ops[${at}] (add_${c.kind}): ${c.kind} id '${c.id}' has '__' (two underscores together) in it, after ${c.maker}: ` +
+          `${c.words}, and the rules name its copies ${copies}, so the ids could clash. ` +
+          `Give an id without '__', or leave the id out to have one made for you.`
+        )
+      }
+      return (
+        `${cap(c.words)}, and the rules would name its copies ${copies}, but ${c.name} already has the id ${c.id}, ` +
+        `so the ids would clash. Give ${c.repeats} a placement without a repeat, or remove ${c.name} first.`
+      )
+    })
 }
 
 export function boardCopyRefusal(m: Model, b: Board): string | null {

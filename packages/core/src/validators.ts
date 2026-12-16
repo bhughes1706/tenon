@@ -12,7 +12,7 @@ import { evaluateRules, type RuleError } from './rules/evaluate.js'
 import { blockRefusals, glassCornerRefusals } from './rules/blocks/validate.js'
 import {
   boardCopyRefusal,
-  copyMarkRefusal,
+  copyIdRefusals,
   hardwareBoardRefusal,
   jointCopyRefusal,
   jointParamRefusals,
@@ -98,6 +98,16 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
     const given = givenId(op)
     for (const id of ids) if (id !== given) sim.assigned.add(id)
   }
+
+  // Ids a copy the rules make could come to have (rules/validate.ts): checked on the end of the
+  // batch, as whether something makes copies may change within it.
+  const givenAt = new Map<string, number>()
+  parsed.forEach((op, i) => {
+    const id = op.op === 'add_board' || op.op === 'add_joint' ? givenId(op) : undefined
+    if (id !== undefined) givenAt.set(id, i)
+  })
+  const copyErrors = copyIdRefusals(model, sim.m, givenAt)
+  if (copyErrors.length > 0) return refused(copyErrors)
 
   // The block records: what the batch leaves them naming has to be in the piece (rules/blocks).
   // Checked on the end of the batch, so one that takes a divider away and rewrites the block that
@@ -281,12 +291,8 @@ function checkOp(op: Op, sim: Sim): string[] {
   switch (op.op) {
     case 'add_board': {
       const id = op.board.id
-      if (id !== undefined) {
-        const mark = copyMarkRefusal('board', id)
-        if (mark) return [mark]
-        if (board(id))
-          return [`board '${id}' already exists — omit board.id to have the server assign a fresh one, or pick an id not already in use.`]
-      }
+      if (id !== undefined && board(id))
+        return [`board '${id}' already exists — omit board.id to have the server assign a fresh one, or pick an id not already in use.`]
       return op.board.place ? placementRefusals(m, op.board.place, id, missing(sim)) : []
     }
 
@@ -337,10 +343,6 @@ function checkOp(op: Op, sim: Sim): string[] {
     case 'add_joint': {
       const errs: string[] = []
       const { id, a, b } = op.joint
-      if (id !== undefined) {
-        const mark = copyMarkRefusal('joint', id)
-        if (mark) return [mark]
-      }
       if (a === b) errs.push(`a joint's 'a' and 'b' must be different boards (both were '${a}') — set one side to the other board being joined.`)
       for (const side of a === b ? [a] : [a, b]) {
         const x = board(side)
@@ -461,12 +463,8 @@ function checkOp(op: Op, sim: Sim): string[] {
 
     case 'add_opening': {
       const id = op.opening.id
-      if (id !== undefined) {
-        const mark = copyMarkRefusal('opening', id)
-        if (mark) return [mark]
-        if (m.openings.some((o) => o.id === id))
-          return [`opening '${id}' already exists — omit opening.id to have the server assign a fresh one, or pick an unused id.`]
-      }
+      if (id !== undefined && m.openings.some((o) => o.id === id))
+        return [`opening '${id}' already exists — omit opening.id to have the server assign a fresh one, or pick an unused id.`]
       return openingRefusals(m, op.opening, missing(sim))
     }
 
@@ -479,12 +477,8 @@ function checkOp(op: Op, sim: Sim): string[] {
 
     case 'add_hardware': {
       const id = op.placement.id
-      if (id !== undefined) {
-        const mark = copyMarkRefusal('hardware', id)
-        if (mark) return [mark]
-        if ((m.hardware ?? []).some((h) => h.id === id))
-          return [`hardware '${id}' already exists — omit placement.id to have the server assign a fresh one, or pick an unused id.`]
-      }
+      if (id !== undefined && (m.hardware ?? []).some((h) => h.id === id))
+        return [`hardware '${id}' already exists — omit placement.id to have the server assign a fresh one, or pick an unused id.`]
       const r = hardwareBoardRefusal(m, op.placement.on, missing(sim))
       return r ? [r] : []
     }

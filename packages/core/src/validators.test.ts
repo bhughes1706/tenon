@@ -895,13 +895,57 @@ describe('validateOps — rules', () => {
   it('a server id with __ is not a copy', () => {
     const m: Model = { ...EMPTY_MODEL, boards: [BoardSchema.parse({ ...BOARD_A, id: 'brd__x1__y2' })] }
     accepts([{ op: 'update_board', id: 'brd__x1__y2', patch: { name: 'renamed' } }], m)
-    expect(refusal([{ op: 'add_board', board: { ...BOARD_B, id: 'brd__x1__y2' } }], EMPTY_MODEL)).toMatch(/'__'/)
+  })
+
+  // A converted door keeps its former copies' ids as ordinary parts (rules/blocks/convert.ts), and
+  // undo sends them back: '__' in an id given on creation is refused only where it follows the id
+  // of something the rules make copies of, so a copy could come to have that id too (R26).
+  it("an id with '__' is refused only where a copy the rules make could have it", () => {
+    // Nothing makes copies under these ids: ordinary.
+    accepts([{ op: 'add_board', board: { ...BOARD_B, id: 'brd__x1__y2' } }], EMPTY_MODEL)
+    accepts([{ op: 'add_joint', joint: { id: 'jnt_a__b', type: 'housing', a: 'brd_AAAAAAAAAA', b: 'brd_BBBBBBBBBB', params: {} } }], MODEL_WITH_BOARDS)
+    accepts([{ op: 'add_opening', opening: { id: 'opn_a__b', name: 'Gaps', kind: 'repeat_gaps', of: 'brd_rail_mid' } }])
+    // The top rail doesn't repeat, so it makes no copies.
+    accepts([{ op: 'add_board', board: { ...BOARD_B, id: 'brd_rail_top__1' } }])
+
+    // The middle rail repeats: its copies are brd_rail_mid__1 and on, the panel filling its gaps
+    // makes brd_panel__1 and on, and each joint on it makes <joint>__1 and on.
+    expect(refusal([{ op: 'add_board', board: { ...BOARD_B, id: 'brd_rail_mid__5' } }])).toMatch(
+      /^ops\[0\] \(add_board\): board id 'brd_rail_mid__5' has '__' \(two underscores together\) in it, after brd_rail_mid: Middle rail \(brd_rail_mid\) repeats, and the rules name its copies brd_rail_mid__1, brd_rail_mid__2 and so on, so the ids could clash\. Give an id without '__', or leave the id out to have one made for you\.$/,
+    )
+    expect(refusal([{ op: 'add_board', board: { ...BOARD_B, id: 'brd_panel__x' } }])).toMatch(
+      /board id 'brd_panel__x' has '__' .* after brd_panel: Panel \(brd_panel\) fills the gaps of Middle rail, which repeats, and the rules name its copies brd_panel__1/,
+    )
     expect(
-      refusal([{ op: 'add_joint', joint: { id: 'jnt_a__b', type: 'butt', a: 'brd_AAAAAAAAAA', b: 'brd_BBBBBBBBBB', params: {} } }], MODEL_WITH_BOARDS),
-    ).toMatch(/'__'/)
-    expect(
-      refusal([{ op: 'add_opening', opening: { id: 'opn_a__b', name: 'Gaps', kind: 'repeat_gaps', of: 'brd_rail_mid' } }]),
-    ).toMatch(/'__'/)
+      refusal([{ op: 'add_joint', joint: { id: 'jnt_mid_l__9', type: 'mortise_tenon', a: 'brd_stile_l', b: 'brd_rail_top', params: { depth: 3 } } }]),
+    ).toMatch(
+      /joint id 'jnt_mid_l__9' has '__' .* after jnt_mid_l: the joint between Middle rail and Left stile \(jnt_mid_l\) is on Middle rail, which repeats, and the rules name its copies jnt_mid_l__1/,
+    )
+    // Checked on the model the batch ends with: a board added, then removed again, is no clash.
+    accepts([
+      { op: 'add_board', board: { ...BOARD_B, id: 'brd_rail_mid__5' } },
+      { op: 'remove_board', id: 'brd_rail_mid__5' },
+    ])
+  })
+
+  it('a part can not start repeating while another part has the id of one of its copies', () => {
+    // Posts 2″ wide, two of which fit between the stiles: without this refusal the rules would make
+    // a copy brd_post__1 beside the part that already has that id.
+    const post = (id: string) => ({ ...BOARD_B, id, name: id === 'brd_post' ? 'Post' : 'Spare post', dims: { l: 2, w: 2.5, t: 0.75 } })
+    const m = applyOps(DOOR, [
+      { op: 'add_board', board: post('brd_post') },
+      { op: 'add_board', board: post('brd_post__1') },
+    ].map((o) => OpSchema.parse(o))).model
+    const repeat = {
+      kind: 'axes',
+      x: { rule: 'repeat', count: 2, from: B('brd_stile_l', 'max'), to: B('brd_stile_r', 'min') },
+      y: { rule: 'span', from: P('min'), to: P('max') },
+      z: { rule: 'at', mine: 'min', to: P('min') },
+    }
+    expect(refusal([{ op: 'set_placement', id: 'brd_post', place: repeat }], m)).toBe(
+      'Post (brd_post) repeats, and the rules would name its copies brd_post__1, brd_post__2 and so on, but Spare post ' +
+        'already has the id brd_post__1, so the ids would clash. Give Post a placement without a repeat, or remove Spare post first.',
+    )
   })
 
   it("ids core makes never hold '__', so the screen's own ids are never refused", () => {

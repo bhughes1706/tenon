@@ -3,9 +3,10 @@ import { z } from 'zod'
 
 const SUFFIX_LEN = 10
 
-// Never with '__' in it: that marks the rules' copies (`<sourceId>__<k>`), and an id a client
-// sends on creation with '__' is refused (rules/validate.ts). The web makes its ids here, and
-// nanoid's alphabet has '_', so about 1 in 55 would hold '__' otherwise.
+// Never with '__' in it: that is how the rules name their copies (`<sourceId>__<k>`), and an id
+// a client sends on creation with '__' after the id of something that makes copies is refused
+// (rules/validate.ts). The web makes its ids here, and nanoid's alphabet has '_', so about 1 in 55
+// would hold '__' otherwise.
 const make = (prefix: string): string => {
   for (;;) {
     const id = `${prefix}${nanoid(SUFFIX_LEN)}`

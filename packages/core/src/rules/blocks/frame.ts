@@ -43,8 +43,8 @@ const MAKERS = {
 export const randomIds: IdMaker = (prefix) => MAKERS[prefix]()
 
 // Stable ids, for starters and tests: brd_<tag>_1, brd_<tag>_2, …, counted for each prefix on its
-// own. The tag is letters, digits, '-' and single '_' between them, so no id has '__' in it (that
-// marks the rules' copies, and an add op that gives one is refused).
+// own. The tag is letters, digits, '-' and single '_' between them, so no id has '__' in it (how
+// the rules name their copies, rules/validate.ts).
 export function seqIds(tag: string): IdMaker {
   if (!/^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/.test(tag)) {
     throw new Error(`seqIds: "${tag}" can't tag ids: use letters, digits and '-', with single '_' between them (no "__").`)

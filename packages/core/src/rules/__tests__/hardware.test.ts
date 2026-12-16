@@ -345,9 +345,10 @@ describe('hardware ops', () => {
     expect(v.errors[0]).toContain('brd_stile_l')
   })
 
-  it("refuses an id with '__', a duplicate id, and ids that aren't there", () => {
+  it("refuses a duplicate id and ids that aren't there; '__' in an id is ordinary", () => {
     const m = stored()
-    expect(validateOps([add({ ...PULL, id: 'hwp_a__b' })], m).errors[0]).toContain("'__'")
+    // The rules never copy hardware, so no copy could have its id (R26).
+    expect(validateOps([add({ ...PULL, id: 'hwp_a__b' })], m).errors).toEqual([])
     m.hardware = [hw()]
     expect(validateOps([add(PULL)], m).errors[0]).toContain("hardware 'hwp_pull' already exists")
     const u = validateOps([{ op: 'update_hardware', id: 'hwp_gone', patch: {} }], m)
