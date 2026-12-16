@@ -16,7 +16,8 @@
 //        mirror — a reflected copy of another board;
 //        fills  — a panel sized to its opening (rules/openings.ts), and a copy for each
 //                 further opening, sitting on the frame's groove or where `across` puts it.
-//   6. Refuse grooves as deep as the board they're cut into.
+//   6. Refuse grooves as deep as the board they're cut into, and blind tenons whose mortises
+//      would meet inside a part (rules/tenons.ts).
 //   7. Put each copy right after its source.
 //
 // A board an error stops is left as it was (never a NaN or a non-positive size) and makes no
@@ -67,6 +68,7 @@ import {
   type DivideRule,
 } from './divide.js'
 import { grooveSeat, openingDetails, type GrooveSeat, type OpeningDetail } from './openings.js'
+import { tenonsMeet } from './tenons.js'
 
 export type RuleErrorCode =
   | 'RULE_NO_PIECE' | 'RULE_UNKNOWN_NUMBER' | 'RULE_BAD_LINK' | 'RULE_UNKNOWN_ANCHOR'
@@ -74,7 +76,7 @@ export type RuleErrorCode =
   | 'RULE_TENON_TOO_LONG' | 'RULE_GROOVE_TOO_DEEP'
   | 'RULE_SPAN_JOINT_UNSUPPORTED' | 'RULE_STUB_NO_GROOVE' | 'RULE_REPEAT_NEEDS_SPAN' | 'RULE_OPENING_EMPTY'
   | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_FILL_NO_GROOVE' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT'
-  | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE' | 'RULE_DIVIDE_TOO_SHORT'
+  | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE' | 'RULE_DIVIDE_TOO_SHORT' | 'RULE_TENONS_MEET'
 
 // Each error names the parts (by name in `msg`, by id in `boards`/`joints`) and says what to
 // change (spec §11.4). An error about named numbers (a loop, a rule that can't be worked out)
@@ -158,6 +160,7 @@ export function evaluateRules(model: Model): RuleResult {
     if (linkFailed.has(id)) st.failed.add(id)
   }
   checkGrooves(st)
+  checkTenons(st)
   return { model: settleCopies(st.model), errors: st.errors, explain: st.explain }
 }
 
@@ -720,6 +723,17 @@ function checkGrooves(st: EvalState): void {
           (fits > 0 ? `Make the groove ${fmtInches(fits)} deep or less.` : `Make the groove shallower than ${fmtInches(into)}.`),
       })
     }
+  }
+}
+
+// ── Tenons ───────────────────────────────────────────────────────────────────
+
+// Two blind tenons whose mortises would meet inside one part (rules/tenons.ts), on the evaluated
+// boards. A part an error left as it was stands where it was, not where its rules put it, so
+// nothing is said about its tenons.
+function checkTenons(st: EvalState): void {
+  for (const e of tenonsMeet(st.model)) {
+    if (!(e.boards ?? []).some((id) => st.failed.has(id))) st.errors.push(e)
   }
 }
 

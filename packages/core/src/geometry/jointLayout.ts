@@ -24,18 +24,21 @@
 import type { Board, EdgeGroove } from '../board.js'
 import type { MortiseTenonParams } from '../joint.js'
 import { WarningCode, type Warning } from '../common.js'
-import { pairFrame, overlapRegion, extent, center, eulerXYZToMat3, type AABB, type Vec3 } from './aabb.js'
+import { pairFrame, overlapRegion, reframeBox, extent, center, eulerXYZToMat3, type AABB, type Vec3 } from './aabb.js'
 
 const CONTACT = 1 / 64 // in — = CONTACT_TOL in preconditions.ts
 const THIN = 1 / 4 // in — a double-tenon web under this may split (§5.6)
 const BAND_TOL = 1 / 64 // in — haunch stub vs groove alignment tolerance
+const WORLD = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] // the world frame's axes, for reframeBox
 
 type Axis = 0 | 1 | 2
 export type Band = [number, number]
 
 // What the screen, the notes and the cut list read. Bands are world coordinates along the
 // rail's width, low to high; `shoulders` is the wood left beside the tenon band(s) at each
-// end of the rail's width that is not haunch.
+// end of the rail's width that is not haunch. `mortises` are the pockets cut into a, one box for
+// each tenon band (the haunch's socket is not one), in world coordinates: exact when a is
+// square to the world axes, as ruled boards are.
 export interface MTLayoutSummary {
   tenonBands: Band[]
   gapBand: Band | null // double tenons: the middle third (a groove-deep stub when haunchBand is set)
@@ -46,6 +49,7 @@ export interface MTLayoutSummary {
   stub: boolean
   loose: boolean
   shoulders: { lo: number; hi: number }
+  mortises: AABB[]
 }
 
 // The pair-frame boxes the layout needs; aabb.ts PairFrame satisfies it, and so does a pair
@@ -278,6 +282,20 @@ export function jointLayout(a: Board, b: Board, params: MortiseTenonParams): MTL
   const lo = first - (haunchBand && haunchBand[1] <= first + EPS ? haunchBand[1] : span[0])
   const hi = (haunchBand && haunchBand[0] >= last - EPS ? haunchBand[0] : span[1]) - last
 
+  // Each pocket, in a's own frame (the pair frame): the tenon band across the width, the tenon's
+  // thickness across a's, and `depth` in from the face the tenon enters by (all the way through
+  // for a through tenon, whose depth is a's whole extent). Then turned into the world's.
+  const e = lay.bBodyHigh ? [lay.entryFace - lay.depth, lay.entryFace] : [lay.entryFace, lay.entryFace + lay.depth]
+  const mortises = lay.tenonBands.map((band) => {
+    const min: Vec3 = [0, 0, 0]
+    const max: Vec3 = [0, 0, 0]
+    for (const [axis, [from, to]] of [[w, band], [lay.tAxis, lay.tBand], [lay.eAxis, e]] as [Axis, Band][]) {
+      min[axis] = from
+      max[axis] = to
+    }
+    return reframeBox({ min, max }, a.transform.pos, Ra, [0, 0, 0], WORLD)
+  })
+
   return {
     tenonBands,
     gapBand,
@@ -288,6 +306,7 @@ export function jointLayout(a: Board, b: Board, params: MortiseTenonParams): MTL
     stub: lay.stub,
     loose: lay.loose,
     shoulders: { lo, hi },
+    mortises,
   }
 }
 

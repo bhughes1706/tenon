@@ -199,3 +199,41 @@ describe('jointLayout — stub tenons', () => {
     expect(notes.get('brd_b')).toContain('stub tenon 1/4 × 3 × 3/8')
   })
 })
+
+describe('jointLayout — the mortise pockets', () => {
+  const near = (v: number[], want: number[]) => want.forEach((w, i) => expect(v[i]).toBeCloseTo(w, 9))
+
+  it('a blind tenon: one pocket, in world coordinates', () => {
+    // The top rail's end goes 3″ into the stile's inside edge (x 2–5); its tenon runs 25½–28 7/8
+    // up the stile, and is ½″ thick, centred in the stile's 1¾″ (z 5/8–1 1/8).
+    const top = rail('brd_top', 5, 25, ['bottom'])
+    const lay = jointLayout(stile, top, mt({ ...TENON, haunch: 'square' }))!
+    expect(lay.mortises).toHaveLength(1)
+    near(lay.mortises[0].min, [2, 25.5, 0.625])
+    near(lay.mortises[0].max, [5, 28.875, 1.125])
+  })
+
+  it('a double tenon: a pocket for each tenon, none for the web between', () => {
+    const bottom = rail('brd_bottom', 10, 0, ['top'])
+    const lay = jointLayout(stile, bottom, mt({ ...TENON, haunch: 'square', twin: true }))!
+    expect(lay.mortises).toHaveLength(2)
+    lay.mortises.forEach((p, i) => {
+      near([p.min[1], p.max[1]], lay.tenonBands[i])
+      near([p.min[0], p.max[0]], [2, 5])
+    })
+  })
+
+  it('a through tenon: the pocket goes the whole way through the stile', () => {
+    const top = rail('brd_top', 5, 25, ['bottom'], 5)
+    const lay = jointLayout(stile, top, mt({ ...TENON, through: true }))!
+    expect(lay.through).toBe(true)
+    near([lay.mortises[0].min[0], lay.mortises[0].max[0]], [0, 5])
+  })
+
+  it('a loose tenon: its pocket in the stile is as deep as the tenon is long', () => {
+    const top = rail('brd_top', 5, 25, ['bottom'], 0)
+    const lay = jointLayout(stile, top, mt({ ...TENON, loose: true }))!
+    expect(lay.mortises).toHaveLength(1)
+    near([lay.mortises[0].min[0], lay.mortises[0].max[0]], [2, 5])
+  })
+})
