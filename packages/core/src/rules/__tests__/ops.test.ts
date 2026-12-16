@@ -47,6 +47,27 @@ describe('rule ops', () => {
     expect(get(r2.model, 'brd_rail_top').dims.l).toBe(36 - 10 + 6)
   })
 
+  it('set_piece_size with `from` says where the piece came from; without it, that is left alone', () => {
+    const from = { library_id: 'lib_three_panel_door', name: 'Three-panel door' }
+    const empty: Model = { ...evaluated(frame()), piece: null, boards: [], joints: [] }
+    // Creating the piece with it.
+    const r1 = apply(empty, [{ op: 'set_piece_size', size: [15, 30, 0.75], from }])
+    expect(r1.model.piece).toEqual({ size: [15, 30, 0.75], numbers: [], from })
+    // A resize without it keeps it; with null it is taken off.
+    const r2 = apply(r1.model, [{ op: 'set_piece_size', size: [16, 30, 0.75] }])
+    expect(r2.model.piece!.from).toEqual(from)
+    const r3 = apply(r2.model, [{ op: 'set_piece_size', size: [16, 30, 0.75], from: null }])
+    expect(r3.model.piece!.from).toBeNull()
+    // On a piece that has one already.
+    const r4 = apply(evaluated(frame()), [{ op: 'set_piece_size', size: [36, 80, 1.75], from }])
+    expect(r4.model.piece!.from).toEqual(from)
+  })
+
+  it('set_piece_size refuses a `from` that is not a library item', () => {
+    expect(OpSchema.safeParse({ op: 'set_piece_size', size: [15, 30, 0.75], from: { library_id: 'mdl_x', name: 'X' } }).success).toBe(false)
+    expect(OpSchema.safeParse({ op: 'set_piece_size', size: [15, 30, 0.75], from: { library_id: 'lib_x' } }).success).toBe(false)
+  })
+
   it('a piece made on a v1 document makes it a v2 one', () => {
     const v1: Model = { ...evaluated(frame()), doc_version: 1, piece: null, boards: [], joints: [] }
     expect(apply(v1, [{ op: 'update_board', id: 'brd_none', patch: {} }]).model.doc_version).toBe(1) // other ops leave it

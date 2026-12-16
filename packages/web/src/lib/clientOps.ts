@@ -199,7 +199,15 @@ function invertOne(op: Op, before: Model): Op[] {
       return []
     case 'set_piece_size':
       // Setting the first size creates the piece, and a piece can't be taken away again.
-      return before.piece ? [{ op: 'set_piece_size', size: [...before.piece.size] }] : []
+      if (!before.piece) return []
+      // Where the piece came from goes back only when the op said where.
+      return [
+        {
+          op: 'set_piece_size',
+          size: [...before.piece.size],
+          ...(op.from !== undefined ? { from: before.piece.from === null ? null : { ...before.piece.from } } : {}),
+        },
+      ]
     case 'set_number': {
       if (!before.piece) return []
       const prev = before.piece.numbers.find((n) => n.name === op.name)

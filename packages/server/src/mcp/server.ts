@@ -401,7 +401,7 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       'Rule ops (parts that remember where they go; every batch is evaluated before it is accepted, and a ' +
       'refusal from the rules comes back in rule_errors as {code, msg, boards, joints} beside its error string; ' +
       'refusals the model already had before the batch never refuse it, and are still listed in rule_errors):\n' +
-      '- set_piece_size {size: [w, h, d]}: the piece\'s outside box; creates the piece when there is none.\n' +
+      '- set_piece_size {size: [w, h, d], from?: {library_id, name} | null}: the piece\'s outside box; creates the piece when there is none. from says which library item the piece was started from; left out, it is left as it is.\n' +
       '- set_number {name, value, label?, group?}: creates or sets a named number (label required when new).\n' +
       '- remove_number {name}: refused while a part or joint still follows it.\n' +
       '- set_placement {id: brd_…, place | null}: where a board goes (axes, mirror or fills); null sets it free, keeping its sizes.\n' +

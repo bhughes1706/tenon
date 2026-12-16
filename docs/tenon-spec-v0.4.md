@@ -227,7 +227,7 @@ All mutations — from the PWA UI and from Claude — flow through one validated
 | `remove_joint` | `id` | |
 | `group` / `ungroup` | member ids / group id | Groups move as a unit in UI; no geometric meaning |
 | `set_model_meta` | `patch` (name/notes) | |
-| `set_piece_size` | `size: [w, h, d]` | The piece's outside box (§3.6); creates the piece when there is none |
+| `set_piece_size` | `size: [w, h, d]`, `from?: {library_id, name} \| null` | The piece's outside box (§3.6); creates the piece when there is none. `from` says which library item it was started from (left out: unchanged) |
 | `set_number` | `name, value, label?, group?` | Creates or sets a named number; `label` required when new |
 | `remove_number` | `name` | Refused while a part or joint still follows it |
 | `set_placement` | `id, place \| null` | Where a board goes (`axes`, `mirror` or `fills`); `null` sets it free, keeping its sizes |

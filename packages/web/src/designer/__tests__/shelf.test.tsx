@@ -182,7 +182,8 @@ describe('the Doors shelf (digest §2.9)', () => {
     await h.user.click(within(screen.getByRole('region', { name: 'The door' })).getByRole('button', { name: 'Doors shelf' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Doors shelf' })
-    await waitFor(() => expect(within(dialog).getAllByRole('button', { name: START })).toHaveLength(3))
+    // On an empty piece each door is offered for this piece (see "an empty piece started from …").
+    await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Start from this door' })).toHaveLength(3))
     expect(within(dialog).queryByText(/job/)).toBeNull()
   })
 
@@ -310,6 +311,78 @@ describe('starting a door from the shelf (digest §2.9)', () => {
     expect(await screen.findByText('POST /api/models: 400')).toBeTruthy()
     expect(screenState().shelfOpen).toBe(true)
     expect(h.router.state.location.pathname).toBe('/designer/mdl_three_panel_door')
+  })
+})
+
+describe('an empty piece started from a door on the shelf', () => {
+  const FILL = 'Start from this door'
+  const blank = () => makeEmptyModel('mdl_blank', 'Untitled')
+  const stage = () => screen.getByRole('region', { name: 'The door' })
+  const EMPTY_NOTE = 'This piece is empty. Start from a door on the Doors shelf.'
+
+  async function openEmptyShelf(h: Awaited<ReturnType<typeof open>>) {
+    await h.user.click(within(stage()).getByRole('button', { name: 'Doors shelf' }))
+    await waitFor(() => expect(within(shelf()).getAllByRole('button', { name: FILL })).toHaveLength(3))
+  }
+
+  it('says the empty piece becomes the door, and offers each door for it', async () => {
+    const h = await open(blank(), { job: frontHall(blank()) })
+    await openEmptyShelf(h)
+    expect(
+      within(shelf()).getByText(
+        'Drawn to the same scale, so you can see their real sizes side by side. Starting from one makes this empty piece that door.',
+      ),
+    ).toBeTruthy()
+    expect(within(shelf()).queryByRole('button', { name: START })).toBeNull()
+  })
+
+  it('makes this piece the door: no new piece, same tab, the door’s name, and says so', async () => {
+    const h = await open(blank(), { job: frontHall(blank()) })
+    await openEmptyShelf(h)
+
+    await h.user.click(within(itemOf('Slab door')).getByRole('button', { name: FILL }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Slab door' })).toBeTruthy()
+    expect(await screen.findByText('Started this piece from Slab door. Undo takes it back to empty.')).toBeTruthy()
+    expect(h.api.createModel).not.toHaveBeenCalled()
+    expect(h.router.state.location.pathname).toBe('/designer/mdl_blank')
+    expect(store().modelId).toBe('mdl_blank')
+    expect(screen.queryByRole('dialog', { name: 'Doors shelf' })).toBeNull()
+    expect(screen.queryByText(EMPTY_NOTE)).toBeNull()
+    await waitFor(() => expect(store().saving).toBe(false))
+    // The piece got its size, then the door: two edits, both on this piece.
+    expect(h.api.applyModelOps.mock.calls.map((c) => c[0])).toEqual(['mdl_blank', 'mdl_blank'])
+    expect(store().model?.piece?.from).toEqual({ library_id: 'lib_slab_door', name: 'Slab door' })
+    expect(store().model?.boards.length).toBe(starter('Slab door').boards.length)
+    const tabs = within(banner()).getByRole('navigation', { name: 'Doors in this job' })
+    expect(within(tabs).getAllByRole('button').map((b) => b.textContent)).toEqual(['Slab door'])
+  })
+
+  it('is one undo step back to the empty piece, and redo makes the door again', async () => {
+    const h = await open(blank(), { job: frontHall(blank()) })
+    await openEmptyShelf(h)
+    await h.user.click(within(itemOf('Shaker cabinet door')).getByRole('button', { name: FILL }))
+    await screen.findByRole('heading', { level: 1, name: 'Shaker cabinet door' })
+    await waitFor(() => expect(store().saving).toBe(false))
+    expect(store().undoStack).toHaveLength(1)
+
+    await h.user.click(within(banner()).getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText(EMPTY_NOTE)).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Untitled' })).toBeTruthy()
+    expect(store().model?.boards).toEqual([])
+
+    await h.user.click(within(banner()).getByRole('button', { name: 'Redo' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Shaker cabinet door' })).toBeTruthy()
+    expect(screen.queryByText(EMPTY_NOTE)).toBeNull()
+  })
+
+  it('keeps a name someone gave the piece', async () => {
+    const named = makeEmptyModel('mdl_blank', 'Pantry left door')
+    const h = await open(named, { job: frontHall(named) })
+    await openEmptyShelf(h)
+    await h.user.click(within(itemOf('Slab door')).getByRole('button', { name: FILL }))
+    expect(await screen.findByText('Started this piece from Slab door. Undo takes it back to empty.')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Pantry left door' })).toBeTruthy()
   })
 })
 

@@ -1,7 +1,9 @@
 // The Doors shelf (digest §2.9), ported from the approved mockup (M:683-709, M:2118-2135): a
 // dialog over the whole screen that lays the library's doors side by side, drawn to one scale on
 // a ledge, so their real sizes can be compared. "Start a new door from this" makes a new piece
-// from the item in the open piece's job and opens it.
+// from the item in the open piece's job and opens it. On an empty piece the button is "Start
+// from this door" instead, and the empty piece itself becomes the door (model/fillOps.ts): one
+// undo step, no second piece left behind.
 //   - The pictures are the stage's own drawing (drawDoor, or drawGeneric for a piece that isn't
 //     a door) seen from the front at 2.7 px an inch and painted by stagePaths; there is no
 //     second painter.
@@ -22,6 +24,7 @@ import { boundsOf, cam, sortShapes } from '../drawing/projection.js'
 import { stagePaths } from '../drawing/stagePaths.js'
 import type { StagePath } from '../drawing/stagePaths.js'
 import { lower } from '../model/cutView.js'
+import { fillOps } from '../model/fillOps.js'
 import { frac, inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { useJob } from './TopBar.js'
@@ -34,6 +37,8 @@ const PLAIN: DoorDrawOpts = { apart: false, pick: null, hoverPart: null, lit: ne
 
 const TAG_OPEN = 'Your open door started from this'
 const TAG_SAVED = 'Saved by you'
+const START_NEW = 'Start a new door from this'
+const START_HERE = 'Start from this door'
 
 interface ShelfItem {
   id: string
@@ -119,7 +124,19 @@ function sizeLine(data: DesignerData): string {
   return `${frac(size[0]).s} × ${frac(size[1]).s} × ${inT(size[2])}` + (species ? `, ${lower(woodOf(data, species))}` : '')
 }
 
-function Item({ item, tag, opts, onStart }: { item: ShelfItem; tag: string; opts: CutlistOpts; onStart: () => void }) {
+function Item({
+  item,
+  tag,
+  opts,
+  label,
+  onStart,
+}: {
+  item: ShelfItem
+  tag: string
+  opts: CutlistOpts
+  label: string
+  onStart: () => void
+}) {
   const data = useMemo(() => designerData(item.doc, opts), [item.doc, opts])
   const picture = useMemo(() => pictureOf(data), [data])
   return (
@@ -144,7 +161,7 @@ function Item({ item, tag, opts, onStart }: { item: ShelfItem; tag: string; opts
       <p className="isize">{sizeLine(data)}</p>
       <p className="itag">{tag}</p>
       <button className="btn usebtn" onClick={onStart}>
-        Start a new door from this
+        {label}
       </button>
     </div>
   )
@@ -162,6 +179,8 @@ function Shelf() {
   const modelId = useModelStore((s) => s.modelId)
   const jobId = useModelStore((s) => s.jobId)
   const from = useModelStore((s) => s.model?.piece?.from ?? null)
+  // The same test as the stage's "This piece is empty" note.
+  const empty = useModelStore((s) => !s.loading && s.model !== null && s.model.boards.length === 0)
   const job = useJob(jobId, modelId)
   const items = useShelfItems()
   const opts = useCutlistOpts()
@@ -200,6 +219,34 @@ function Shelf() {
     }
   }
 
+  // The empty piece becomes the door, through the store's one commit path. A piece with no size
+  // gets one first, on its own (that can't be undone); the door is the next batch, the undo step.
+  // The shelf closes at once: the engine on this side has taken (or refused) both by then.
+  async function fill(item: ShelfItem) {
+    if (starting.current) return
+    const model = useModelStore.getState().model
+    if (!model) return
+    starting.current = true
+    const screen = useScreenStore.getState()
+    const { piece, build } = fillOps(model, item)
+    const took = (ops: typeof build): Promise<boolean> | null => {
+      const n = useModelStore.getState().commit.n
+      const sent = useModelStore.getState().dispatch(ops)
+      return useModelStore.getState().commit.n !== n ? sent : null // null: refused here; its refusal shows
+    }
+    if (piece.length > 0 && !took(piece)) {
+      starting.current = false
+      return
+    }
+    const sent = took(build)
+    if (!sent) {
+      starting.current = false
+      return
+    }
+    screen.set({ shelfOpen: false })
+    if (await sent) screen.showToast(`Started this piece from ${item.name}. Undo takes it back to empty.`)
+  }
+
   return (
     <div
       className="scrim"
@@ -215,12 +262,22 @@ function Shelf() {
           </button>
         </div>
         <p className="lede">
-          {'Drawn to the same scale, so you can see their real sizes side by side. Starting from one adds a new door' +
-            (job ? ` to the ${job.title} job; the door you have open stays in its tab.` : '.')}
+          {'Drawn to the same scale, so you can see their real sizes side by side. ' +
+            (empty
+              ? 'Starting from one makes this empty piece that door.'
+              : 'Starting from one adds a new door' +
+                (job ? ` to the ${job.title} job; the door you have open stays in its tab.` : '.'))}
         </p>
         <div className="ledge">
           {items.map((item) => (
-            <Item key={item.id} item={item} tag={tagOf(item)} opts={opts} onStart={() => void start(item)} />
+            <Item
+              key={item.id}
+              item={item}
+              tag={tagOf(item)}
+              opts={opts}
+              label={empty ? START_HERE : START_NEW}
+              onStart={() => void (empty ? fill(item) : start(item))}
+            />
           ))}
         </div>
       </div>

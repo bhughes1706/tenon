@@ -317,6 +317,14 @@ describe('undo round-trips each rule op', () => {
       expect(inverse).toEqual([{ op: 'set_piece_size', size: [42, 80, 1.75] }])
     })
 
+    it('puts back where the piece came from when it said, and leaves it out when it did not', () => {
+      const from = { library_id: 'lib_slab_door', name: 'Slab door' }
+      const was = m.piece!.from
+      const { after, inverse } = undoes(m, [{ op: 'set_piece_size', size: [48, 84, 2], from }])
+      expect(after.piece?.from).toEqual(from)
+      expect(inverse).toEqual([{ op: 'set_piece_size', size: [42, 80, 1.75], from: was }])
+    })
+
     it('is not undoable when it creates the piece', () => {
       const none = evaluated({ ...doorModel(), piece: null, boards: [], joints: [], openings: [] })
       expect(none.piece).toBeNull()

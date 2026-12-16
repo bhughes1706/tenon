@@ -26,7 +26,7 @@ import type { HarnessJob } from './harness.js'
 type User = ReturnType<typeof renderScreen>['user']
 type Face = [part: string, axis: number, sign: number] // a face of the drawing: its part, world axis and which way
 
-const START = 'Start a new door from this'
+const START = 'Start from this door' // on an empty piece (DoorsShelf)
 const JOB: HarnessJob = { id: 'job_front_hall', title: 'Front hall', models: [] }
 const meta = (m: Model): ModelMeta => ({
   id: m.id, job_id: JOB.id, name: m.name, rev: m.rev, thumbnail: null, created_at: '', updated_at: '',
@@ -168,18 +168,21 @@ describe('slice 1 acceptance (spec §9): the pocket door, then a cabinet door fr
     await waitFor(() => expect(store().loading).toBe(false))
     await user.click(within(stage()).getByRole('button', { name: 'Doors shelf' }))
     const shelf = await screen.findByRole('dialog', { name: 'Doors shelf' })
+    // The empty piece itself becomes the door (no second piece is made).
     await waitFor(() => expect(within(shelf).getAllByRole('button', { name: START })).toHaveLength(3))
     const three = within(shelf).getByRole('img', { name: 'Three-panel door, front view' }).closest('.item') as HTMLElement
     await user.click(within(three).getByRole('button', { name: START }))
 
     await screen.findByRole('heading', { level: 1, name: 'Three-panel door' })
-    expect(api.createModel).toHaveBeenCalledWith({ name: 'Three-panel door', job_id: JOB.id, from_library_id: 'lib_three_panel_door' })
-    const id = ((await api.createModel.mock.results[0].value) as ModelMeta).id
+    expect(api.createModel).not.toHaveBeenCalled()
+    const id = 'mdl_hall'
     expect(router.state.location.pathname).toBe(`/designer/${id}`)
-    await waitFor(() => expect(store().modelId).toBe(id))
-    await waitFor(() => expect(store().loading).toBe(false))
+    expect(store().modelId).toBe(id)
+    await waitFor(() => expect(store().saving).toBe(false))
     const shelved = starter('Three-panel door')
-    expect(model().boards).toEqual(shelved.boards)
+    const byId = (bs: typeof shelved.boards) => [...bs].sort((a, b) => a.id.localeCompare(b.id))
+    expect(byId(model().boards)).toEqual(byId(shelved.boards))
+    expect(byId(api.docs.get(id)!.boards)).toEqual(byId(shelved.boards))
     expect(model().piece).toEqual({ ...shelved.piece, from: { library_id: 'lib_three_panel_door', name: 'Three-panel door' } })
     expect(sub()).toBe('42″ × 80″ × 1 3/4″, white oak. Started from the Three-panel door on the Doors shelf.')
 

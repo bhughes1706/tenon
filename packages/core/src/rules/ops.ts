@@ -21,9 +21,14 @@ import { evaluateRules } from './evaluate.js'
 
 const numberName = NamedNumberSchema.shape.name
 
-// The piece's outside box [w, h, d]; creates the piece when there is none.
+// The piece's outside box [w, h, d]; creates the piece when there is none. `from` says which
+// library item the piece was started from (null: none); left out, it is left as it is.
 export const SetPieceSizeOpSchema = z
-  .object({ op: z.literal('set_piece_size'), size: PieceSchema.shape.size })
+  .object({
+    op: z.literal('set_piece_size'),
+    size: PieceSchema.shape.size,
+    from: z.object({ library_id: idSchema('lib_'), name: z.string() }).strict().nullable().optional(),
+  })
   .strict()
 
 // Creates the number, or sets its value (and its label and group when given). A new number
@@ -133,6 +138,7 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
         m.piece = { size: [...op.size], numbers: [], from: null }
         m.doc_version = Math.max(m.doc_version ?? 1, 2) // a piece is the rules layer's: a v1 document becomes v2
       }
+      if (op.from !== undefined) m.piece.from = op.from === null ? null : { ...op.from }
       return
 
     case 'set_number': {
