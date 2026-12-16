@@ -460,7 +460,8 @@ describe('setSplitCount', () => {
     const into = (x: Model) => jointsOf(x, mullion).map((j) => j.a).sort()
     expect(into(d)).toEqual([upper, blockOf(d).parts.rail_top].sort())
     expect(board(d, mullion).place).toMatchObject({ y: { from: { of: upper, at: 'max' } } })
-    expect(number(d, 'div_tenon_1')).toEqual(tenon)
+    // The same number; its words follow the section, now the top one of three.
+    expect(number(d, 'div_tenon_1')).toEqual({ ...tenon, label: 'Divider tenon length, top section' })
     expect(panels(d)).toHaveLength(4)
 
     // Back to one rail: the middle section goes, the top one stays with its mullion.

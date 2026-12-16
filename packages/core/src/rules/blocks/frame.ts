@@ -359,21 +359,40 @@ export function childBounds(bounds: SectionBounds, split: Pick<Split, 'dir' | 'd
   return rails ? { ...bounds, bottom: lo, top: hi } : { ...bounds, left: lo, right: hi }
 }
 
+// Whether `child`, a section of `split`, is split the same way with the same width number: then it
+// is part of that split, not a split of its own. A divider set to a position is its own split, and
+// the dividers either side of it are nested in its two sections this way (Task 8, door design §5.3
+// option b): under the hood, so the door still reads as one row of rails or mullions.
+export const nestsIn = (child: Section, split: Pick<Split, 'dir' | 'width'>): boolean =>
+  !!child.split && child.split.dir === split.dir && child.split.width === split.width
+
+// The sections a split section's dividers make between them, as one row from the low coordinate:
+// through the splits nested in it that are part of it (nestsIn). A section that isn't split is its
+// own row.
+export function rowOf(section: Section): Section[] {
+  const split = section.split
+  if (!split) return [section]
+  return split.sections.flatMap((child) => (nestsIn(child, split) ? rowOf(child) : [child]))
+}
+
 // Every section of a frame, parents before the sections they hold, each split's from the low
-// coordinate.
+// coordinate. A section's words place it in its row (rowOf): a split nested in its parent's row
+// adds none, and the sections in it are told among that row's.
 export function sectionPlaces(block: FrameBlock): SectionPlace[] {
   const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
   const out: SectionPlace[] = []
-  const visit = (section: Section, parent: Section | null, index: number, bounds: SectionBounds, words: string[]): void => {
+  const visit = (section: Section, parent: Section | null, index: number, bounds: SectionBounds, words: string[], row: Section[] | null): void => {
     out.push({ section, parent, index, bounds, words })
     const split = section.split
     if (!split) return
-    const n = split.sections.length
+    const sections = row ?? rowOf(section)
     split.sections.forEach((child, k) => {
-      visit(child, section, k, childBounds(bounds, split, k), [...words, placeWord(split.dir, k, n)])
+      const nested = nestsIn(child, split)
+      const said = nested ? words : [...words, placeWord(split.dir, sections.indexOf(child), sections.length)]
+      visit(child, section, k, childBounds(bounds, split, k), said, nested ? sections : null)
     })
   }
-  visit(block.root, null, 0, { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }, [])
+  visit(block.root, null, 0, { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }, [], null)
   return out
 }
 

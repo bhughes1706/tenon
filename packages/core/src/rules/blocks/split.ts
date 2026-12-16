@@ -43,15 +43,16 @@ import {
   type SectionBounds,
   type SectionPlace,
 } from './frame.js'
-import { nameOps } from './names.js'
+import { SPLIT_OWNED, withNames } from './names.js'
 import type { FrameBlock, Section, Split } from './schema.js'
 
 type Dir = Split['dir']
 const EVEN: Spacing = { kind: 'even' }
 
 // ── The door an edit works on ────────────────────────────────────────────────
+// Shared with the edits that arrange a split's dividers (arrange.ts).
 
-type Door = {
+export type Door = {
   model: Model
   block: FrameBlock
   shop: ShopDefaults
@@ -63,7 +64,7 @@ type Door = {
 // The frame block `blockId` of the model, with its boards and sections at hand; null when there is
 // no such frame, or it names a stile or rail the model lacks (a door the edits can't find their
 // way around).
-function openDoor(model: Model, blockId: string, shop: ShopDefaults, ids: IdMaker): Door | null {
+export function openDoor(model: Model, blockId: string, shop: ShopDefaults, ids: IdMaker): Door | null {
   const block = (model.blocks ?? []).find((b): b is FrameBlock => b.id === blockId && b.type === 'frame')
   if (!block) return null
   const boards = new Map(model.boards.map((b) => [b.id, b]))
@@ -71,14 +72,14 @@ function openDoor(model: Model, blockId: string, shop: ShopDefaults, ids: IdMake
   return { model, block, shop, ids, boards, places: sectionPlaces(block) }
 }
 
-const numberValue = (model: Model, name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
+export const numberValue = (model: Model, name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
 const hasNumber = (model: Model, name: string): boolean => (model.piece?.numbers ?? []).some((n) => n.name === name)
 const withWords = (text: string, words: string): string => (words ? `${text}, ${words}` : text)
 
 // The two parts a split's dividers run between (their ends), low first, and the two they are spaced
 // between, low first.
 const alongBounds = (b: SectionBounds, dir: Dir): [string, string] => (dir === 'rails' ? [b.left, b.right] : [b.bottom, b.top])
-const acrossBounds = (b: SectionBounds, dir: Dir): [string, string] => (dir === 'rails' ? [b.bottom, b.top] : [b.left, b.right])
+export const acrossBounds = (b: SectionBounds, dir: Dir): [string, string] => (dir === 'rails' ? [b.bottom, b.top] : [b.left, b.right])
 
 // Every section of a subtree, parents before the sections they hold.
 const sectionsIn = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).flatMap(sectionsIn)]
@@ -87,13 +88,15 @@ const sectionsIn = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).f
 
 // A number a split reads, as it will be: its name, its value now, and the op that makes it when
 // the door doesn't have it yet.
-type Num = { name: string; value: number; make: Op | null }
+export type Num = { name: string; value: number; make: Op | null }
 
 // The split's k: the first one no div_w_<k>, div_tenon_<k> or pos_<k> (Task 8's set position) of
-// the door has, so a split's numbers share it and none is reused while it is still there.
-function freeK(model: Model): number {
+// the door has, nor `taken` (numbers the batch makes before it), so a split's numbers share it and
+// none is reused while it is still there.
+export function freeK(model: Model, taken: ReadonlySet<string> = new Set()): number {
+  const used = (name: string) => hasNumber(model, name) || taken.has(name)
   let k = 1
-  while (hasNumber(model, `div_w_${k}`) || hasNumber(model, `div_tenon_${k}`) || hasNumber(model, `pos_${k}`)) k++
+  while (used(`div_w_${k}`) || used(`div_tenon_${k}`) || used(`pos_${k}`)) k++
   return k
 }
 
@@ -310,7 +313,7 @@ function clearOps(section: Section): Op[] {
 
 // The block as `ops` leave it: its `renamed` names no board they take away (Brian's name goes with
 // the part).
-function keptNames(block: FrameBlock, ops: Op[]): FrameBlock {
+export function keptNames(block: FrameBlock, ops: Op[]): FrameBlock {
   const gone = new Set(ops.flatMap((o) => (o.op === 'remove_board' ? [o.id] : [])))
   return { ...block, renamed: block.renamed.filter((id) => !gone.has(id)) }
 }
@@ -358,13 +361,10 @@ function unusedNumbers(after: Model, candidates: string[]): string[] {
   }
 }
 
-// The numbers a split owns, made for it alone: a divider width, a divider tenon length, a set
-// position. The door's middle rail width is the door's, not its root split's (R17): it stays.
-const SPLIT_OWNED = /^(div_w|div_tenon|pos)_\d+$/
-
-// `ops`, with the split-owned numbers among `candidates` they leave unused removed after `at` of
-// them.
-function dropUnused(model: Model, ops: Op[], names: string[], at: number): Op[] {
+// `ops`, with the split-owned numbers (SPLIT_OWNED) among `candidates` they leave unused removed
+// after `at` of them. The door's middle rail width is the door's, not its root split's (R17): it
+// stays.
+export function dropUnused(model: Model, ops: Op[], names: string[], at: number): Op[] {
   const candidates = names.filter((name) => SPLIT_OWNED.test(name))
   if (candidates.length === 0) return ops
   const after: Model = JSON.parse(JSON.stringify(model))
@@ -421,13 +421,9 @@ function moveSection(door: Door, section: Section, from: string, to: string): { 
 
 // A filled section → split by `count` rails (running across the door) or mullions (up it), evenly
 // spaced, one batch:
-//   1. the section's fill out (its panel, or its glass and stops), then its opening;
-//   2. the split's numbers, where the door lacks them: its width (splitWidth), and its divider
-//      tenon length when an end is short and the joint has a tenon length;
-//   3. the dividers; 4. two joints for each (endJoint);
-//   5. an opening and a panel for each new section, copying the panel it replaces (a section that
-//      held glass gets panels; Task 9's edit sets glass again);
-//   6. the block, the section now split; 7. the names that follow (nameOps).
+//   1-5. splitOps: the fill out, the split's numbers, the dividers, their joints, a panel in each
+//        new section;
+//   6. the block, the section now split; 7. the names and number labels that follow (withNames).
 export function splitSection(
   model: Model,
   blockId: string,
@@ -439,14 +435,26 @@ export function splitSection(
 ): Op[] {
   const door = openDoor(model, blockId, shop, ids)
   const place = door?.places.find((p) => p.section.id === sectionId)
-  const fill = place?.section.fill
-  if (!door || !place || !fill || place.section.split || !Number.isInteger(count) || count < 1) return []
-  const { bounds } = place
+  if (!door || !place?.section.fill || place.section.split || !Number.isInteger(count) || count < 1) return []
+  const made = splitOps(door, place, dir, count, freeK(model))
+  const ops: Op[] = [...made.ops, { op: 'set_block', block: replaceSection(keptNames(door.block, made.ops), sectionId, made.section) }]
+  return withNames(model, ops)
+}
 
+// The ops that split a filled section, and the section as they leave it (split, its id kept):
+//   1. the section's fill out (its panel, or its glass and stops), then its opening;
+//   2. the split's numbers, where the door lacks them: its width (splitWidth; `shared` instead
+//      when given, a width number the split shares with others), and its divider tenon length
+//      when an end is short and the joint has a tenon length; the numbers it makes take `k`;
+//   3. the dividers; 4. two joints for each (endJoint);
+//   5. an opening and a panel for each new section, copying the panel it replaces (a section that
+//      held glass gets panels; Task 9's edit sets glass again).
+export function splitOps(door: Door, place: SectionPlace, dir: Dir, count: number, k: number, shared?: Num): { ops: Op[]; section: Section } {
+  const { bounds } = place
+  const { ids, shop } = door
   const ops: Op[] = clearOps(place.section)
 
-  const k = freeK(model)
-  const width = splitWidth(door, place, dir, k)
+  const width = shared ?? splitWidth(door, place, dir, k)
   const ends = endsOf(door, bounds, dir)
   const template = doorJoint(door)
   const tenon = splitTenon(door, ends, template, k, place.words.join(', '))
@@ -471,8 +479,7 @@ export function splitSection(
   })
 
   const split: Split = { dir, dividers, spacing: EVEN, width: width.name, tenon: tenon?.name ?? null, sections }
-  ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, { id: sectionId, split, fill: null }) })
-  return [...ops, ...nameOps(model, ops)]
+  return { ops, section: { id: place.section.id, split, fill: null } }
 }
 
 // A split section → `count` dividers; 0 removes the split (removeSplit). Dividers come and go at
@@ -555,7 +562,7 @@ export function setSplitCount(
   const next: Split = { ...split, dividers, sections }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, { ...place.section, split: next }) })
   const batch = dropUnused(model, ops, goneSections.flatMap(splitNumbers), removedAt)
-  return [...batch, ...nameOps(model, batch)]
+  return withNames(model, batch)
 }
 
 // A split section → filled with one panel again: everything inside it comes out (its dividers and
@@ -582,5 +589,5 @@ export function removeSplit(
   ops.push(...made.ops)
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, made.section) })
   const batch = dropUnused(model, ops, splitNumbers(place.section), removedAt)
-  return [...batch, ...nameOps(model, batch)]
+  return withNames(model, batch)
 }

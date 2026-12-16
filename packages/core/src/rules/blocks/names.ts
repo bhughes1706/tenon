@@ -2,14 +2,15 @@
 // follows from where it is in the layout: "Left stile", "Lock rail", "Mullion, top section",
 // "Panel, upper section". The layout edits make parts with these names and append nameOps to each
 // batch, so the names follow the layout as it changes. A part Brian renamed is in its block's
-// `renamed` and keeps his name.
+// `renamed` and keeps his name. The numbers a split owns are labelled with the same words
+// ("Mullion width, top section"), and labelOps keeps them in step the same way.
 
 import type { Model } from '../../model.js'
-import type { Op } from '../../ops.js'
+import type { Op, SetNumberOp } from '../../ops.js'
 import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
 import type { Block, FrameBlock } from './schema.js'
-import { sectionPlaces } from './frame.js'
+import { nestsIn, sectionPlaces } from './frame.js'
 
 // A door taller than this is a passage door, whose middle rails are a lock rail and intermediate
 // rails; a lock rail's centre is this far from the bottom.
@@ -57,7 +58,8 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
   names[rail_bottom] = 'Bottom rail'
 
   const places = sectionPlaces(block)
-  const mullionGroups = places.filter((p) => p.section.split?.dir === 'mullions').length
+  // A mullion split nested in its parent's row is part of that group, not one of its own.
+  const mullionGroups = places.filter((p) => p.section.split?.dir === 'mullions' && !(p.parent && nestsIn(p.section, p.parent.split!))).length
   const count = (kind: 'panel' | 'glass' | 'stops') =>
     places.filter(({ section: { fill } }) => (kind === 'stops' ? fill?.kind === 'glass' && fill.stops.length > 0 : fill?.kind === kind)).length
   const fills = { panel: count('panel'), glass: count('glass'), stops: count('stops') }
@@ -124,9 +126,11 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
 // refuses an edit, so renaming it would refuse the whole batch). Appended to a layout edit's batch.
 // [] when `pending` would be refused: the batch is turned down whole, and its names with it.
 export function nameOps(model: Model, pending: Op[]): Op[] {
-  const checked = validateOps(pending, model)
-  if (!checked.ok) return []
-  const after = applyOps(model, checked.ops).model
+  const after = settle(model, pending)
+  return after ? renames(after) : []
+}
+
+function renames(after: Model): Op[] {
   const boards = new Map(after.boards.map((b) => [b.id, b]))
   const out: Op[] = []
   for (const block of after.blocks ?? []) {
@@ -136,6 +140,103 @@ export function nameOps(model: Model, pending: Op[]): Op[] {
       if (!b || renamed.has(id) || b.locked || b.name === name) continue
       out.push({ op: 'update_board', id, patch: { name } })
     }
+  }
+  return out
+}
+
+// A layout edit's batch, then the renames and relabels it brings (nameOps, labelOps), worked out on
+// the one model it leaves. A number the batch makes takes its label in the op that makes it.
+export function withNames(model: Model, batch: Op[]): Op[] {
+  const after = settle(model, batch)
+  if (!after) return batch
+  const had = new Set((model.piece?.numbers ?? []).map((n) => n.name))
+  const labels = relabels(model, after)
+  const made = new Map(labels.filter((o) => !had.has(o.name)).map((o) => [o.name, o.label]))
+  const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(op.name) ? { ...op, label: made.get(op.name) } : op))
+  return [...labelled, ...renames(after), ...labels.filter((o) => had.has(o.name))]
+}
+
+// The model `pending` leaves, evaluated; null when it would be refused.
+function settle(model: Model, pending: Op[]): Model | null {
+  const checked = validateOps(pending, model)
+  return checked.ok ? applyOps(model, checked.ops).model : null
+}
+
+// ── Number labels ────────────────────────────────────────────────────────────
+
+// The numbers a split owns, made for it alone: a divider width, a divider tenon length, a set
+// position. The door's middle rail width is the door's, not its root split's (R17).
+export const SPLIT_OWNED = /^(div_w|div_tenon|pos)_\d+$/
+
+// The words the sections in `lists` share, from the outside in.
+function sharedWords(lists: string[][]): string[] {
+  const [first = [], ...rest] = lists
+  let n = 0
+  while (n < first.length && rest.every((words) => words[n] === first[n])) n++
+  return first.slice(0, n)
+}
+
+// A set position's label: its divider's name and the edge it is measured from.
+export const positionLabel = (name: string, dir: 'rails' | 'mullions'): string =>
+  `${name}, centre from the ${dir === 'rails' ? 'bottom' : 'left'}`
+
+// The label each number a split owns takes from where it is:
+//   - a divider width, "Mullion width" or "Middle rail width", and a divider tenon length, "Divider
+//     tenon length", with the words the sections of the splits that use it share: "Mullion width,
+//     top section"; a width every row's mullions share has none;
+//   - a set position, the name its divider has once the names follow (partNames; a locked part
+//     keeps its own), and the edge it is measured from: "Lock rail, centre from the bottom",
+//     "Mullion, centre from the left".
+function splitLabels(model: Model): Map<string, string> {
+  const labels = new Map<string, string>()
+  const users = new Map<string, { text: string; words: string[][] }>()
+  const boards = new Map(model.boards.map((b) => [b.id, b]))
+  const use = (name: string, text: string, words: string[]) => {
+    if (!SPLIT_OWNED.test(name)) return
+    const u = users.get(name) ?? { text, words: [] }
+    u.words.push(words)
+    users.set(name, u)
+  }
+  for (const block of model.blocks ?? []) {
+    if (block.type !== 'frame') continue
+    const names = partNames(model, block)
+    for (const { section, words } of sectionPlaces(block)) {
+      const split = section.split
+      if (!split) continue
+      use(split.width, split.dir === 'mullions' ? 'Mullion width' : 'Middle rail width', words)
+      if (split.tenon) use(split.tenon, 'Divider tenon length', words)
+      if (split.spacing.kind === 'set' && SPLIT_OWNED.test(split.spacing.at)) {
+        const b = boards.get(split.dividers[0])
+        const name = b?.locked ? b.name : (names[split.dividers[0]] ?? b?.name ?? split.dividers[0])
+        labels.set(split.spacing.at, positionLabel(name, split.dir))
+      }
+    }
+  }
+  for (const [name, { text, words }] of users) {
+    const shared = sharedWords(words)
+    labels.set(name, shared.length > 0 ? `${text}, ${shared.join(', ')}` : text)
+  }
+  return labels
+}
+
+// The relabels `pending` brings: once it applies, each number a split owns whose words changed
+// (its sections moved, or its divider's name did) takes the label splitLabels gives it. A number
+// whose words stay keeps the label it has, whatever it says. Sent with its value as it stands (a
+// label alone is nothing to set), and whether it follows its rule. Appended to a layout edit's
+// batch with nameOps; [] when `pending` would be refused.
+export function labelOps(model: Model, pending: Op[]): Op[] {
+  const after = settle(model, pending)
+  return after ? relabels(model, after) : []
+}
+
+function relabels(model: Model, after: Model): SetNumberOp[] {
+  const was = splitLabels(model)
+  const had = new Set((model.piece?.numbers ?? []).map((n) => n.name))
+  const out: SetNumberOp[] = []
+  for (const [name, label] of splitLabels(after)) {
+    const n = after.piece?.numbers.find((x) => x.name === name)
+    if (!n || n.label === label || (had.has(name) && was.get(name) === label)) continue
+    out.push({ op: 'set_number', name, label, value: n.value, ...(n.rule ? { follows: n.follows } : {}) })
   }
   return out
 }

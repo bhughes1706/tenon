@@ -3,12 +3,15 @@ import {
   SHOP_DEFAULTS,
   findSection,
   frameBlock,
+  labelOps,
   makeFrameDoorOps,
   makeSlabDoorOps,
   nameOps,
   partNames,
   sectionWords,
   seqIds,
+  setSplitCount,
+  splitSection,
 } from '../../../index.js'
 import type { FrameBlock, FrameDoorSpec, IdMaker, Model, Op, Section } from '../../../index.js'
 import { build, change, handSplit, roundTrip } from './helpers.js'
@@ -322,5 +325,34 @@ describe('nameOps', () => {
     expect(nameOps(locked, [on('hwp_h1', parts.stile_l)])).toEqual([
       { op: 'update_board', id: parts.stile_l, patch: { name: 'Hinge stile' } },
     ])
+  })
+})
+
+describe('labelOps', () => {
+  it('a count change that renames a section relabels the numbers of the split in it', () => {
+    const { m, ids } = door(PASSAGE, 'lb')
+    const blk = blockOf(m).id
+    const root = blockOf(m).root.id
+    let d = change(m, splitSection(m, blk, root, 'rails', 2, SHOP_DEFAULTS, ids))
+    d = change(d, splitSection(d, blk, sectionAt(d, 2).id, 'mullions', 1, SHOP_DEFAULTS, ids))
+    const num = (x: Model, name: string) => x.piece!.numbers.find((n) => n.name === name)!
+    expect([num(d, 'div_w_1').label, num(d, 'div_tenon_1').label]).toEqual(['Mullion width, top section', 'Divider tenon length, top section'])
+
+    // One rail fewer: the top section is now the upper one, and the numbers of its split say so.
+    const ops = setSplitCount(d, blk, root, 1, SHOP_DEFAULTS, ids)
+    const pending = ops.slice(0, ops.findIndex((o) => o.op === 'set_block') + 1)
+    const labels = labelOps(d, pending)
+    expect(labels).toEqual([
+      { op: 'set_number', name: 'div_w_1', label: 'Mullion width, upper section', value: 4.5, follows: true },
+      { op: 'set_number', name: 'div_tenon_1', label: 'Divider tenon length, upper section', value: num(d, 'div_tenon_1').value, follows: true },
+    ])
+    // The edit sends them last, after the names; one undo step takes them back.
+    expect(ops.slice(-labels.length)).toEqual(labels)
+    const after = roundTrip(d, ops)
+    expect(num(after, 'div_w_1')).toEqual({ ...num(d, 'div_w_1'), label: 'Mullion width, upper section' })
+    expect(num(after, 'div_tenon_1')).toEqual({ ...num(d, 'div_tenon_1'), label: 'Divider tenon length, upper section' })
+    // Nothing moved, or a batch that would be refused: nothing to relabel.
+    expect(labelOps(after, [])).toEqual([])
+    expect(labelOps(after, [on('hwp_h1', 'brd_none')])).toEqual([])
   })
 })
