@@ -137,6 +137,14 @@ describe('the designer on a phone', () => {
     expect(banner().querySelector('.topacts')).toBeNull()
   })
 
+  it('⌘K opens the command palette, which goes places and changes nothing', async () => {
+    const { user } = await open()
+    await user.keyboard('{Meta>}k{/Meta}')
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeTruthy()
+    await user.keyboard('{Meta>}k{/Meta}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull())
+  })
+
   it('an empty piece keeps its sentence, with no Doors shelf to start a door from', async () => {
     renderScreen(makeEmptyModel('mdl_new', 'Untitled'))
     await screen.findByRole('heading', { level: 1, name: 'Untitled' }, { timeout: 5000 })

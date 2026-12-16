@@ -188,6 +188,62 @@ describe('the top bar', () => {
   })
 })
 
+describe('the command palette', () => {
+  const palette = () => screen.queryByRole('dialog', { name: 'Command palette' })
+
+  it('⌘K opens it with the global commands; a second ⌘K, or Escape, closes it', async () => {
+    const { user } = await openPocket()
+
+    await user.keyboard('{Meta>}k{/Meta}')
+    const open = await screen.findByRole('dialog', { name: 'Command palette' })
+    expect(within(open).getByPlaceholderText('Search commands…')).toBeTruthy()
+    expect(within(open).getByText('Models')).toBeTruthy()
+    expect(within(open).getByText('New Job')).toBeTruthy()
+    await user.keyboard('{Meta>}k{/Meta}')
+    await waitFor(() => expect(palette()).toBeNull())
+
+    await user.keyboard('{Control>}k{/Control}')
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(palette()).toBeNull())
+  })
+
+  it('Escape closes the palette first, and leaves what the screen has open for the next Escape', async () => {
+    const { user } = await openPocket()
+    act(() => screenState().set({ why: { x: 1, y: 2, stack: [] } }))
+    await user.keyboard('{Meta>}k{/Meta}')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(palette()).toBeNull())
+    expect(screenState().why).not.toBeNull()
+
+    await user.keyboard('{Escape}')
+    expect(screenState().why).toBeNull()
+  })
+
+  it('a command in it runs: Jobs opens the jobs board', async () => {
+    const { user, router } = await openPocket()
+    await user.keyboard('{Meta>}k{/Meta}')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+
+    await user.keyboard('jobs{Enter}')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/jobs'))
+    expect(palette()).toBeNull()
+  })
+
+  it('⌘K on the designer leaves no palette to open on the jobs board', async () => {
+    const { user, router } = await openPocket()
+    await user.keyboard('{Meta>}k{/Meta}')
+
+    await act(() => router.navigate('/jobs'))
+
+    expect(await screen.findByRole('button', { name: 'Jobs' })).toBeTruthy() // the app's top bar
+    expect(palette()).toBeNull()
+  })
+})
+
 describe('routes', () => {
   it('?render= still renders the chrome-less RenderShell, its canvas first', async () => {
     window.__tenonRenderReady = undefined

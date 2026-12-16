@@ -75,12 +75,19 @@ function Root() {
   const isDesigner = location.pathname.startsWith('/designer')
   const [paletteOpen, setPaletteOpen] = useState(false)
 
+  // The designer routes own ⌘K: each designer renders its own palette. This one stays shut there,
+  // so it doesn't open by surprise on the way out.
   const handleKey = useCallback((e: KeyboardEvent) => {
+    if (isDesigner) return
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
       e.preventDefault()
       setPaletteOpen(v => !v)
     }
-  }, [])
+  }, [isDesigner])
+
+  useEffect(() => {
+    if (isDesigner) setPaletteOpen(false)
+  }, [isDesigner])
 
   useEffect(() => {
     window.addEventListener('keydown', handleKey)

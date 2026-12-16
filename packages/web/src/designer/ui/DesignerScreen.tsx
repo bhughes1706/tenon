@@ -6,13 +6,18 @@
 // fill the slots.
 // The screen's one Escape handler is here (§2.14); the rest of the screen only sets state. The
 // tray asks the stage where on a face a dragged item was let go (`hitAt`).
+// ⌘K opens the app's command palette, here as in the classic designer. The palette closes on
+// Escape itself, and first: its dialog takes the key on the way down (capture) and marks it
+// handled, which the screen's handler leaves alone.
 
 import '@fontsource-variable/instrument-sans/wdth.css' // bundled, so the PWA has it offline
 import '../designer.css'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { useAppCtx } from '../../lib/AppContext.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useIsMobile } from '../../lib/useIsMobile.js'
+import { CommandPalette } from '../../ui/CommandPalette.js'
 import { boardDimKey } from '../drawing/dims.js'
 import type { HitAt } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
@@ -35,6 +40,9 @@ export function DesignerScreen() {
   const { modelId } = useParams()
   const hitAt = useRef<HitAt | null>(null)
   const readOnly = useIsMobile()
+  const ctx = useAppCtx()
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const togglePalette = useCallback(() => setPaletteOpen((open) => !open), [])
   usePieceChanges()
   useRemoteRefusals()
 
@@ -49,6 +57,7 @@ export function DesignerScreen() {
   useEffect(() => useModelStore.getState().connectEvents(), [])
 
   useEscape()
+  useKeys(togglePalette)
 
   // A screen that turns read-only (a phone turned from landscape to portrait) drops what was
   // being changed: an input, armed hardware, the note editor, a refusal and its fix, the save
@@ -75,6 +84,7 @@ export function DesignerScreen() {
       {!readOnly && <SaveStyle />}
       {!readOnly && <DoorsShelf />}
       <Toast />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} ctx={ctx} />
     </div>
   )
 }
@@ -106,6 +116,20 @@ function useEscape(): void {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
+}
+
+// The screen's other keys: ⌘K / Ctrl+K opens and shuts the command palette, from anywhere and on a
+// phone too (it goes places; it changes nothing on the piece).
+function useKeys(togglePalette: () => void): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return
+      e.preventDefault()
+      togglePalette()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [togglePalette])
 }
 
 // Every number a refusal can be about: the column's rows, each board's own sizes and the
