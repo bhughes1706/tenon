@@ -1,10 +1,13 @@
 // The top bar (digest §1.1): the brand, the door's name for screen readers, the job and its doors
 // as tabs, where the piece is saved, then Undo, Redo, the Doors shelf, "Save as a new style" and
 // the piece's menu (rename, job, delete, the classic designer). Read-only (a phone), it leaves off
-// all of those, as each changes the piece, the job or the shelf (spec §5.5 "No editing").
+// those last five, as each changes the piece, the job or the shelf (spec §5.5 "No editing").
+// The brand and the job are the ways out of the designer, on a phone too (an installed app has no
+// back button): the brand links to the jobs board, the job's name to the job's page. With no
+// model (loading, or a piece that would not load) there is no save line: the stage says why.
 
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { getJob } from '../../lib/jobsApi.js'
 import type { JobDetail } from '../../lib/jobsApi.js'
 import { useModelStore } from '../../lib/modelStore.js'
@@ -48,10 +51,16 @@ export function TopBar({ readOnly }: { readOnly: boolean }) {
 
   return (
     <header className="top">
-      <div className="brand">Tenon</div>
+      <Link className="brand" to="/jobs">
+        Tenon
+      </Link>
       <div className="piece">
         <h1 className="sr">{model?.name}</h1>
-        {job && <span className="job">{job.title}</span>}
+        {job && (
+          <Link className="job" to={`/jobs/${job.id}`}>
+            {job.title}
+          </Link>
+        )}
         {job && (
           <nav className="tabs" aria-label="Doors in this job">
             {job.models.map((m) => {

@@ -84,6 +84,26 @@ describe('the top bar', () => {
     expect(other.getAttribute('aria-current')).toBeNull()
   })
 
+  it('the job’s name leads out to the job’s page', async () => {
+    const { user, router } = await openPocket()
+
+    await user.click(await within(banner()).findByRole('link', { name: 'Front hall' }))
+
+    expect(router.state.location.pathname).toBe('/jobs/job_front_hall')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Front hall' })).toBeTruthy()
+    expect(document.querySelector('.dz')).toBeNull()
+  })
+
+  it('"Tenon" leads out to the jobs board; with no job it is the only way out', async () => {
+    const { user, router } = await openPocket({})
+    expect(within(banner()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Tenon'])
+
+    await user.click(within(banner()).getByRole('link', { name: 'Tenon' }))
+
+    expect(router.state.location.pathname).toBe('/jobs')
+    await waitFor(() => expect(document.querySelector('.dz')).toBeNull())
+  })
+
   it('lays out the regions the later parts fill', async () => {
     await openPocket()
     expect(screen.getByRole('complementary', { name: 'Your numbers' })).toBeTruthy()

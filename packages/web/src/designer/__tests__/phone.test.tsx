@@ -121,6 +121,22 @@ describe('the designer on a phone', () => {
     expect(within(banner()).getByText('Saved')).toBeTruthy()
   })
 
+  it('the ways out stay: "Tenon" to the jobs board and the job’s name to the job’s page', async () => {
+    const model = pocket()
+    const job = {
+      id: 'job_front_hall',
+      title: 'Front hall',
+      models: [{ id: model.id, job_id: 'job_front_hall', name: model.name, rev: model.rev, thumbnail: null, created_at: '', updated_at: '' }],
+    }
+    renderScreen(model, { job })
+    await screen.findByRole('heading', { level: 1, name: 'Pocket door' }, { timeout: 5000 })
+
+    const jobLink = await within(banner()).findByRole('link', { name: 'Front hall' })
+    expect(jobLink.getAttribute('href')).toBe('/jobs/job_front_hall')
+    expect(within(banner()).getByRole('link', { name: 'Tenon' }).getAttribute('href')).toBe('/jobs')
+    expect(banner().querySelector('.topacts')).toBeNull()
+  })
+
   it('an empty piece keeps its sentence, with no Doors shelf to start a door from', async () => {
     renderScreen(makeEmptyModel('mdl_new', 'Untitled'))
     await screen.findByRole('heading', { level: 1, name: 'Untitled' }, { timeout: 5000 })

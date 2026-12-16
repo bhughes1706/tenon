@@ -268,3 +268,11 @@
 /* Not in the mockup: the stage's own words when there is no door to draw (an empty piece, or one
    that would not load). */
 .dz .stagenote{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:var(--dz-muted);font-size:14px}
+
+/* Not in the mockup: the brand and the job's name are links out of the designer (to the jobs
+   board, to the job's page). They look as they did, underlined on hover, with the screen's
+   focus ring. */
+.dz a.brand,.dz a.brand:hover{color:inherit;text-decoration:none}
+.dz a.job,.dz a.job:hover{color:var(--dz-top-muted);text-decoration:none}
+.dz a.brand:hover,.dz a.job:hover{text-decoration:underline}
+.dz a.brand:focus-visible,.dz a.job:focus-visible{outline:2px solid var(--dz-violet);outline-offset:2px}

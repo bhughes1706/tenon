@@ -33,7 +33,7 @@ import type { Model, Op, OpResult } from '@tenon/core'
 import { routes } from '../../router.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import type { ModelRow } from '../../lib/modelApi.js'
-import type { JobDetail, ModelMeta } from '../../lib/jobsApi.js'
+import type { Hardware, JobDetail, ModelMeta } from '../../lib/jobsApi.js'
 import type { LibraryItem, LibrarySummary } from '../../lib/libraryApi.js'
 import type { Species } from '../../lib/speciesApi.js'
 import type { Settings } from '../../lib/api.js'
@@ -79,6 +79,7 @@ export interface MockedApis {
   // jobsApi
   getJob: Mock<(id: string) => Promise<JobDetail>>
   getJobs: Mock<() => Promise<JobDetail[]>>
+  getHardware: Mock<(jobId: string) => Promise<Hardware[]>> // the job page's hardware list: none
   createModel: Mock<(data: { name: string; job_id?: string; from_library_id?: string }) => Promise<ModelMeta>>
   updateModelMeta: Mock<(id: string, patch: { name?: string; job_id?: string | null }) => Promise<ModelMeta>>
   deleteModel: Mock<(id: string) => Promise<void>>
@@ -195,6 +196,10 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
       return jobDetail()
     }),
     getJobs: vi.fn(async () => (job ? [jobDetail()] : [])),
+    getHardware: vi.fn(async (id: string) => {
+      if (!job || job.id !== id) throw notFound()
+      return []
+    }),
     // POST /api/models: an empty model, or the job's own copy of a library piece.
     createModel: vi.fn(async ({ name, job_id, from_library_id }) => {
       const id = makeModelId()
@@ -279,6 +284,7 @@ async function route(api: MockedApis, url: string, init?: RequestInit): Promise<
     if (path === '/api/models' && method === 'POST') return reply(201, await api.createModel(body))
     if (path === '/api/jobs' && method === 'GET') return reply(200, await api.getJobs())
     if ((hit = m(/^\/api\/jobs\/([^/]+)$/)) && method === 'GET') return reply(200, await api.getJob(hit[1]))
+    if ((hit = m(/^\/api\/jobs\/([^/]+)\/hardware$/)) && method === 'GET') return reply(200, await api.getHardware(hit[1]))
     if (path === '/api/library' && method === 'GET') return reply(200, await api.listLibrary(searchParams.get('shelf') ?? undefined))
     if (path === '/api/library' && method === 'POST') return reply(201, await api.saveToLibrary(body))
     if ((hit = m(/^\/api\/library\/([^/]+)$/)) && method === 'GET') return reply(200, await api.getLibraryItem(hit[1]))
