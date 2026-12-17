@@ -627,7 +627,7 @@ It only reads (GET). For every model it compares the cut list (`GET /api/models/
 
 g. Look at the screen too, where the rehearsal's numbers are shown: `corepack pnpm@9.15.9 -C /c/Users/FullC/Documents/Code/tenon --filter @tenon/web dev`, open http://localhost:5173/, and in the pocket door and a cabinet door from the job list read the Cut view's notes for the rails, mullions and stiles and the story sticks.
 
-h. Clean up: stop both servers (`kill %1 %2` in that shell), `git -C /c/Users/FullC/Documents/Code/tenon worktree remove --force /c/Users/FullC/tenon-rehearsal/a0b11f2`, and delete `/c/Users/FullC/tenon-rehearsal`: it holds a copy of Brian's data.
+h. Clean up: stop both servers (`kill %1 %2` in that shell), `git -C /c/Users/FullC/Documents/Code/tenon worktree remove --force /c/Users/FullC/tenon-rehearsal/a0b11f2` (on Windows it can stop at node_modules with "Result too large": then `rm -rf` the folder and `git -C /c/Users/FullC/Documents/Code/tenon worktree prune`), and delete `/c/Users/FullC/tenon-rehearsal`: it holds a copy of Brian's data.
 
 **2. Back up the real database**, on the server, just before the new release starts:
 
