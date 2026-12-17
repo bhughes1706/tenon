@@ -21,11 +21,10 @@ The build ran subagent-driven. Each task was built by one agent and reviewed by 
 
 ## Left open: Brian decides
 
-- **R68 (below): a cabinet-style door with a mullion can't take tenoned rails on both sides of it.**
+- **R68, fixed after the merge (ea7aaf8, 0c87f39): a cabinet-style door with a mullion couldn't take tenoned rails on both sides of it.**
   - Starters such as "Two panels side by side" are built with stub or butt joints, so their splits have no divider-tenon number.
-  - Choose Tenon on rails either side of the mullion and each mullion end takes the full tenon length. The engine then refuses, saying the tenons would meet inside the mullion.
-  - No wrong number reaches the cut list, but it is a dead end on a starter.
-  - The fix is small: when a tenon is chosen on a split without that number, make the number in the same batch.
+  - Choosing Tenon on rails either side of the mullion gave each mullion end the full tenon length, and the engine refused, saying the tenons would meet inside the mullion.
+  - Now a tenon chosen on a split without that number makes it (the shop's divider tenon rule) in the same batch, one undo step. The joint buttons of a mullion or middle rail wait for How I build to load, since the rule uses its clearance.
 - **M16.1:** after a split, the pick clears and Brian has to click the new divider.
 - **M18.4:** a part renamed back to its automatic name stays "renamed", so it no longer follows later automatic names.
 
@@ -118,7 +117,7 @@ Each ruling says what I decided, why, and what it costs if I was wrong. They are
 - Ruling R65 (final, I3/M19.4/M10.4): the rehearsal compares against what a0b11f2 shows Brian: run the a0b11f2 build on copy A and the new build on copy B (DATA_DIR, another port), fetch every model's cut list over the existing HTTP API with a small read-only script (packages/server/scripts/compare-cutlists.mjs, two base URLs, prints a per-model diff + rule-error counts), check the startup log counts; absolute DATA_DIR paths, no '~'; add "reload open Tenon tabs"; fix expected_rev line and header — the one gate guarding live data — cost: one script.
 - Ruling R66 (final): fold in final-review Minors 1 (connector rename_part appends labelOps / uses core withNames), 2 (loose-tenon words name the part), 3 (check: groove links when a converted door lacks groove numbers — test; refuse in shop words or skip the link), 6 (shoulderNote 1e-9), 7 (one summary log line for converted library items that keep a rule error), 8 (stale comments: split tenon field, oldStarters header = M12.8); and M19.1. Minors 4, 5 stay deferred — cost: small.
 - Ruling R67: doorScene tenonBoxes and RailCard "at each end" are the same symmetry assumption R64 forbids ("the screen never assumes symmetry") — they belong to this wave, not a second one; sent back to the same fixer before the scoped re-review. fill.ts glass refusal number words stays deferred (M-final.1). — cost: one more fixer turn.
-- Ruling R68 (residual, load-bearing — surface to Brian): butt/stub-template doors (the cabinet-family starters, e.g. "Two panels side by side") make splits with no div_tenon number; choosing Tenon on rails either side of a mullion gives each mullion end tenon_len and core refuses "tenons would meet inside Mullion" — a safe refusal (no wrong number reaches the cut list) but a dead end on a starter path; fix = create div_tenon_<k> (dividerTenonRule) + set_block in the same batch when a tenon kind is chosen on a split without one (or splitSection makes it whenever the door has tenon_len). Not fixed: no second fix wave; Brian decides fix-before-merge vs next pass. — cost if left: cabinet doors with a mullion can't take tenoned rails both sides.
+- Ruling R68 (residual, load-bearing — surface to Brian): butt/stub-template doors (the cabinet-family starters, e.g. "Two panels side by side") make splits with no div_tenon number; choosing Tenon on rails either side of a mullion gives each mullion end tenon_len and core refuses "tenons would meet inside Mullion" — a safe refusal (no wrong number reaches the cut list) but a dead end on a starter path; fix = create div_tenon_<k> (dividerTenonRule) + set_block in the same batch when a tenon kind is chosen on a split without one (or splitSection makes it whenever the door has tenon_len). Fixed after the merge, on Brian's "Do it": core splitTenonOps + jointKindOps prepends it (ea7aaf8, 0c87f39). — cost if left: cabinet doors with a mullion can't take tenoned rails both sides.
 
 ## Deferred minors
 
