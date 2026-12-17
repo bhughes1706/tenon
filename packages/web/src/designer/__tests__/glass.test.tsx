@@ -24,8 +24,8 @@ const PLACES = {
   rabbet_first: 'Rabbeted before glue-up. The rails get long-and-short shoulders.',
   in_groove: "Set in the groove. It can't be replaced without taking the door apart.",
 } as const
-const RABBET_FIRST_NOTE = 'Rabbet 3/8 × 1/2 on the back before glue-up; long-and-short shoulders.'
-const ROUT_NOTE = 'Rabbet 3/8 × 1/2 on the back, routed after glue-up inside the glass opening; square the corners by hand.'
+const RABBET_FIRST_NOTE = 'Rabbet 3/8″ × 1/2″ on the back before glue-up; long-and-short shoulders.'
+const ROUT_NOTE = 'Rabbet 3/8″ × 1/2″ on the back, routed after glue-up inside the glass opening; square the corners by hand.'
 const GLASS_NUMBERS = ['Glass thickness', 'Glass clearance', 'Glass rabbet width', 'Glass seat', 'Glass stop thickness']
 
 const shaker = (): Model => starter('Shaker cabinet door', { name: 'Shaker door' })

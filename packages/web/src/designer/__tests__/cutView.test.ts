@@ -1,10 +1,23 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, frameBlock, makeEmptyModel, seqIds, setSectionFill, SHOP_DEFAULTS, splitSection } from '@tenon/core'
+import {
+  fitPanel,
+  fmtFraction,
+  frameBlock,
+  machiningNotes,
+  makeEmptyModel,
+  seqIds,
+  setSectionFill,
+  shoulderNote,
+  shoulderSpans,
+  SHOP_DEFAULTS,
+  splitSection,
+} from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { cutView, rowNameOf, shallowText } from '../model/cutView.js'
 import type { CutRowView, CutView } from '../model/cutView.js'
 import { readDoor } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
+import { inT } from '../model/inches.js'
 import { jointKindOps, midRailsOps, numberOps, panelOps, shapeNoteOps, speciesOps, throughOps } from '../model/doorOps.js'
 import { cutOf, change, SPECIES, SWING, starter } from './fixtures.js'
 
@@ -474,16 +487,65 @@ describe('cutView: glass', () => {
     const view = viewOf(glassed('rabbet_first'))
     const top = rowOf(view, 'railTop')
     expect(top.notes).toContain('10 1/2″ between shoulders, 11 1/4″ on the back')
-    expect(top.notes).toContain('Rabbet 3/8 × 1/2 on the back before glue-up; long-and-short shoulders.')
+    expect(top.notes).toContain('Rabbet 3/8″ × 1/2″ on the back before glue-up; long-and-short shoulders.')
     expect(rowOf(view, 'railBottom').notes).toContain('10 1/2″ between shoulders, 11 1/4″ on the back')
-    expect(rowOf(view, 'stiles').notes).toContain('Rabbet 3/8 × 1/2 on the back before glue-up; long-and-short shoulders.')
+    expect(rowOf(view, 'stiles').notes).toContain('Rabbet 3/8″ × 1/2″ on the back before glue-up; long-and-short shoulders.')
+  })
+
+  it('rails whose ends differ say the two lengths core has, not a doubled end (R53)', () => {
+    const base = glassed('rabbet_first')
+    const top = must(frameBlock(base)).parts.rail_top
+    // One end of the top rail is a 3/8 stub stepping 3/8 on the back (as built); make the other a 1/2 tenon stepping
+    // 1/8 on the front: different depths, different faces.
+    const [, other] = base.joints.filter((j) => j.b === top)
+    const model: Model = {
+      ...base,
+      joints: base.joints.map((j) => (j.id === other.id ? ({ ...j, params: { ...j.params, stub: false, depth: 0.5, step: 0.125, step_face: 'front' } } as typeof j) : j)),
+    }
+    const span = must(shoulderSpans(model).get(top))
+    expect(span.back - span.front).toBeCloseTo(0.25, 9) // 3/8 on the back less 1/8 on the front
+    // The screen's row says core's two numbers in its own units...
+    const notes = rowOf(viewOf(model), 'railTop').notes
+    expect(notes).toContain(shoulderNote(span, inT))
+    expect(notes).toContain('10 1/2″ between shoulders, 10 3/4″ on the back')
+    // ...and they are the numbers of the cut list's note, whatever the units.
+    expect(machiningNotes(model).get(top)).toContain(shoulderNote(span, (n) => fmtFraction(n, 16)))
+    expect(machiningNotes(model).get(top)).toContain('10-1/2 between shoulders, 10-3/4 on the back')
+  })
+
+  it('every rabbet note reads in the screen’s units: inches with the ″ mark, none of the engine’s bare fractions', () => {
+    for (const held of ['rabbet_first', 'rout_after'] as const) {
+      const view = viewOf(glassed(held))
+      const rabbets = view.rows.flatMap((r) => r.notes).filter((n) => n.startsWith('Rabbet'))
+      expect(rabbets.length).toBeGreaterThan(0)
+      for (const n of rabbets) expect(n).toMatch(/^Rabbet 3\/8″ × 1\/2″ on the back/)
+    }
+  })
+
+  it('a middle rail between two panes carries the rabbet twice, as the cut list counts a repeat', () => {
+    const one = change(shaker, splitSection(shaker, 'blk_shaker_1', 'sec_shaker_1', 'rails', 1, SHOP_DEFAULTS, seqIds('m')))
+    const block = must(frameBlock(one))
+    const [lower, upper] = must(block.root.split).sections
+    const both = [lower, upper].reduce(
+      (m, s) => change(m, setSectionFill(m, block.id, s.id, { kind: 'glass', held: 'rout_after' }, SHOP_DEFAULTS, seqIds(`p${s.id}`))),
+      one,
+    )
+    const mid = must(viewOf(both).rows.find((r) => r.key.startsWith('split:')))
+    expect(mid.notes.filter((n) => n.startsWith('Rabbet'))).toEqual([
+      'Rabbet 3/8″ × 1/2″ on the back, routed after glue-up inside the glass opening; square the corners by hand. ×2',
+    ])
+    // The engine's cut list counts it the same way, in its own fractions.
+    const engine = cutOf(both).rows.find((r) => r.boardIds.includes(mid.partId))!
+    expect(engine.notes.filter((n) => n.startsWith('Rabbet'))).toEqual([
+      'Rabbet 3/8 × 1/2 on the back, routed after glue-up inside the glass opening; square the corners by hand. ×2',
+    ])
   })
 
   it('groove then rout: square shoulders, and the rabbet is routed after glue-up', () => {
     const top = rowOf(viewOf(glassed('rout_after')), 'railTop')
     expect(top.notes).toContain('10 1/2″ between shoulders')
     expect(top.notes.some((n) => n.includes('between shoulders,'))).toBe(false) // square shoulders: the one length
-    expect(top.notes).toContain('Rabbet 3/8 × 1/2 on the back, routed after glue-up inside the glass opening; square the corners by hand.')
+    expect(top.notes).toContain('Rabbet 3/8″ × 1/2″ on the back, routed after glue-up inside the glass opening; square the corners by hand.')
   })
 
   it('in the groove: no rabbet note, no stops', () => {
