@@ -27,15 +27,56 @@ import { sectionPlaces } from '../rules/blocks/frame.js'
 // role on a Joint: a = receives (mortised/dadoed/rabbeted), b = inserts (tenoned/housed).
 type Push = (boardId: string, note: string) => void
 
-// A tenoned board's mortise-and-tenon ends, gathered across its joints: the tenon depth at
-// each end (for "N between shoulders"), how far long-and-short shoulders sit further in on each
-// face, and its loose-tenon mortises by size.
+// A tenoned board's loose-tenon mortises by size, gathered across its joints (its shoulder-to-shoulder
+// lengths are shoulderSpans').
 interface TenonEnds {
-  depth: number
-  step: { front: number; back: number }
   loose: Map<string, number>
 }
 type EndsOf = (boardId: string) => TenonEnds
+
+// How long a tenoned board (a rail, a mullion) is between its shoulders, on each face: the board's
+// length less the tenon depth at each end, and, with long-and-short shoulders (rabbet-first glass), more
+// by how far each shoulder steps further in on the face named by the joint's `step_face` (default the
+// back). Square shoulders give the same length on both faces. One entry for every board a mortise-and-
+// tenon joint tenons into a part; a loose tenon takes no depth and no step. These are the numbers of
+// the "N between shoulders" note, and what a screen that says it in its own units reads.
+export interface ShoulderSpan {
+  front: number
+  back: number
+}
+
+export function shoulderSpans(model: Model): Map<string, ShoulderSpan> {
+  const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const sums = new Map<string, { depth: number; front: number; back: number }>()
+  for (const joint of model.joints) {
+    if (joint.enabled === false || joint.type !== 'mortise_tenon') continue
+    const a = byId.get(joint.a)
+    const b = byId.get(joint.b)
+    if (!a || !b) continue
+    const lay = jointLayout(a, b, joint.params)
+    if (!lay) continue
+    let e = sums.get(b.id)
+    if (!e) sums.set(b.id, (e = { depth: 0, front: 0, back: 0 }))
+    if (lay.loose) continue
+    e.depth += lay.depth
+    e[joint.params.step_face === 'front' ? 'front' : 'back'] += lay.step
+  }
+  const out = new Map<string, ShoulderSpan>()
+  for (const [id, e] of sums) {
+    const between = byId.get(id)!.dims.l - e.depth
+    out.set(id, { front: between + e.front, back: between + e.back })
+  }
+  return out
+}
+
+// The words for a board's span between shoulders, its numbers said by `f` (the cut list says them in
+// fractions of an inch; a screen has its own): "N between shoulders", or, when the faces differ,
+// "F between shoulders, B on the back", the front's first.
+export function shoulderNote(span: ShoulderSpan, f: (n: number) => string): string {
+  return span.front === span.back
+    ? `${f(span.front)} between shoulders`
+    : `${f(span.front)} between shoulders, ${f(span.back)} on the back`
+}
 
 export function machiningNotes(model: Model, precision = 16): Map<string, string[]> {
   const byId = new Map(model.boards.map((b) => [b.id, b]))
@@ -63,7 +104,7 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
   const ends = new Map<string, TenonEnds>()
   const endsOf: EndsOf = (boardId) => {
     let e = ends.get(boardId)
-    if (!e) ends.set(boardId, (e = { depth: 0, step: { front: 0, back: 0 }, loose: new Map() }))
+    if (!e) ends.set(boardId, (e = { loose: new Map() }))
     return e
   }
   for (const joint of model.joints) {
@@ -73,13 +114,11 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
     if (!a || !b) continue
     jointNote(joint, a, b, push, f, endsOf)
   }
+  const spans = shoulderSpans(model)
   for (const [id, e] of ends) {
     for (const [size, n] of e.loose) push(id, `mortise ${n > 1 ? 'each end' : 'one end'} ${size}`)
-    // Long-and-short shoulders (rabbet-first glass) make the rail longer between them on the stepped
-    // face: the front's length first, then the back's.
-    const between = byId.get(id)!.dims.l - e.depth
-    const [front, back] = [between + e.step.front, between + e.step.back]
-    push(id, front === back ? `${f(front)} between shoulders` : `${f(front)} between shoulders, ${f(back)} on the back`)
+    const span = spans.get(id)
+    if (span) push(id, shoulderNote(span, f))
   }
 
   glassNotes(model, push, f)
@@ -147,8 +186,6 @@ function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) 
         ends.loose.set(size, (ends.loose.get(size) ?? 0) + 1)
         return
       }
-      ends.depth += lay.depth
-      ends.step[p.step_face === 'front' ? 'front' : 'back'] += lay.step
       for (const band of lay.tenonBands) {
         push(a.id, `mortise ${thk} × ${width(band)}, ${lay.through ? 'through' : `${f(lay.depth)} deep`}`)
         push(b.id, `${lay.stub ? 'stub tenon' : 'tenon'} ${thk} × ${width(band)} × ${f(lay.depth)}`)
@@ -216,22 +253,42 @@ function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) 
 // sits in, bedded in silicone. The rabbet's sizes are its numbers' values.
 const SILICONE_PLAY = 1 / 16
 
-function glassNotes(model: Model, push: Push, f: (n: number) => string): void {
+// The rabbet round a glass opening, as it is cut in one of the parts around it: the way (`after`:
+// routed after glue-up; `first`: before it), how deep into the part's edge, and how wide through its
+// thickness, the values of the numbers the opening's rabbet reads.
+export interface GlassRabbet {
+  way: 'after' | 'first'
+  depth: number
+  width: number
+}
+
+// The glass rabbets on each board, one per opening the board bounds, in the model's order.
+export function glassRabbets(model: Model): Map<string, GlassRabbet[]> {
   const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
-  const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const out = new Map<string, GlassRabbet[]>()
   for (const opening of model.openings ?? []) {
     if (opening.kind !== 'rect' || !opening.rabbet) continue
-    const d = value(opening.rabbet.depth)
-    const w = value(opening.rabbet.width)
-    if (!Number.isFinite(d) || !Number.isFinite(w)) continue
-    const note =
-      opening.rabbet.way === 'after'
-        ? `Rabbet ${f(d)} × ${f(w)} on the back, routed after glue-up inside the glass opening; square the corners by hand.`
-        : `Rabbet ${f(d)} × ${f(w)} on the back before glue-up; long-and-short shoulders.`
+    const depth = value(opening.rabbet.depth)
+    const width = value(opening.rabbet.width)
+    if (!Number.isFinite(depth) || !Number.isFinite(width)) continue
+    const rabbet: GlassRabbet = { way: opening.rabbet.way, depth, width }
     for (const detail of openingDetails(model, opening).openings) {
-      for (const { board } of detail.around) push(board.id, note)
+      for (const { board } of detail.around) out.set(board.id, [...(out.get(board.id) ?? []), rabbet])
     }
   }
+  return out
+}
+
+// The words for a glass rabbet, its numbers said by `f` (see shoulderNote).
+export function glassRabbetNote(r: GlassRabbet, f: (n: number) => string): string {
+  return r.way === 'after'
+    ? `Rabbet ${f(r.depth)} × ${f(r.width)} on the back, routed after glue-up inside the glass opening; square the corners by hand.`
+    : `Rabbet ${f(r.depth)} × ${f(r.width)} on the back before glue-up; long-and-short shoulders.`
+}
+
+function glassNotes(model: Model, push: Push, f: (n: number) => string): void {
+  const byId = new Map(model.boards.map((b) => [b.id, b]))
+  for (const [id, rabbets] of glassRabbets(model)) for (const r of rabbets) push(id, glassRabbetNote(r, f))
   for (const block of model.blocks ?? []) {
     if (block.type !== 'frame') continue
     for (const { section } of sectionPlaces(block)) {

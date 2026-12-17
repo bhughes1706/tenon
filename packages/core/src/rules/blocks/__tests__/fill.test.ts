@@ -3,15 +3,21 @@ import {
   BoardSchema,
   SHOP_DEFAULTS,
   checkJointPrecondition,
+  fmtFraction,
   frameBlock,
   generateCutlist,
+  glassRabbetNote,
+  glassRabbets,
   jointLayout,
+  machiningNotes,
   makeFrameDoorOps,
   recomputeWarnings,
   removeSplit,
   seqIds,
   setDividerPosition,
   setSectionFill,
+  shoulderNote,
+  shoulderSpans,
   splitSection,
   validateOps,
   worldAABB,
@@ -574,5 +580,89 @@ describe('rabbet first needs shoulders that step (R23)', () => {
     // Either alone is fine: the step fits the tenon.
     expect(validateOps([shorter[0]], g).errors).toEqual([])
     expect(validateOps([shorter[1]], g).errors).toEqual([])
+  })
+})
+
+// The numbers behind the cut list's rabbet and shoulder notes (R53): what a screen that says them in
+// its own units reads, so that it never works them out again.
+describe('the rabbet and shoulder numbers behind the notes (R53)', () => {
+  it('glassRabbets: the way, depth and width on each part round the glass, said in the note as the cut list says it', () => {
+    const { m, ids, blk, upper } = cabinet('w')
+    const parts = blockOf(m).parts
+    const f = (n: number) => fmtFraction(n, 16)
+
+    const first = change(m, setSectionFill(m, blk, upper, FIRST, shop, ids))
+    const rabbets = glassRabbets(first)
+    expect([...rabbets.keys()].sort()).toEqual([parts.stile_l, parts.stile_r, parts.rail_top, blockOf(first).root.split!.dividers[0]].sort())
+    for (const list of rabbets.values()) expect(list).toEqual([{ way: 'first', depth: 0.375, width: 0.5 }])
+    // The same words the machining notes carry, through the same function.
+    expect(glassRabbetNote({ way: 'first', depth: 0.375, width: 0.5 }, f)).toBe(FIRST_NOTE)
+    for (const [id, list] of rabbets) expect(machiningNotes(first).get(id)).toContain(glassRabbetNote(list[0], f))
+
+    const rout = change(m, setSectionFill(m, blk, upper, ROUT, shop, ids))
+    expect([...glassRabbets(rout).values()].every((l) => l.length === 1 && l[0].way === 'after')).toBe(true)
+    expect(glassRabbetNote({ way: 'after', depth: 0.375, width: 0.5 }, f)).toBe(ROUT_NOTE)
+    // Another unit says it in its own: only the numbers change.
+    expect(glassRabbetNote({ way: 'first', depth: 0.375, width: 0.5 }, (n) => `${n * 16} sixteenths`)).toBe(
+      'Rabbet 6 sixteenths × 8 sixteenths on the back before glue-up; long-and-short shoulders.',
+    )
+
+    // No glass, no rabbet; in the groove, none either.
+    expect(glassRabbets(m).size).toBe(0)
+    expect(glassRabbets(change(m, setSectionFill(m, blk, upper, GROOVE, shop, ids))).size).toBe(0)
+  })
+
+  it("shoulderSpans: a stepped rail's two lengths, the note and the numbers from one place", () => {
+    const { m, ids, blk, upper } = cabinet('v')
+    const parts = blockOf(m).parts
+    const g = change(m, setSectionFill(m, blk, upper, FIRST, shop, ids))
+    const f = (n: number) => fmtFraction(n, 16)
+    // The top rail: 15 wide, 3/8 steps at each end on the back (stub tenons; the stub's depth is the groove's).
+    const top = board(g, parts.rail_top)
+    const spans = shoulderSpans(g)
+    const span = spans.get(parts.rail_top)!
+    expect(span.back - span.front).toBeCloseTo(0.75, 9)
+    expect(span.front).toBeCloseTo(top.dims.l - 2 * 0.375, 9)
+    expect(machiningNotes(g).get(parts.rail_top)).toContain(shoulderNote(span, f))
+    // The bottom rail doesn't step: one length.
+    const bottom = spans.get(parts.rail_bottom)!
+    expect(bottom.front).toBe(bottom.back)
+    // A stile is nobody's tenon.
+    expect(spans.has(parts.stile_l)).toBe(false)
+  })
+
+  it('shoulderSpans: ends that differ (a step on a different face, a different depth) add up end by end', () => {
+    const { m, ids, blk, upper } = cabinet('u')
+    const parts = blockOf(m).parts
+    const g = change(m, setSectionFill(m, blk, upper, FIRST, shop, ids))
+    const f = (n: number) => fmtFraction(n, 16)
+    const [first, second] = jointsOf(g, parts.rail_top)
+    // One end is a stub 3/8 deep stepping 3/8 on the back (as built); the other is a 1/2 tenon stepping 1/8 on the front.
+    const joints = g.joints.map((j) =>
+      j.id === second.id ? ({ ...j, params: { ...j.params, stub: false, depth: 0.5, step: 0.125, step_face: 'front' } } as Joint) : j,
+    )
+    const asym = { ...g, joints }
+    const rail = board(g, parts.rail_top)
+    const layFirst = jointLayout(board(g, first.a), rail, mt(first))!
+    const second2 = joints.find((j) => j.id === second.id)!
+    const laySecond = jointLayout(board(g, second2.a), rail, mt(second2))!
+    expect(layFirst.step).toBeCloseTo(0.375, 9)
+    expect(laySecond.step).toBeCloseTo(0.125, 9)
+    expect(layFirst.depth).not.toBeCloseTo(laySecond.depth, 9)
+
+    const between = rail.dims.l - layFirst.depth - laySecond.depth
+    const span = shoulderSpans(asym).get(parts.rail_top)!
+    expect(span.front).toBeCloseTo(between + 0.125, 9)
+    expect(span.back).toBeCloseTo(between + 0.375, 9)
+    expect(span.front).not.toBeCloseTo(span.back, 9)
+    // The cut list says exactly these two numbers.
+    expect(machiningNotes(asym).get(parts.rail_top)).toContain(shoulderNote(span, f))
+    expect(shoulderNote(span, f)).toMatch(/^\d+(-\d+\/\d+)? between shoulders, \d+(-\d+\/\d+)? on the back$/)
+  })
+
+  it('shoulderNote says one length when the faces agree, and takes any unit', () => {
+    expect(shoulderNote({ front: 32, back: 32 }, (n) => `${n}″`)).toBe('32″ between shoulders')
+    expect(shoulderNote({ front: 32, back: 33 }, (n) => `${n}″`)).toBe('32″ between shoulders, 33″ on the back')
+    expect(shoulderNote({ front: 33, back: 32 }, (n) => `${n}″`)).toBe('33″ between shoulders, 32″ on the back')
   })
 })
