@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { BoardSchema, JointSchema, makeEmptyModel, spanEndEngagement } from '../../index.js'
+import { BoardSchema, JointSchema, NamedNumberSchema, evaluateRules, makeEmptyModel, spanEndEngagement } from '../../index.js'
 import type { Board, Model, RuleError } from '../../index.js'
+import { B, P, board, get, joint } from './fixtures.js'
 
 // An already-placed frame corner: a 5″ left stile standing at x [0, 5] and a top rail that
 // spans from it to the right stile, overlapping each by 3″ (x [2, 40]).
@@ -136,6 +137,9 @@ describe('spanEndEngagement', () => {
     const e = asError(spanEndEngagement(m, rail, left))
     expect(e.code).toBe('RULE_SPAN_JOINT_UNSUPPORTED')
     expect(e.msg).toContain('bridle')
+    expect(e.msg).toContain(
+      "Use a mortise and tenon, a housing, a rabbet, a dovetail, a box joint or a butt joint there, or set Top rail's length yourself.",
+    )
   })
 
   it('two joints between the same boards are unsupported', () => {
@@ -165,5 +169,190 @@ describe('spanEndEngagement', () => {
     const { m, rail, left } = corner([{ type: 'mortise_tenon', params: { depth: 3 } }])
     m.joints[0].enabled = false
     expect(spanEndEngagement(m, rail, left)).toBe(0)
+  })
+})
+
+// ── Rabbets, dovetails and box joints ────────────────────────────────────────
+// A span board runs along x between two end boards that stand at the left and right of the piece
+// (thick across x, their inner faces 16 apart), with the same joint at both ends. The span board's
+// length is 16 plus what each end's joint hides. `spanIsA` makes the span board the first board of
+// each joint (the rabbeted one, the pin board); else the end board is.
+
+const GAP = 16
+
+type Between = {
+  type: string
+  params?: Record<string, unknown>
+  links?: Record<string, string>
+  numbers?: Record<string, number>
+  ends?: [number, number] // the left and right end boards' thickness
+  span?: number // the span board's thickness
+  spanIsA?: boolean
+}
+
+function between(o: Between): Model {
+  const [tl, tr] = o.ends ?? [0.75, 0.75]
+  const m = makeEmptyModel('mdl_between', 'Between')
+  m.piece = {
+    size: [tl + GAP + tr, 10, 12],
+    numbers: Object.entries(o.numbers ?? {}).map(([name, value]) => NamedNumberSchema.parse({ name, label: name, value })),
+    from: null,
+  }
+  const end = (id: string, name: string, t: number, mine: 'min' | 'max') =>
+    board({
+      id,
+      name,
+      dims: { l: 12, w: 10, t },
+      transform: { pos: [0, 0, 0], rot: [0, 90, 0] }, // thick across x, long front to back
+      place: {
+        kind: 'axes',
+        x: { rule: 'at', mine, to: P(mine) },
+        y: { rule: 'at', mine: 'mid', to: P('mid') },
+        z: { rule: 'at', mine: 'mid', to: P('mid') },
+      },
+    })
+  m.boards.push(
+    end('brd_end_l', 'Left end', tl, 'min'),
+    end('brd_end_r', 'Right end', tr, 'max'),
+    board({
+      id: 'brd_span',
+      name: 'Span board',
+      dims: { l: GAP, w: 10, t: o.span ?? 0.25 },
+      transform: { pos: [0, 0, 0], rot: [0, 0, 0] }, // long across x
+      place: {
+        kind: 'axes',
+        x: { rule: 'span', from: B('brd_end_l', 'max'), to: B('brd_end_r', 'min') },
+        y: { rule: 'at', mine: 'mid', to: P('mid') },
+        z: { rule: 'at', mine: 'mid', to: P('mid') },
+      },
+    }),
+  )
+  for (const [id, endId] of [['jnt_l', 'brd_end_l'], ['jnt_r', 'brd_end_r']]) {
+    m.joints.push(
+      joint({
+        id,
+        type: o.type,
+        a: o.spanIsA ? 'brd_span' : endId,
+        b: o.spanIsA ? endId : 'brd_span',
+        params: o.params ?? {},
+        links: o.links ?? {},
+      }),
+    )
+  }
+  return m
+}
+
+// The span board's length, once the rules have run without an error.
+function spanLength(m: Model): number {
+  const r = evaluateRules(m)
+  expect(r.errors).toEqual([])
+  return get(r.model, 'brd_span').dims.l
+}
+
+describe('rabbets, dovetails and box joints hide a length', () => {
+  it('a back in rabbets runs the rabbet depth into each side', () => {
+    const back = between({
+      type: 'rabbet',
+      ends: [0.75, 0.75],
+      span: 0.25,
+      links: { 'params.depth': 'back_rabbet' },
+      numbers: { back_rabbet: 0.375 },
+    })
+    expect(spanLength(back)).toBeCloseTo(16.75, 9) // 16 between the sides + 3/8 into each
+  })
+
+  it('a rabbet with no depth runs half the rabbeted board into it', () => {
+    expect(spanLength(between({ type: 'rabbet', ends: [1, 1] }))).toBeCloseTo(17, 9) // 16 + 2 × (1 ÷ 2)
+  })
+
+  it("a rabbeted part spanning to its mate runs the rabbet's width", () => {
+    const m = between({ type: 'rabbet', spanIsA: true, params: { width: 0.25 } })
+    expect(spanLength(m)).toBeCloseTo(16.5, 9) // 1/4 past each face
+  })
+
+  it("a rabbet with no width runs the mate's thickness", () => {
+    expect(spanLength(between({ type: 'rabbet', spanIsA: true, ends: [0.5, 1] }))).toBeCloseTo(17.5, 9) // 1/2 + 1
+  })
+
+  it("a half-blind tail board hides the pin board's thickness less the lap", () => {
+    const m = between({ type: 'dovetail', params: { variant: 'half_blind' }, ends: [0.5, 0.5] })
+    expect(spanLength(m)).toBeCloseTo(16.75, 9) // 1/2 less the default lap of 1/8, at each end
+  })
+
+  it('a half-blind tail board with its own lap hides the thickness less that lap', () => {
+    const m = between({ type: 'dovetail', params: { variant: 'half_blind', lap: 0.25 }, ends: [0.5, 0.5] })
+    expect(spanLength(m)).toBeCloseTo(16.5, 9)
+  })
+
+  it('a through tail board hides the whole thickness', () => {
+    const m = between({ type: 'dovetail', params: { variant: 'through' }, ends: [0.5, 0.5] })
+    expect(spanLength(m)).toBeCloseTo(17, 9)
+    expect(spanLength(between({ type: 'dovetail', ends: [0.5, 0.5] }))).toBeCloseTo(17, 9) // through is the default
+  })
+
+  it("a pin board spanning between tail boards hides each one's thickness", () => {
+    for (const variant of ['through', 'half_blind']) {
+      const m = between({ type: 'dovetail', spanIsA: true, params: { variant }, ends: [0.5, 0.75] })
+      expect(spanLength(m), variant).toBeCloseTo(17.25, 9) // 1/2 into the left, 3/4 into the right
+    }
+  })
+
+  it("a box joint hides the mate's thickness either way", () => {
+    const ends: [number, number] = [0.5, 0.75]
+    expect(spanLength(between({ type: 'box_joint', ends }))).toBeCloseTo(17.25, 9)
+    expect(spanLength(between({ type: 'box_joint', ends, spanIsA: true }))).toBeCloseTo(17.25, 9)
+  })
+
+  it("the explain carries the rabbet depth's number", () => {
+    const m = between({
+      type: 'rabbet',
+      links: { 'params.depth': 'back_rabbet' },
+      numbers: { back_rabbet: 0.5 },
+    })
+    const r = evaluateRules(m)
+    expect(r.errors).toEqual([])
+    const terms = r.explain['brd_span'].x!.terms
+    expect(terms.filter((t) => t.kind === 'engagement').map((t) => [t.kind === 'engagement' && t.joint, t.value])).toEqual([
+      ['jnt_l', 0.5],
+      ['jnt_r', 0.5],
+    ])
+    expect(terms.filter((t) => t.kind === 'number')).toEqual([
+      { kind: 'number', name: 'back_rabbet', value: 0.5 },
+      { kind: 'number', name: 'back_rabbet', value: 0.5 },
+    ])
+    expect(r.explain['brd_span'].x!.value).toBeCloseTo(17, 9)
+  })
+
+  it("the explain carries the rabbet width's number, and a half-blind dovetail's lap number", () => {
+    const wide = between({ type: 'rabbet', spanIsA: true, links: { 'params.width': 'rabbet_w' }, numbers: { rabbet_w: 0.375 } })
+    expect(evaluateRules(wide).explain['brd_span'].x!.terms.filter((t) => t.kind === 'number')).toEqual([
+      { kind: 'number', name: 'rabbet_w', value: 0.375 },
+      { kind: 'number', name: 'rabbet_w', value: 0.375 },
+    ])
+    const lapped = between({
+      type: 'dovetail',
+      params: { variant: 'half_blind' },
+      links: { 'params.lap': 'lap_n' },
+      numbers: { lap_n: 0.25 },
+      ends: [0.5, 0.5],
+    })
+    expect(spanLength(lapped)).toBeCloseTo(16.5, 9) // the linked lap, 1/4, not the default
+    expect(evaluateRules(lapped).explain['brd_span'].x!.terms.filter((t) => t.kind === 'number')).toEqual([
+      { kind: 'number', name: 'lap_n', value: 0.25 },
+      { kind: 'number', name: 'lap_n', value: 0.25 },
+    ])
+  })
+
+  it('a default depth, a through dovetail and a box joint follow no number', () => {
+    for (const m of [
+      between({ type: 'rabbet' }),
+      between({ type: 'dovetail' }),
+      between({ type: 'box_joint' }),
+      between({ type: 'dovetail', spanIsA: true }),
+    ]) {
+      const terms = evaluateRules(m).explain['brd_span'].x!.terms
+      expect(terms.filter((t) => t.kind === 'engagement')).toHaveLength(2)
+      expect(terms.filter((t) => t.kind === 'number')).toEqual([])
+    }
   })
 })

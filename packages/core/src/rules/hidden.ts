@@ -6,7 +6,14 @@
 //   - a stub tenon: the depth of the anchor's groove facing the span board;
 //   - a through tenon: the anchor's whole extent along the span;
 //   - a blind tenon: its depth, which must stay inside the anchor;
-//   - a housing: its depth, else a third of the anchor's thickness.
+//   - a housing: its depth, else a third of the anchor's thickness;
+//   - a rabbet: the span board let into the rabbeted one runs the rabbet's depth (else half the
+//     rabbeted board's thickness); the rabbeted one spanning to its mate runs the rabbet's width
+//     (else the mate's thickness);
+//   - a dovetail: the tail board runs the pin board's extent along the span, less the lap on a
+//     half-blind one (else a quarter of the pin board's thickness); the pin board runs the tail
+//     board's extent;
+//   - a box joint: the mate's extent along the span, either way.
 
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'
@@ -124,12 +131,47 @@ export function engagementAt(model: Model, span: Board, anchor: Board, axis: Axi
     return { value: anchor.dims.t / 3, joint: j.id, number: null }
   }
 
+  if (j.type === 'rabbet') {
+    const scope = scopeOfJoint(model, j)
+    if (j.b === span.id) {
+      // the span board sits in the anchor's rabbet, as deep as the rabbet is
+      if (typeof j.params.depth === 'number') {
+        return { value: j.params.depth, joint: j.id, number: linkedNumber(model, j.links, 'params.depth', scope) ?? null }
+      }
+      return { value: anchor.dims.t / 2, joint: j.id, number: null }
+    }
+    // the span board is the rabbeted one: the anchor sits in a rabbet as wide as it is thick
+    if (typeof j.params.width === 'number') {
+      return { value: j.params.width, joint: j.id, number: linkedNumber(model, j.links, 'params.width', scope) ?? null }
+    }
+    return { value: anchor.dims.t, joint: j.id, number: null }
+  }
+
+  if (j.type === 'dovetail') {
+    const extent = alignedExtent(anchor, axis)
+    const through = extent.max - extent.min
+    // a pin board (`a`) spanning to the tail boards, or a through tail board: the whole extent
+    if (j.a === span.id || j.params.variant !== 'half_blind') return { value: through, joint: j.id, number: null }
+    // half-blind: the tails stop a lap short of the pin board's far face
+    const lap = typeof j.params.lap === 'number' ? j.params.lap : anchor.dims.t / 4
+    return {
+      value: Math.max(0, through - lap),
+      joint: j.id,
+      number: linkedNumber(model, j.links, 'params.lap', scopeOfJoint(model, j)) ?? null,
+    }
+  }
+
+  if (j.type === 'box_joint') {
+    const extent = alignedExtent(anchor, axis)
+    return { value: extent.max - extent.min, joint: j.id, number: null }
+  }
+
   return {
     code: 'RULE_SPAN_JOINT_UNSUPPORTED',
     ...where,
     msg:
       `The ${typeName(j)} joint between ${span.name} and ${anchor.name} doesn't set a hidden length. ` +
-      `Use a mortise and tenon, a housing or a butt joint there, or set ${span.name}'s length yourself.`,
+      `Use a mortise and tenon, a housing, a rabbet, a dovetail, a box joint or a butt joint there, or set ${span.name}'s length yourself.`,
   }
 }
 
