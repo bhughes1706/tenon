@@ -272,6 +272,75 @@ describe('jointKindOps: each end of a divider takes its own tenon (R67)', () => 
   })
 })
 
+// R68: the cabinet doors are made with stub tenons, so their splits have no divider tenon (there was
+// no tenon length to shorten). Choosing a tenon on rails either side of a mullion used to give each
+// mullion end the door's whole tenon length, and the engine refused the second: the tenons would meet
+// inside the mullion. Now choosing a tenon on a split's dividers gives the split its divider tenon
+// first (core's splitTenonOps), in the same batch: one undo step.
+describe('jointKindOps: a tenon on a stub-tenon door\'s dividers gives their split a divider tenon (R68)', () => {
+  const ids = seqIds('r68')
+  const m0 = starter('Two panels side by side')
+  const BLOCK = must(frameBlock(m0)).id
+  const columns = (x: Model): string[] => must(must(frameBlock(x)).root.split).sections.map((s) => s.id)
+  const left = change(m0, splitSection(m0, BLOCK, columns(m0)[0], 'rails', 1, SHOP_DEFAULTS, ids))
+  const m = change(left, splitSection(left, BLOCK, columns(left)[1], 'rails', 1, SHOP_DEFAULTS, ids))
+  const [leftKey, rightKey] = columns(m)
+  const splitAt = (x: Model, i: number) => must(must(must(frameBlock(x)).root.split).sections[i].split)
+  const railOfSplit = (x: Model, i: number) => splitAt(x, i).dividers[0]
+  const ends = (x: Model, rail: string) => {
+    const door = doorOf(x)
+    return railJoints(x, rail).map((j) => ({ into: door.partById[j.a].role, depth: layout(x, j.id).depth, link: j.links?.['params.depth'] }))
+  }
+  const accepted = (x: Model, ops: Op[]): Model => {
+    const checked = validateOps(ops, x)
+    expect(checked.ok ? [] : checked.errors).toEqual([])
+    return change(x, ops)
+  }
+
+  it('a tenon on the rails either side of the mullion: each rail 1″ into the mullion, the door\'s tenon into the stile', () => {
+    expect([splitAt(m, 0).tenon, splitAt(m, 1).tenon]).toEqual([null, null])
+    const once = accepted(m, jointKindOps(m, doorOf(m), leftKey, 'mt', SHOP_DEFAULTS))
+    const both = accepted(once, jointKindOps(once, doorOf(once), rightKey, 'mt', SHOP_DEFAULTS))
+    const [a, b] = [splitAt(both, 0).tenon, splitAt(both, 1).tenon]
+    expect(a).not.toBeNull()
+    expect(b).not.toBeNull()
+    expect(a).not.toBe(b)
+    // The left rail's ends run stile then mullion; the right rail's, mullion then stile.
+    const sorted = (xs: ReturnType<typeof ends>) => [...xs].sort((p, q) => p.into.localeCompare(q.into))
+    for (const [i, tenon] of [[0, a], [1, b]] as const) {
+      expect(sorted(ends(both, railOfSplit(both, i)))).toEqual([
+        { into: 'mullion', depth: 1, link: tenon },
+        { into: 'stile', depth: 1.3125, link: 'tenon_len' },
+      ])
+    }
+  })
+
+  it('each choice is one undo step, and undo takes the divider tenon away with it', () => {
+    const ops = jointKindOps(m, doorOf(m), leftKey, 'mt', SHOP_DEFAULTS)
+    expect(ops.filter((op) => op.op === 'set_block')).toHaveLength(1)
+    expectUndoRestores(m, ops)
+    expect(must(frameBlock(change(change(m, ops), invertOps(ops, m)))).root.split!.sections[0].split!.tenon).toBeNull()
+  })
+
+  it('butt, then a tenon: the same divider tenon at the mullion end', () => {
+    const butt = accepted(m, jointKindOps(m, doorOf(m), leftKey, 'butt', SHOP_DEFAULTS))
+    const after = accepted(butt, jointKindOps(butt, doorOf(butt), leftKey, 'mt', SHOP_DEFAULTS))
+    const tenon = splitAt(after, 0).tenon
+    expect(tenon).not.toBeNull()
+    expect(ends(after, railOfSplit(after, 0))).toEqual(expect.arrayContaining([{ into: 'mullion', depth: 1, link: tenon }]))
+    expectUndoRestores(butt, jointKindOps(butt, doorOf(butt), leftKey, 'mt', SHOP_DEFAULTS))
+  })
+
+  it('a tenon on the mullion: its ends into the top and bottom rails take the divider tenon', () => {
+    const mullion = must(frameBlock(m)).root.id
+    const after = accepted(m, jointKindOps(m, doorOf(m), mullion, 'mt', SHOP_DEFAULTS))
+    const tenon = must(frameBlock(after)).root.split!.tenon
+    expect(tenon).not.toBeNull()
+    const mid = must(frameBlock(after)).root.split!.dividers[0]
+    expect(ends(after, mid).map((e) => e.link)).toEqual([tenon, tenon])
+  })
+})
+
 describe('jointKindOps: the Shaker door (stub tenons, no tenon numbers)', () => {
   const m = starter('Shaker cabinet door')
   const door = doorOf(m)

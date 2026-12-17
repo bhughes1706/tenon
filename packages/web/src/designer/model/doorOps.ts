@@ -13,6 +13,8 @@ import {
   ButtParamsSchema,
   DEFAULT_MAX_STRIP_WIDTH,
   MortiseTenonParamsSchema,
+  SHOP_DEFAULTS,
+  applyOps,
   jointLayout,
   localAxisAlong,
   makeJointId,
@@ -21,6 +23,7 @@ import {
   setSplitCount,
   spaceEvenly,
   splitSection,
+  splitTenonOps,
 } from '@tenon/core'
 import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
 import { rowHeld, setDividerIn } from './dividers.js'
@@ -105,12 +108,23 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
 // The number a joint's tenon length follows once a tenon kind is chosen: the door's tenon length,
 // except at a divider's end in anything but a stile (another divider, or a mullion's end in the top
 // or bottom rail), which takes its split's shorter, blind divider tenon (div_tenon_<k>), as core made
-// the split (split.ts): the ends of one board need not be alike. The door's tenon length when the
-// split has no divider tenon (it was made with butt joints).
-function depthNumber(door: Door, rail: DoorRail, j: Joint): string {
+// the split (split.ts): the ends of one board need not be alike. A split made with stub tenons or
+// butt joints has none until a tenon is chosen, which makes it (`made`, from dividerTenon); the
+// door's tenon length while there is still none (no end of it is short).
+function depthNumber(door: Door, rail: DoorRail, j: Joint, made: string | null = null): string {
   if (rail.which !== 'divider' || door.partById[j.a]?.role === 'stile') return TENON_LINKS['params.depth']
-  const tenon = splitOf(door, rail.key)?.tenon
-  return tenon && door.nums[tenon] !== undefined ? tenon : TENON_LINKS['params.depth']
+  const tenon = splitOf(door, rail.key)?.tenon ?? made
+  return tenon && (door.nums[tenon] !== undefined || tenon === made) ? tenon : TENON_LINKS['params.depth']
+}
+
+// R68: the divider tenon a divider group's split takes once a tenon with a length is chosen on it,
+// when the split was made with stub tenons or butt joints and so has none: core's splitTenonOps, on
+// the door as the batch's new tenon numbers leave it. No ops for any other group.
+function dividerTenon(model: Model, door: Door, rail: DoorRail, numbers: Op[], shop: ShopDefaults): { ops: Op[]; name: string | null; value: number | null } {
+  if (rail.which !== 'divider' || splitOf(door, rail.key)?.tenon) return { ops: [], name: null, value: null }
+  const base = numbers.length > 0 ? applyOps(model, numbers).model : model
+  const made = splitTenonOps(base, door.block.id, rail.key, shop)
+  return { ops: made.ops, name: made.tenon, value: made.value }
 }
 
 // A group's joints made another kind: both ends of every board in it.
@@ -124,10 +138,13 @@ function depthNumber(door: Door, rail: DoorRail, j: Joint): string {
 //   - To or from a butt joint: new joints with fresh ids in place of the old (the type can't be
 //     changed in place), a mortise and tenon linked to the tenon numbers there are (a stub to
 //     tenon_len only), each end's length the number depthNumber gives it.
+//   - A tenon with a length on the dividers of a split made with stubs or butts first gives the
+//     split its divider tenon (dividerTenon, R68), so the dividers' short ends take it: rails
+//     either side of a mullion can't meet inside it.
 //   - A tenon or double tenon into a stile goes through or stays blind as the rest of the door
 //     does; into anything else (a mullion into a rail) it is blind.
 // New numbers come first, so undo takes them away after whatever follows them.
-export function jointKindOps(model: Model, door: Door, key: string, kind: JointKind): Op[] {
+export function jointKindOps(model: Model, door: Door, key: string, kind: JointKind, shop: ShopDefaults = SHOP_DEFAULTS): Op[] {
   const rail = railOf(door, key)
   if (!rail || rail.kind === kind) return []
   const joints = groupJoints(model, rail)
@@ -142,6 +159,8 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     ...(kind === 'mt' || kind === 'twin' ? { through: through && intoStile(door, j) } : {}),
   })
   const numbers = tenonNumbers(model, door, rail, deep)
+  const divider = deep ? dividerTenon(model, door, rail, numbers.ops, shop) : { ops: [], name: null, value: null }
+  const made = [...numbers.ops, ...divider.ops] // new numbers, and the block naming a new divider tenon, first
 
   if (kind === 'stub' && rail.kind !== 'butt') {
     const unlink: Op[] = joints
@@ -159,12 +178,12 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     const links: Op[] = []
     if (deep) {
       for (const j of joints) {
-        const wanted = { ...TENON_LINKS, 'params.depth': depthNumber(door, rail, j) }
+        const wanted = { ...TENON_LINKS, 'params.depth': depthNumber(door, rail, j, divider.name) }
         const missing = Object.entries(wanted).filter(([path]) => !j.links?.[path])
         if (missing.length > 0) links.push({ op: 'set_links', target: j.id, links: Object.fromEntries(missing) })
       }
     }
-    return [...numbers.ops, ...update, ...links]
+    return [...made, ...update, ...links]
   }
 
   const fresh = (j: Joint): JointInput => {
@@ -173,8 +192,8 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     const params: Record<string, unknown> = { ...flagsOf(j) }
     const links: Record<string, string> = {}
     if (numbers.len !== undefined) {
-      const depth = depthNumber(door, rail, j) // the door's tenon length, or the split's divider tenon
-      params.depth = depth === TENON_LINKS['params.depth'] ? numbers.len : door.nums[depth]
+      const depth = depthNumber(door, rail, j, divider.name) // the door's tenon length, or the split's divider tenon
+      params.depth = depth === TENON_LINKS['params.depth'] ? numbers.len : depth === divider.name ? divider.value : door.nums[depth]
       links['params.depth'] = depth
     }
     if (numbers.t !== undefined && kind !== 'stub') {
@@ -187,7 +206,7 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     return { ...base, type: 'mortise_tenon', params: parsed.success ? parsed.data : (params as MortiseTenonParams), links }
   }
   return [
-    ...numbers.ops,
+    ...made,
     ...joints.map((j): Op => ({ op: 'remove_joint', id: j.id })),
     ...joints.map((j): Op => ({ op: 'add_joint', joint: fresh(j) })),
   ]

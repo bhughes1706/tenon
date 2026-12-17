@@ -843,6 +843,25 @@ describe('layout edits wait for How I build to load', () => {
     await waitFor(() => expect((within(column()).getByRole('button', { name: 'Add one' }) as HTMLButtonElement).disabled).toBe(false))
   })
 
+  it('a divider’s joint buttons wait too, since a tenon there takes the shop’s divider tenon (R68); a rail’s do not', async () => {
+    const { user, api, release } = await openHolding(withMullion(), 'Shaker door')
+    await pick(door().groups.find((g) => g.which !== 'divider')!.ids[0])
+    expect([...card().querySelectorAll<HTMLButtonElement>('.jb')].some((b) => b.disabled)).toBe(false)
+    await pick(mullions()[0])
+    const tenon = () => within(card()).getByRole('button', { name: /^Tenon Adds/ }) as HTMLButtonElement
+    expect([...card().querySelectorAll<HTMLButtonElement>('.jb')].every((b) => b.disabled)).toBe(true)
+    await user.click(tenon())
+    expect(api.applyModelOps).not.toHaveBeenCalled()
+
+    await release()
+    await waitFor(() => expect(tenon().disabled).toBe(false))
+    await user.click(tenon())
+    const split = (model().blocks.find((b) => b.id === SHAKER_BLOCK) as FrameBlock).root.split!
+    expect(split.tenon).toMatch(/^div_tenon_/)
+    expect(door().nums[split.tenon!]).toBeGreaterThan(0)
+    await settled()
+  })
+
   it('when it can’t be read, the standard defaults apply and the buttons work', async () => {
     const failed = Promise.reject(new Error('the server is down'))
     failed.catch(() => undefined)

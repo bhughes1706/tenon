@@ -14,7 +14,9 @@ import { doorThrough, haunchDefault, haunchOps, throughOps } from '../model/door
 import { inT } from '../model/inches.js'
 import { jointFacts } from '../model/jointFacts.js'
 import { boardEnds } from '../model/joinery.js'
-import { JOINT_KINDS, jointAdds, useChooseJoint } from './RailCard.js'
+import { useHowIBuild } from '../../lib/useHowIBuild.js'
+import { JOINT_KINDS, jointAdds, jointWaits, useChooseJoint } from './RailCard.js'
+import { useBlockEditReady } from './useBlockEdit.js'
 import { leaveCloseUp } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
 import { woodOf } from './useDesignerData.js'
@@ -57,6 +59,8 @@ export function JointCard({ data, model, door, group, readOnly }: {
 }) {
   const choose = useChooseJoint()
   const edit = useDoorEdit()
+  const { shop } = useHowIBuild()
+  const loading = !useBlockEditReady()
   const rail = closeUpRail(door, group)
   if (!rail) return null
 
@@ -83,7 +87,7 @@ export function JointCard({ data, model, door, group, readOnly }: {
           <h3 className="ch">{ENDS[which]}</h3>
           <div className="segs wide" role="group" aria-label="Joint">
             {JOINT_KINDS.map(({ key, short }) => (
-              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key, rail)} onClick={() => choose(group, rail.kind, key)}>
+              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key, rail, shop)} disabled={jointWaits(rail, loading)} onClick={() => choose(group, rail.kind, key)}>
                 {short}
               </button>
             ))}

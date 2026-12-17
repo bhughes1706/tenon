@@ -6,8 +6,9 @@
 // a rail running across the door (useChooseJoint, which the close-up's card shares). The sizes
 // shown are the door's own numbers; the engine works out every length.
 
-import { applyOps, validateOps } from '@tenon/core'
-import type { Model } from '@tenon/core'
+import { SHOP_DEFAULTS, applyOps, validateOps } from '@tenon/core'
+import type { Model, ShopDefaults } from '@tenon/core'
+import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { boardEnds, endNames, grooveOf } from '../model/joinery.js'
 import type { RailEnd } from '../model/joinery.js'
 import { closeUpRail, railOf, readDoor } from '../model/door.js'
@@ -17,6 +18,7 @@ import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { stileWidth } from './NumbersColumn.js'
 import { openJoint } from './transitions.js'
+import { useBlockEditReady } from './useBlockEdit.js'
 import { useDoorEdit } from './useCommit.js'
 import { useDesignerData } from './useDesignerData.js'
 
@@ -38,13 +40,14 @@ const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 // list names it ("At the stile end, adds 3″; at the mullion end, adds 2 3/8″"), since a rail from a
 // stile into a mullion takes the door's tenon at the stile and the shorter divider tenon at the
 // mullion, and only the stile end goes through. Without a group, or when the engine would refuse the
-// choice, the door's tenon length (or, through, the stile's width) at each end.
-export function jointAdds(model: Model, door: Door, kind: JointKind, rail?: DoorRail): string {
+// choice, the door's tenon length (or, through, the stile's width) at each end. `shop` is How I build,
+// whose divider tenon clearance a stub-tenon door's dividers take when a tenon is chosen (R68).
+export function jointAdds(model: Model, door: Door, kind: JointKind, rail?: DoorRail, shop: ShopDefaults = SHOP_DEFAULTS): string {
   switch (kind) {
     case 'mt':
     case 'twin':
       return (
-        (rail && tenonAdds(model, door, rail, kind)) ??
+        (rail && tenonAdds(model, door, rail, kind, shop)) ??
         (doorThrough(door) ? `Through: adds ${inT(stileWidth(door))} at each end` : `Adds ${inT(tenonLen(model, door))} at each end`)
       )
     case 'stub': {
@@ -65,16 +68,16 @@ const endAdds = (end: RailEnd): string => `${end.lay.through ? 'through: ' : ''}
 // the model itself when it already has that kind), in words; null when the engine would refuse the
 // choice or an end has no tenon. Kept per model, which never changes once made.
 const tenonAddsSeen = new WeakMap<Model, Map<string, string | null>>()
-function tenonAdds(model: Model, door: Door, rail: DoorRail, kind: JointKind): string | null {
+function tenonAdds(model: Model, door: Door, rail: DoorRail, kind: JointKind, shop: ShopDefaults): string | null {
   const seen = tenonAddsSeen.get(model) ?? new Map<string, string | null>()
   tenonAddsSeen.set(model, seen)
-  const key = `${rail.key}|${kind}`
-  if (!seen.has(key)) seen.set(key, endsAdded(model, door, rail, kind))
+  const key = `${rail.key}|${kind}|${shop.joints.divider_tenon_clear}`
+  if (!seen.has(key)) seen.set(key, endsAdded(model, door, rail, kind, shop))
   return seen.get(key) ?? null
 }
 
-function endsAdded(model: Model, door: Door, rail: DoorRail, kind: JointKind): string | null {
-  const ops = jointKindOps(model, door, rail.key, kind)
+function endsAdded(model: Model, door: Door, rail: DoorRail, kind: JointKind, shop: ShopDefaults): string | null {
+  const ops = jointKindOps(model, door, rail.key, kind, shop)
   let after = model
   if (ops.length > 0) {
     const checked = validateOps(ops, model)
@@ -120,29 +123,37 @@ export function JointIcon({ kind }: { kind: JointKind }) {
 // Choosing a joint (digest §2.17, §3.1): the kind it has sends nothing; another is one commit, its
 // refusal about the tenon length for a tenon kind. Then the joint opens up close, if the engine took
 // it, no close-up is open, and the group is of rails running across the door (a mullion has no
-// close-up yet): a choice made in the close-up leaves its view as you turned it.
+// close-up yet): a choice made in the close-up leaves its view as you turned it. A tenon on a stub-tenon
+// door's dividers takes How I build's divider tenon (R68), so their buttons wait for it to load
+// (jointWaits).
 export function useChooseJoint(): (group: string, current: JointKind, kind: JointKind) => void {
   const edit = useDoorEdit()
   const { door } = useDesignerData()
+  const { shop } = useHowIBuild()
   return (group, current, kind) => {
     const key = TENON_KINDS.includes(kind) ? 'tenon_len' : undefined
-    const took = current === kind || edit((m, d) => jointKindOps(m, d, group, kind), { key })
+    const took = current === kind || edit((m, d) => jointKindOps(m, d, group, kind, shop), { key })
     if (took && door && closeUpRail(door, group) && !useScreenStore.getState().joint) openJoint(group)
   }
 }
+
+// Whether a group's joint buttons wait for How I build: a divider group's do while it loads (R46, R68).
+export const jointWaits = (rail: DoorRail, loading: boolean): boolean => loading && rail.which === 'divider'
 
 // The five joints a group can have, as buttons that say what each adds, the one it has pressed,
 // and "See this joint up close" when its close-up exists (rails running across the door).
 export function JointChoices({ model, door, rail }: { model: Model; door: Door; rail: DoorRail }) {
   const choose = useChooseJoint()
+  const { shop } = useHowIBuild()
+  const waits = jointWaits(rail, !useBlockEditReady())
   return (
     <>
       <div className="joints">
         {JOINT_KINDS.map(({ key, label }) => (
-          <button key={key} className="jb" aria-pressed={rail.kind === key} onClick={() => choose(rail.key, rail.kind, key)}>
+          <button key={key} className="jb" aria-pressed={rail.kind === key} disabled={waits} onClick={() => choose(rail.key, rail.kind, key)}>
             <JointIcon kind={key} />
             <span>
-              <span className="jl">{label}</span> <span className="ja">{jointAdds(model, door, key, rail)}</span>
+              <span className="jl">{label}</span> <span className="ja">{jointAdds(model, door, key, rail, shop)}</span>
             </span>
           </button>
         ))}
