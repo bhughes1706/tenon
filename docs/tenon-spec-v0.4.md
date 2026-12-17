@@ -69,7 +69,7 @@ One model per design. Attached to a job (`job_id`) or standalone (library/templa
 {
   "id": "mdl_x7Kq2mPv01",
   "rev": 42,                      // optimistic concurrency, see §3.3
-  "doc_version": 2,               // document format version — independent of DB schema, see §16.1; 1 = no rules layer (§3.6)
+  "doc_version": 3,               // document format version — independent of DB schema, see §16.1; 1 = no rules layer (§3.6), 2 = rules layer, 3 = block records (§3.6)
   "name": "Hall table",
   "units": "in",                  // fixed "in" for v1; field reserved
   "boards": [ Board, ... ],
@@ -88,7 +88,7 @@ One model per design. Attached to a job (`job_id`) or standalone (library/templa
 {
   "id": "brd_a1B2c3D4e5",
   "name": "left front leg",
-  "kind": "board",                          // "board" | "sheet" | "panel"
+  "kind": "board",                          // "board" | "sheet" | "panel" | "glass" (a pane: bought, not milled; its own group in the cut list, no board feet)
   "dims": { "l": 29.25, "w": 1.75, "t": 1.75 },
   "species": "spc_red_oak",
   "grain": "x",                             // "x" | "y"
@@ -193,18 +193,23 @@ A part can remember where it goes. A rules layer sits in the model document, and
 },
 "openings": [
   { "id": "opn_..", "name": "Panels", "kind": "repeat_gaps", "of": "brd_.." },   // the count + 1 gaps of that board's repeat
-  { "id": "opn_..", "name": "..", "kind": "rect", "plane": "xz", "lo": [Anchor, Anchor], "hi": [Anchor, Anchor] }
+  { "id": "opn_..", "name": "..", "kind": "rect", "plane": "xz", "lo": [Anchor, Anchor], "hi": [Anchor, Anchor],
+    "rabbet": null }                // or { "way": "after" | "first", "depth": "<number name>", "width": "<number name>" }: the rabbet round glass
 ],
 "hardware": [ { "id": "hwp_..", "type": HardwareType, "on": "brd_..", "face": "front",
                 "u": { "from": "min", "dist": 10 }, "v": { "from": "min", "dist": 36 } } ]
 ```
 
-- **Anchor** `{ of: "piece" | "brd_..", at: "min" | "max" | "mid" }`: an extent of the piece's box or of a board, on one world axis.
-- **`place`** on a board: `{ kind: "axes", x, y, z }` (one rule per world axis: `at` = position only, `span` = position and size, `repeat` = `count` copies with equal gaps), `{ kind: "mirror", of, axis }`, or `{ kind: "fills", opening, fit: "groove", across? }` (a panel sized to its opening and the frame's groove).
+- **Anchor** `{ of: "piece" | "brd_.." | "blk_..", at: "min" | "max" | "mid" }`: an extent of the piece's box, of a board or of a block's box (the whole piece, for now), on one world axis.
+- **`place`** on a board: `{ kind: "axes", x, y, z }` (one rule per world axis: `at` = position only, `span` = position and size, `repeat` = `count` copies with equal gaps, `divide` = this board is part `index` of `count` between two anchors), `{ kind: "mirror", of, axis }`, or `{ kind: "fills", opening, fit: "groove", across? }` (a panel sized to its opening and the frame's groove).
+- **`span.extend`** `[lo, hi]` (default `[0, 0]`): how far a spanning board runs past `from` and `to`; negative runs short of them.
+- **`divide`** `{ index, count, from, to, spacing }` makes each divider of a split its own board (a mullion or a middle rail), where a repeat made copies. `spacing` is `{ kind: "even" }`, `{ kind: "graduated", step | ratio, from }` or `{ kind: "openings", sizes, from }`; `from` (`min` or `max`) is the end the counting starts at. A divider set to a position is placed by an `at` rule whose `to` anchor is its block (`{ of: "blk_…", at: "min" }`) and whose `offset` follows a named number of its own (`pos_n`).
 - **`links`** on a board or joint: field path → named number (`{ "dims.w": "stile_w", "params.depth": "tenon_len" }`). Changing the number changes every field that follows it. Number names are lowercase letters, digits and underscores.
 - **Hidden length.** A rail spanning two stiles gets the engagement its joint asks for at each end (tenon length, groove depth for a stub tenon, 0 for a butt or loose tenon), so changing a rail's joint changes its length.
 - **`generated`** marks a copy the evaluator made from a repeat: `{ from, index }`, id `<source id>__<k>`. Copies are rebuilt on every evaluation, refused as op targets (change the source), and left out when a piece is saved to the library. Ids supplied on creation may not contain `__`.
 - **Hardware** `u` and `v` are distances from the piece's outside box (not the board's own edges), on the face's two in-plane world axes. A **HardwareType** is `{ name, kind: butt_hinge|knob|bar_pull|pocket_hanger|flush_pull|edge_pull, size: [u, v, out], unit_cost, supplier }`. Hardware placed on a part also writes the job's hardware list (§9, `hardware.from_drawing`).
+- **Number rules.** A named number may follow a rule, `{ rule: { expr, round }, follows }`: `expr` is a number, `{ n: name }`, `{ size: 0 | 1 | 2 }` or `{ op: add | sub | mul | div | min | max, a, b }`, and `round` is `none`, `down16` or `near16`. A number with a rule and `follows: true` is worked out again on every evaluation; typing a value sets `follows: false` and keeps the rule so it can follow it again. `block` names the block that owns a number and `source` (`how_i_build`, `piece` or `block`) says where its starting value came from.
+- **Blocks** (`doc_version` 3). `blocks` on the model holds what a door is, beside its boards: a **frame** (`parts`: the two stiles, top and bottom rail; `root`: a tree of sections) or a **slab** (one board). A section is split or filled, never both. A split is `{ dir: rails | mullions, dividers (board ids, low first), spacing (even | graduated | openings | { kind: "set", at: number name }), width (the number its dividers share), tenon, sections }`; a fill is a `panel` or `glass` with its board and opening (glass also says `held`: `rout_after`, `rabbet_first` or `in_groove`, and lists its four `stops` or none). The record only names real boards; the boards keep their own rules, so the evaluator, cut list, joints, hardware and undo work as before. `renamed` lists the parts whose names were typed, which layout edits leave alone. What a batch leaves a block naming is checked when the batch ends, so a batch may add the boards and write the block over them in any order.
 - **Evaluation is one-way**, in dependency order, within the limits of §6 (at most 100 boards and 200 joints). A refusal is a `RuleError { code, msg, boards?, joints? }` that names the parts and says what to change: stiles wider than half the door, a count below 1, a cycle, a blind tenon as long as the stile is wide.
 
 ---
@@ -217,7 +222,7 @@ All mutations — from the PWA UI and from Claude — flow through one validated
 
 | Op | Payload | Notes |
 |---|---|---|
-| `add_board` | `board` (id optional, server assigns) | |
+| `add_board` | `board` (id optional, server assigns) | `board.kind` may be `glass` (a pane) |
 | `update_board` | `id`, `patch` (dims/species/name/tags/transform/grain) | |
 | `transform_board` | `id`, `pos?`, `rot?` | Hot path, separated for undo granularity |
 | `duplicate_board` | `id`, `offset: [x,y,z]`, `mirror?: "x"\|"y"\|"z"` | Mirror for left/right parts |
@@ -228,16 +233,20 @@ All mutations — from the PWA UI and from Claude — flow through one validated
 | `group` / `ungroup` | member ids / group id | Groups move as a unit in UI; no geometric meaning |
 | `set_model_meta` | `patch` (name/notes) | |
 | `set_piece_size` | `size: [w, h, d]`, `from?: {library_id, name} \| null` | The piece's outside box (§3.6); creates the piece when there is none. `from` says which library item it was started from (left out: unchanged) |
-| `set_number` | `name, value, label?, group?` | Creates or sets a named number; `label` required when new |
+| `set_number` | `name, value?, label?, group?, rule?, follows?, block?, source?` | Creates or sets a named number; `label` required when new. `rule` (`{ expr, round }` or `null`) makes it follow a rule, `follows: false` makes it the user's (the rule is kept), `block` and `source` say who owns it and where its start came from (§3.6) |
 | `remove_number` | `name` | Refused while a part or joint still follows it |
 | `set_placement` | `id, place \| null` | Where a board goes (`axes`, `mirror` or `fills`); `null` sets it free, keeping its sizes |
 | `set_links` | `target` (`brd_` or `jnt_`), `links: { path: name \| null }` | Fields that follow named numbers; `null` removes a link |
-| `add_opening` / `remove_opening` | `opening` (id optional) / `id` | Removing is refused while a panel still fills it |
+| `add_opening` / `remove_opening` | `opening` (id optional) / `id` | Removing is refused while a panel still fills it. A `rect` opening may carry a `rabbet` (round glass, §3.6) |
+| `set_block` | `block` | Creates or replaces a block record (§3.6) by its id (`blk_…`). What it names (boards, openings, numbers, sections) is checked when the batch ends |
+| `remove_block` | `id` | Takes the record away; the boards it named stay as plain boards. Refused while a board is placed against the block (a divider set to a position is) |
 | `add_hardware` / `update_hardware` / `remove_hardware` | `placement` (id optional) / `id, patch` / `id` | A pull, hinge or hanger on a face of a board; refused on a floating panel and on a generated copy; a pull over a tenon is a warning (`HARDWARE_OVER_TENON`) |
 
 Notes on the rule ops (§3.6):
 
 - Removing a board that other parts anchor to, mirror, open or hold hardware for is refused, listing every dependent by name.
+- Door layout edits (split a section, change a split's count, spacing or width, set a divider's position, space it evenly again, hold glass, rename a part) are pure functions in `@tenon/core` (`rules/blocks/`) that turn one edit into one batch of these ops plus a `set_block`; the screen and the MCP connector (§11) both call them, so an edit is one validated batch and one undo step. They are given the shop's "How I build" defaults (`ShopDefaults`, `shop.ts`) and an id maker; every create op an edit makes carries an id from it, and never one of a generated copy.
+- A layout edit the door can't take (no room for that many dividers, tenons that would meet inside a part, more than 100 boards) is refused in shop words and changes nothing.
 - `transform_board` or a dims update on a board whose placement drives it is refused: set it free first with `set_placement` (`null`).
 - An op naming a generated copy is refused; change its source.
 - In `update_joint` params, `null` clears a param back to its default.

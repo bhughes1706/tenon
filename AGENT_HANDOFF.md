@@ -16,6 +16,17 @@ numbering, not this file's section order — see the completion log below for wh
 
 ## Completion log (one paragraph per chunk — see docs/chunkN-design.md for full detail)
 
+- **✅ Build 1, doors of any layout (2026-12-16, branch `furniture-knowledge`, not deployed).**
+  A door is now a **block record** on the model (a Frame: stiles, top and bottom rail, and a tree of
+  sections, each split by rails or mullions or filled with a panel or glass; or a Slab) over
+  ordinary boards, so the evaluator, cut list, joints, hardware and undo work as before. Layout
+  edits are pure functions in core that the screen and the MCP connector both call; new parts start
+  from the shop's "How I build" defaults; the nine starter doors are built with the edits; and
+  stored doors are converted to the block form at server start. Specs:
+  `docs/superpowers/specs/2026-12-16-door-layouts-design.md` (§9 is ticked by the walk) and
+  `2026-12-16-furniture-knowledge-design.md`; plan `docs/superpowers/plans/2026-12-16-build-1-doors.md`.
+  What an agent needs is in "Blocks, layout edits, How I build and conversion" below; to put it on
+  the server see "Deploying build 1". **Not deployed or pushed: both need Brian's OK.**
 - **✅ New designer, slice 1 (2026-12-15) — rules engine + drawing-first screen.** Part A
   put a one-way rules engine in core (`src/rules/`: `evaluateRules`, `validateOps`,
   `fitPanel`, `jointLayout`, `hardwareBox`, the starter doors and hardware) and a library
@@ -416,6 +427,18 @@ Spec `docs/superpowers/specs/2026-12-13-new-designer-design.md` (§9 slice 1 is 
 
 **Tests:** build core first (`@tenon/core` resolves to `core/dist`), then `cd packages/web && corepack pnpm exec vitest run src/designer`. `__tests__/harness.tsx` (`renderScreen`) renders the app's real routes, stores and engine with only the network faked; every other `*.test.tsx` there drives the screen through it. `acceptance.test.tsx` walks spec §9 slice 1 end to end.
 
+### Blocks, layout edits, How I build and conversion (build 1, 2026-12-16)
+
+**Blocks** (`core/src/rules/blocks/`). `Model.blocks` holds the record of what a door is (`doc_version` 3). It only *names* real boards, openings and numbers; the boards keep their own placement rules (`divide` for a divider, `span` with `extend`, `fills` for a panel), so nothing downstream changes. A section is split or filled, never both; glass is a fill (`held`: `rout_after`, `rabbet_first`, `in_groove`, with its four stop boards or none). Ids: blocks `blk_…`, sections `sec_…`; a divider is a board of its own (no repeat copies). `blockRefusals` checks the record against the boards when a batch ends, so a batch may write them in any order. `makeFrameDoorOps` / `makeSlabDoorOps` make a plain door and its record. `partNames` / `withNames` keep the names in step with the layout ("Lock rail" and "Intermediate rail" by height on doors over 60″, "Mullion", "Panel, upper section"); a name Brian typed is listed in the block's `renamed` and left alone. The screen reads a door with `readDoor` (`designer/model/door.ts`) **from the block**: a model with no block draws as plain boards, and the screen never works out what a door is from its boards.
+
+**Layout edits** (`split.ts`, `arrange.ts`, `fill.ts`). Each is a pure function that returns one batch of ordinary ops plus a `set_block` (empty when it would change nothing), and the batch is validated like any other, so a door that can't take it is refused in shop words and left as it was: `splitSection`, `setSplitCount`, `removeSplit`, `setDividerPosition`, `spaceEvenly`, `setSplitSpacing`, `sameInSiblings` ("Do the same in the other panels") and `setSectionFill` (panel or glass). They take the shop's defaults and an `IdMaker`; every create op carries an id from it (never a generated copy's), and `invertOps` (`core/src/invert.ts`, re-exported by `web/src/lib/clientOps.ts`) inverts every op kind, so one edit is one batch and one undo step. `spaceEvenly` on a set divider also flattens its split back into the even split above it when that runs the same way, with the same tenon number and joints, so spacing every set divider evenly again gives back one even row. The screen runs them through `designer/ui/useBlockEdit.ts` (waits for How I build to load; the Divide, divider, glass and rename controls are hidden on a phone). The connector has the same edits as tools in `server/src/mcp/layoutTools.ts`: `get_door_layout` (read it first: section and divider ids, rev), `split_section`, `set_split_count`, `remove_split`, `set_divider_position`, `space_evenly`, `same_split_in_other_panels`, `set_split_spacing`, `set_section_fill`, `rename_part`, `get_how_i_build`, `set_how_i_build`. Each takes `expected_rev`, goes through `commitEdit` (`lib/modelService.ts`) into the same pipeline as `apply_model_ops`, and answers with the same OpResult.
+
+**How I build** (`core/src/shop.ts`, `server/src/lib/howIBuild.ts`). The shop's defaults, which a part starts from when it is made: `joints` (tenon thickness and length fractions, the width over which a rail gets double tenons, the gap left between tenons meeting from both sides) and `doors` (mullion width, how glass is held, glass thickness and clearance, how dry a panel is cut). Stored as JSON in the `settings` row `how_i_build` (a row that is missing or no longer parses means the defaults); `GET`/`PUT /api/how-i-build` (a PUT merges); the page is `/how-i-build` (`pages/HowIBuildPage.tsx`, `lib/useHowIBuild.ts`). A number it starts follows a live rule (`source: 'how_i_build'`), so the tenon grows with the stile until someone types over it.
+
+**Conversion** (`core/src/rules/blocks/convert.ts`, `server/src/lib/convertDocs.ts`). `upgradeDoc(doc)` turns a version-2 door into the block form: each middle rail and panel the old rules repeated becomes its own board with `generated: null`, keeping every id (the `<id>__<k>` ones too, so hardware and history still point at the right parts); a door it can't hold exactly is bumped to version 3 and left as plain boards. `openDb` runs `convertDocs` after the migrations over `models` (rev + 1), `model_snapshots` and `library_items`: one backup first (`pre-convert-<time>.db` in the data dir, made only when something is to be converted; if it fails the server doesn't start), one transaction, a row it can't read or convert left as it is and logged; a second start does nothing. The three starters the first seeding made are frozen in `rules/blocks/legacy/` (`oldStarters()`); `seedStarterLibrary` replaces one only when the whole stored door still matches, puts the nine new starters on the Doors shelf once (`library_items.starter_key`, migration 007), and keeps a door Brian saved, converted. The nine starters are built by running the layout edits (`rules/starters/`), so each carries a block.
+
+**Tests.** `packages/web/src/designer/__tests__/layouts.acceptance.test.tsx` walks door design §9 through the screen (one test per item, plus the coverage map's glass-front door); `divide`, `glass` and `names` `.test.tsx` pin the cards. Core's `rules/blocks/__tests__/` cover the edits and conversion, `server/src/mcp/layout.test.ts` the connector, `server/src/lib/convertDocs.test.ts` the start-up conversion.
+
 ---
 
 ## Open Decision — Right-button pan (resolve before or during chunk 9)
@@ -540,6 +563,15 @@ ssh bhughes@mini-canterbury
 ln -sfn ~/releases/<previous-timestamp> ~/current
 sudo systemctl restart tenon
 ```
+
+### Deploying build 1
+
+Build 1 changes the stored documents and the schema, so it is the one deploy that needs care. Deploy only with Brian's OK, and never push or merge to `main` without it.
+
+1. **Rehearse the conversion on a copy, before anything goes out.** Copy the live database off the server (`VACUUM INTO` a scratch file, or stop the server and copy `~/data/tenon.db` with its `-wal` and `-shm`). With the built core, for each row in `models` and each `library_items` row that is not on the hardware shelf: take its doc's cut list (`generateCutlist(evaluateRules(doc).model, opts)`), run `upgradeDoc(doc)`, take the cut list of the result, and compare the rows (count, finished and rough sizes, notes, board ids). Every door should come out equal, and `converted` should be `frame` or `slab`; one that comes back `none` stays plain boards and still opens, but say so to Brian. Anything else differing is a bug: stop. (`layouts.acceptance.test.tsx`, item 8, does this for the old pocket door.)
+2. **Back up the real database** on the server before the new release starts: `VACUUM INTO '~/data/tenon-before-build1.db'` (the database is in WAL mode, so not a bare `cp` of `tenon.db` while the service runs). The server also writes `pre-migrate-<time>.db` before migration 007 and `pre-convert-<time>.db` before the conversion, each once. A rollback of the code alone is not enough: the old release was not built for version 3 documents or migration 007, so put the backup back too.
+3. **Hand-copy migration 007 into `dist/migrations` on Windows.** tsup's `mkdir -p dist/migrations && cp …` step does not work there, and `deploy.sh` stages `packages/server/dist/migrations`: after the build, `cp packages/server/migrations/007_starters_and_glass.sql packages/server/dist/migrations/` (all seven files should be there). A server started without it refuses to start and says which file is missing (`REQUIRED_MIGRATIONS` in `db.ts`).
+4. Run `./deploy/deploy.sh`. At the first start the log says what was converted and where the backup is, the nine starters appear on the Doors shelf, and a second start (or a restart half way) changes nothing more. Open the pocket door and one cabinet door from the job list, and check each cut list against what the rehearsal showed.
 
 ---
 

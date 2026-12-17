@@ -239,13 +239,15 @@ Doors already saved, in the library and in jobs, were made from the current star
 
 Brian can, on the live app, without code:
 
-1. Start a one-panel door from the Doors shelf, add one mullion (layout A), change the door's width, and see the mullion stay centred and both panels follow.
-2. Lay out B: two middle rails, then a mullion in one section and "Do the same in the other 2 panels".
-3. Lay out C: a mullion in the top section only.
-4. Make a six-panel passage door with the lock rail centred 36″ from the bottom.
-5. Turn one section of a cabinet door to glass and see the rabbet, the stops and the glass in the cut list; switch it between groove-then-rout, rabbet first (the stepped shoulders appear on the joints) and in the groove (no stops).
-6. Undo every step back to the start, and redo it.
-7. Ask Claude through the connector to make layout B, and see it appear on the screen.
-8. Open the pocket door he already has and find it unchanged, with its middle rails now separate parts.
+- [x] 1. Start a one-panel door from the Doors shelf, add one mullion (layout A), change the door's width, and see the mullion stay centred and both panels follow.
+- [x] 2. Lay out B: two middle rails, then a mullion in one section and "Do the same in the other 2 panels".
+- [x] 3. Lay out C: a mullion in the top section only.
+- [x] 4. Make a six-panel passage door with the lock rail centred 36″ from the bottom.
+- [x] 5. Turn one section of a cabinet door to glass and see the rabbet, the stops and the glass in the cut list; switch it between groove-then-rout, rabbet first (the stepped shoulders appear on the joints) and in the groove (no stops).
+- [x] 6. Undo every step back to the start, and redo it.
+- [x] 7. Ask Claude through the connector to make layout B, and see it appear on the screen.
+- [x] 8. Open the pocket door he already has and find it unchanged, with its middle rails now separate parts.
 
 In every case the cut list names each part, every joint is cut, and nothing is refused.
+
+Walked 2026-12-16 through the screen, with the real engine and only the network faked, in `packages/web/src/designer/__tests__/layouts.acceptance.test.tsx`: one test for each item above, and a ninth for the coverage map's glass-front cabinet door (a Shaker door with its panel turned to glass, hung on two butt hinges from the hardware tray: the glass, four stops and the hinges are in the cut list). After every step it checks that nothing is refused, no number on the page is NaN, and nothing is written to the console as an error. Every item but 8 starts its door from the Doors shelf on an empty piece (the walk found that the Six-panel door and Glass over panel could not be started that way, and fixed it). Item 7 sends core's layout edits through the harness's stand-in for a second writer; the connector's own tools, with the same edits behind them, are run in `packages/server/src/mcp/layout.test.ts`. Item 8 upgrades the first seeding's pocket door and opens it: its cut list is the same, row for row, and each middle rail is a board of its own.

@@ -153,8 +153,10 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
   server.registerTool('space_evenly', {
     description:
       'Space a divider evenly with the others of its split again, after set_divider_position set it to a position: ' +
-      'the split goes back to equal openings between its two ends, and the position number goes. Does nothing if ' +
-      'the divider is already evenly spaced. Use get_door_layout to find divider ids.',
+      'the split goes back to equal openings between its two ends, and the position number goes. It also joins ' +
+      'its split back into the even split above it, when that runs the same way with the same tenon number and ' +
+      'joints, so spacing every set divider evenly gives back one even row. Does nothing if the divider is ' +
+      'already evenly spaced. Use get_door_layout to find divider ids.',
     inputSchema: { ...model, divider_id: dividerId },
   }, async (args) => run('space_evenly', args,
     onDivider(args.divider_id, (b, m) => spaceEvenly(m, b.id, args.divider_id))))
