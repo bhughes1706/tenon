@@ -188,10 +188,43 @@ function endJoint(door: Door, template: Joint, id: string, end: End, divider: st
 // a tenon length (R5): the tenon length, or less where the parts it enters are narrow.
 function splitTenon(door: Door, ends: End[], template: Joint | null, k: number, words: string): Num | null {
   if (!template || !hasTenonLength(template)) return null
+  return shortTenon(door, ends, k, words)
+}
+
+// The divider tenon length a split's short ends take, div_tenon_<k>; null when no end is short (or
+// the parts its short ends enter have no width number to read).
+function shortTenon(door: Door, ends: End[], k: number, words: string): Num | null {
   const widths = [...new Set(ends.filter((e) => e.short).flatMap((e) => door.boards.get(e.into)?.links['dims.w'] ?? []))]
   if (widths.length === 0) return null
   const rule = dividerTenonRule(door.shop, widths)
   return makeNumber(door, `div_tenon_${k}`, rule, withWords('Divider tenon length', words), 'Joints', 'how_i_build')
+}
+
+// R68: a split made with stub tenons or butt joints has no divider tenon length (splitTenon: there
+// was no tenon length to shorten). When a tenon with a length is chosen on its dividers, the split
+// gets one, as a split made with tenons has it: div_tenon_<k> (its width number's k where that is
+// free) and the block naming it, for the front of the batch that changes the joints, so they can
+// follow it. `model` is the door as the batch leaves it before these ops (its tenon length made
+// first when it had none). A split that has one gives no ops and its own name; one with no short
+// end gives no ops and null. `value` is what the number comes to.
+export function splitTenonOps(
+  model: Model,
+  blockId: string,
+  sectionId: string,
+  shop: ShopDefaults,
+  ids: IdMaker = randomIds,
+): { ops: Op[]; tenon: string | null; value: number | null } {
+  const door = openDoor(model, blockId, shop, ids)
+  const place = door?.places.find((p) => p.section.id === sectionId)
+  const split = place?.section.split
+  if (!door || !place || !split) return { ops: [], tenon: null, value: null }
+  if (split.tenon) return { ops: [], tenon: split.tenon, value: numberValue(model, split.tenon) }
+  const own = /^div_w_(\d+)$/.exec(split.width)
+  const k = own && !hasNumber(model, `div_tenon_${own[1]}`) ? Number(own[1]) : freeK(model)
+  const tenon = shortTenon(door, endsOf(door, place.bounds, split.dir), k, place.words.join(', '))
+  if (!tenon?.make) return { ops: [], tenon: null, value: null }
+  const block = replaceSection(door.block, sectionId, { ...place.section, split: { ...split, tenon: tenon.name } })
+  return { ops: [tenon.make, { op: 'set_block', block }], tenon: tenon.name, value: tenon.value }
 }
 
 // ── Parts ────────────────────────────────────────────────────────────────────

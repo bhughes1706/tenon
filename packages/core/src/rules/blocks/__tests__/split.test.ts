@@ -12,6 +12,7 @@ import {
   setSplitCount,
   seqIds,
   splitSection,
+  splitTenonOps,
   upgradeDoc,
   validateOps,
   worldAABB,
@@ -754,5 +755,59 @@ describe('removeSplit', () => {
     expect(split.width).toBe('mid_rail_w')
     for (const id of split.dividers) expect(board(d, id).links['dims.w']).toBe('mid_rail_w')
     expect(number(d, 'mid_rail_w')).toEqual(made)
+  })
+})
+
+// R68: a door made with stub tenons (or butt joints) makes its splits with no divider tenon: there is
+// no tenon length to shorten. Choosing a tenon with a length on a split's dividers later gives the
+// split one, as a split made with tenons has it (splitTenon): div_tenon_<k>, from How I build, and the
+// block naming it, in the batch before the joints change. The screen makes the door's tenon length
+// first when it has none, as here.
+describe('splitTenonOps (R68)', () => {
+  const LEN: Op = { op: 'set_number', name: 'tenon_len', value: 1.3125, label: 'Tenon length', group: 'Joints' }
+
+  it('a mullion in a stub-tenon door gets its divider tenon: the shorter of the tenon length and half its rails less the clearance', () => {
+    const { m: one, ids, blk, root } = door(SHAKER, 'r68a')
+    const m = change(change(one, splitSection(one, blk, root, 'mullions', 1, shop, ids)), [LEN])
+    expect(blockOf(m).root.split!.tenon).toBeNull()
+    const made = splitTenonOps(m, blk, root, shop, ids)
+    expect(made.tenon).toMatch(/^div_tenon_\d+$/)
+    expect(made.ops.map((op) => op.op)).toEqual(['set_number', 'set_block'])
+    const after = edit(m, made.ops)
+    const n = number(after, made.tenon!)!
+    expect(n.rule).toEqual(dividerTenonRule(shop, ['bottom_rail_w', 'top_rail_w'])) // a mullion's ends, low first
+    expect(n.source).toBe('how_i_build')
+    expect(n.block).toBe(blk)
+    expect(n.value).toBe(1) // (2 1/4″ − 1/4″) ÷ 2, under the 1 5/16″ tenon length
+    expect(blockOf(after).root.split!.tenon).toBe(made.tenon)
+    expect(made.value).toBe(1)
+  })
+
+  it('a rail in each column of a stub-tenon door: each split its own divider tenon', () => {
+    const { m: one, ids, blk, root } = door(SHAKER, 'r68b')
+    const mulled = change(change(one, splitSection(one, blk, root, 'mullions', 1, shop, ids)), [LEN])
+    const [left, right] = blockOf(mulled).root.split!.sections.map((s) => s.id)
+    const leftRail = change(mulled, splitSection(mulled, blk, left, 'rails', 1, shop, ids))
+    const both = change(leftRail, splitSection(leftRail, blk, right, 'rails', 1, shop, ids))
+    expect([sectionAt(both, 0).split!.tenon, sectionAt(both, 1).split!.tenon]).toEqual([null, null])
+    const a = splitTenonOps(both, blk, left, shop, ids)
+    const once = edit(both, a.ops)
+    const b = splitTenonOps(once, blk, right, shop, ids)
+    expect(b.tenon).not.toBe(a.tenon)
+    const after = edit(once, b.ops)
+    expect(sectionAt(after, 0).split!.tenon).toBe(a.tenon)
+    expect(sectionAt(after, 1).split!.tenon).toBe(b.tenon)
+  })
+
+  it('a split that has one gives nothing and its own name; one with no short end gives nothing', () => {
+    const p = door(POCKET, 'r68c')
+    const rails = change(p.m, splitSection(p.m, p.blk, p.root, 'rails', 1, shop, p.ids))
+    // middle rails go into the stiles at both ends: no short end
+    expect(splitTenonOps(rails, p.blk, p.root, shop, p.ids)).toEqual({ ops: [], tenon: null, value: null })
+    const [lower] = blockOf(rails).root.split!.sections.map((s) => s.id)
+    const mulled = change(rails, splitSection(rails, p.blk, lower, 'mullions', 1, shop, p.ids))
+    const own = sectionAt(mulled, 0).split!.tenon
+    expect(own).not.toBeNull()
+    expect(splitTenonOps(mulled, p.blk, lower, shop, p.ids)).toEqual({ ops: [], tenon: own, value: number(mulled, own!)!.value })
   })
 })
