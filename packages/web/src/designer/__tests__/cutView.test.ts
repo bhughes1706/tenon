@@ -3,8 +3,10 @@ import {
   fitPanel,
   fmtFraction,
   frameBlock,
+  jointLayout,
   machiningNotes,
   makeEmptyModel,
+  removeSplit,
   seqIds,
   setSectionFill,
   shoulderNote,
@@ -285,9 +287,11 @@ describe('cutView: joints other than a tenon', () => {
 
 describe('cutView: a haunch with no groove to say how long it is', () => {
   // The stiles lose their groove, so the haunch has no depth the model gives: the notes leave
-  // its length out rather than make one up.
+  // its length out rather than make one up. Both stiles: each end of a rail is said from its own
+  // joint, so a groove left in one stile would give that end its length (R64).
   const base = starter('Three-panel door')
-  const bare: Model = { ...base, boards: base.boards.map((b) => (b.id === 'brd_three_panel_1' ? { ...b, edge_grooves: [] } : b)) }
+  const STILES = ['brd_three_panel_1', 'brd_three_panel_2']
+  const bare: Model = { ...base, boards: base.boards.map((b) => (STILES.includes(b.id) ? { ...b, edge_grooves: [] } : b)) }
   const view = viewOf(bare)
 
   it('says the haunch is there but not how long', () => {
@@ -597,5 +601,148 @@ describe('cutView: glass', () => {
   it('a door with no glass has only wood rows', () => {
     expect(viewOf(shaker).rows.every((r) => r.group === 'wood')).toBe(true)
     expect(viewOf(starter('Three-panel door')).rows.every((r) => r.group === 'wood')).toBe(true)
+  })
+})
+
+// Final review C1 (R64): every end of a rail or a mullion is laid out from its own joint, and a part
+// that tenons go into is mortised for them. Layout A on the pocket door (its middle rails taken out,
+// one mullion), then a rail in each column: each rail goes from a stile (the door's 3″ tenon) into
+// the mullion (the split's 2 3/8″ divider tenon). The numbers are core's: jointLayout's, which the
+// engine's own cut-list notes say in its fractions.
+describe('cutView: each end of a rail from its own joint, and the mortises a part takes (C1, R64)', () => {
+  const BLOCK = 'blk_three_panel_1'
+  const pocket = starter('Three-panel door')
+  const ids = seqIds('c1')
+  const one = change(pocket, removeSplit(pocket, BLOCK, MID))
+  const mulled = change(one, splitSection(one, BLOCK, MID, 'mullions', 1, SHOP_DEFAULTS, ids)) // layout A
+  const columns = (m: Model): string[] => must(must(frameBlock(m)).root.split).sections.map((s) => s.id)
+  const railIn = (m: Model, k: number, shop = SHOP_DEFAULTS): Model => change(m, splitSection(m, BLOCK, columns(m)[k], 'rails', 1, shop, ids))
+  const both = railIn(railIn(mulled, 0), 1)
+  const door = doorOf(both)
+  const [leftKey, rightKey] = columns(both)
+  const idsOf = (m: Model, key: string): string[] => must(doorOf(m).groups.find((g) => g.key === key)).ids
+  const [leftRail] = idsOf(both, leftKey)
+  const [rightRail] = idsOf(both, rightKey)
+  const [mullion] = idsOf(both, MID)
+  const view = viewOf(both)
+  const rowWith = (v: CutView, id: string): CutRowView => must(v.rows.find((r) => r.boardIds.includes(id) && !r.key.startsWith('loose')))
+  // Core's layout of the joint where `b`'s end goes into `a`.
+  const layOf = (m: Model, a: string, b: string) => {
+    const board = (id: string) => must(m.boards.find((x) => x.id === id))
+    const joint = must(m.joints.find((j) => j.a === a && j.b === b))
+    if (joint.type !== 'mortise_tenon') throw new Error('not a mortise and tenon')
+    return must(jointLayout(board(a), board(b), joint.params))
+  }
+
+  it('a rail from a stile into the mullion says each end, named by the part it goes into, at core’s two lengths', () => {
+    expect([layOf(both, must(door.stileL), leftRail).depth, layOf(both, mullion, leftRail).depth]).toEqual([3, 2.375])
+    expect(rowWith(view, leftRail).notes).toEqual([
+      '13 1/2″ between shoulders',
+      'At the stile end, tenon 4″ wide, 3″ long, 1/2″ thick; at the mullion end, tenon 4″ wide, 2 3/8″ long, 1/2″ thick',
+      'Groove 1/2″ wide, 1/2″ deep along both edges',
+    ])
+    // the right column's rail goes into the mullion at its left end, and the stile at its right
+    expect(rowWith(view, rightRail).notes[1]).toBe(
+      'At the mullion end, tenon 4″ wide, 2 3/8″ long, 1/2″ thick; at the stile end, tenon 4″ wide, 3″ long, 1/2″ thick',
+    )
+    // the engine's cut list has the same two tenons and the same length between them
+    expect(machiningNotes(both).get(leftRail)).toEqual(expect.arrayContaining(['tenon 1/2 × 4 × 3', 'tenon 1/2 × 4 × 2-3/8', '13-1/2 between shoulders']))
+  })
+
+  it('the mullion is mortised for the two rails, and the top and bottom rails for the mullion, at core’s depth', () => {
+    expect(rowWith(view, mullion).notes).toEqual([
+      '65″ between shoulders',
+      'Tenon 4″ wide, 2 3/8″ long, 1/2″ thick, at each end',
+      'Groove 1/2″ wide, 1/2″ deep along both edges',
+      'Mortises 1/2″ wide, 2 3/8″ deep; see the mullion layout below',
+    ])
+    expect(machiningNotes(both).get(mullion)).toContain('mortise 1/2 × 4, 2-3/8 deep ×2')
+    for (const key of ['railTop', 'railBottom']) {
+      expect(rowOf(view, key).notes).toContain('Mortise 1/2″ wide, 2 3/8″ deep; see the rail layout below')
+      expect(machiningNotes(both).get(rowOf(view, key).partId)).toContain('mortise 1/2 × 4, 2-3/8 deep')
+    }
+    // the stiles take only the door's tenons
+    expect(rowOf(view, 'stiles').notes).toEqual([
+      'Groove 1/2″ wide, 1/2″ deep on the inside edge',
+      'Mortises 1/2″ wide, 3″ deep; see the stile layout below',
+    ])
+  })
+
+  it('a middle rail a mullion goes into is mortised for it, and leaves the row of the one that is not', () => {
+    const top = change(pocket, splitSection(pocket, BLOCK, 'sec_three_panel_4', 'mullions', 1, SHOP_DEFAULTS, seqIds('m')))
+    const v = viewOf(top)
+    const lock = rowWith(v, 'brd_three_panel_6')
+    const inter = rowWith(v, 'brd_three_panel_7')
+    expect([lock.name, lock.qty, inter.name, inter.qty]).toEqual(['Lock rail', 1, 'Intermediate rail', 1])
+    expect(lock.notes.some((n) => n.startsWith('Mortise'))).toBe(false)
+    expect(inter.notes).toContain('Mortise 1/2″ wide, 2 3/8″ deep; see the rail layout below')
+    expect(machiningNotes(top).get('brd_three_panel_7')).toContain('mortise 1/2 × 4, 2-3/8 deep')
+  })
+
+  it('a wide rail is doubled only into the stile: two tenons at the stile end, one at the mullion end', () => {
+    const shop = { ...SHOP_DEFAULTS, joints: { ...SHOP_DEFAULTS.joints, double_tenon_over: 4 } } // the 5″ rail is wide
+    const wide = railIn(mulled, 0, shop)
+    const [rail] = idsOf(wide, columns(wide)[0])
+    const [post] = idsOf(wide, MID)
+    const atStile = layOf(wide, must(doorOf(wide).stileL), rail)
+    const atMullion = layOf(wide, post, rail)
+    expect([atStile.tenonBands.length, atMullion.tenonBands.length]).toEqual([2, 1])
+    expect(inT(atStile.tenonBands[0][1] - atStile.tenonBands[0][0])).toBe('1 11/32″')
+    expect(rowWith(viewOf(wide), rail).notes[1]).toBe(
+      'At the stile end, two tenons each 1 11/32″ wide, 3″ long, 1/2″ thick; at the mullion end, tenon 4″ wide, 2 3/8″ long, 1/2″ thick',
+    )
+    expect(machiningNotes(wide).get(rail)).toEqual(expect.arrayContaining(['tenon 1/2 × 1-5/16 × 3 ×2', 'tenon 1/2 × 4 × 2-3/8']))
+  })
+
+  it('loose tenons: a row for each length, each glued into what its ends go into, counted end by end', () => {
+    const loose = withKind(both, leftKey, 'loose')
+    const v = viewOf(loose)
+    expect(
+      v.rows.filter((r) => r.key.startsWith(`loose-${leftKey}`)).map((r) => [r.name, r.qty, r.l, r.notes[0]]),
+    ).toEqual([
+      ['Loose tenons for the intermediate rail, left section', 1, 5.9375, 'Glued into mortises 3″ deep in the stile and the rail end'],
+      ['Loose tenons for the intermediate rail, left section', 1, 4.6875, 'Glued into mortises 2 3/8″ deep in the mullion and the rail end'],
+    ])
+    expect(rowWith(v, leftRail).notes[1]).toBe(
+      'At the stile end, mortise 3″ deep for a loose tenon 4″ wide, 1/2″ thick; at the mullion end, mortise 2 3/8″ deep for a loose tenon 4″ wide, 1/2″ thick',
+    )
+    // the engine's own rows: one tenon of each length
+    const engine = cutOf(loose).rows.filter((r) => r.notes[0]?.startsWith('loose tenon:') && r.boardIds.includes(leftRail))
+    expect(engine.map((r) => [r.qty, r.finished.l])).toEqual([
+      [1, 5.9375],
+      [1, 4.6875],
+    ])
+  })
+
+  it('loose tenons of one length from two splits are counted by the ends each has, not shared out by boards', () => {
+    // The left column's rail and the mullion both loose: the mullion's two ends and the rail's mullion end
+    // are all 2 3/8″ deep, so the engine has them in one row of three.
+    const loose = withKind(withKind(both, leftKey, 'loose'), MID, 'loose')
+    const short = must(cutOf(loose).rows.find((r) => r.notes[0]?.startsWith('loose tenon:') && r.finished.l === 4.6875))
+    expect(short.qty).toBe(3)
+    const v = viewOf(loose)
+    expect(must(v.rows.find((r) => r.key === `loose-${MID}`)).qty).toBe(2)
+    expect(v.rows.filter((r) => r.key.startsWith(`loose-${leftKey}`)).map((r) => r.qty)).toEqual([1, 1])
+  })
+
+  it('a loose mullion’s tenons are glued into the rails and the mullion’s ends, not a stile (R66 minor 2)', () => {
+    const loose = withKind(mulled, MID, 'loose')
+    expect(must(viewOf(loose).rows.find((r) => r.key === `loose-${MID}`)).notes).toEqual([
+      'Glued into mortises 2 3/8″ deep in the rail and the mullion end',
+      '1/16″ shorter than the two mortises, so it can’t bottom out',
+    ])
+  })
+
+  it('a rail whose two ends go into stiles but differ is said end by end, by its sides', () => {
+    const top = 'brd_three_panel_3'
+    const right = must(doorOf(pocket).stileR)
+    const model: Model = {
+      ...pocket,
+      joints: pocket.joints.map((j) => (j.b === top && j.a === right ? ({ ...j, params: { ...j.params, depth: 2 } } as typeof j) : j)),
+    }
+    expect(rowOf(viewOf(model), 'railTop').notes[1]).toBe(
+      'At the left end, tenon 3 3/8″ wide, 3″ long, 1/2″ thick; haunch 1 1/8″ wide, 1/2″ long; ' +
+        'at the right end, tenon 3 3/8″ wide, 2″ long, 1/2″ thick; haunch 1 1/8″ wide, 1/2″ long',
+    )
   })
 })

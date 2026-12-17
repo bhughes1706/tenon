@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, waitFor, within, act } from '@testing-library/react'
-import { evaluateRules, makeEmptyModel, oldStarters, sameInSiblings, seqIds, SHOP_DEFAULTS, splitSection, upgradeDoc } from '@tenon/core'
+import { evaluateRules, jointLayout, makeEmptyModel, oldStarters, partNames, sameInSiblings, seqIds, SHOP_DEFAULTS, splitSection, upgradeDoc } from '@tenon/core'
 import type { FrameBlock, HardwarePlacement, Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
-import { frac } from '../model/inches.js'
+import { frac, inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { REMOTE_TOAST } from '../ui/useCommit.js'
 import { cutOf } from './fixtures.js'
@@ -630,5 +630,86 @@ describe('door design §9: done when', () => {
     expect(count('Panel')).toBe(0)
     expect(hardwareRows().map((r) => [rowName(r), r.querySelectorAll('td')[0].textContent])).toEqual([['Butt hinge, 3″', '2']])
     fine('the glass-front door')
+  }, 60_000)
+
+  it('10. layout A plus a rail in each column: each rail end, the mortises and the story sticks are the engine’s (R64)', async () => {
+    const { user } = await begin('Three-panel door')
+    // the middle rails out: one panel; then a mullion (layout A)
+    await pickOn(user, rails()[0])
+    await user.click(button('Remove these 2 middle rails'))
+    fine('the middle rails removed')
+    await settled()
+    expect(door().panels).toHaveLength(1)
+    await pickOn(user, door().panels[0])
+    await user.click(button('Add a mullion'))
+    fine('a mullion')
+    await settled()
+    // a rail in each column: each goes from a stile into the mullion
+    const [leftPanel, rightPanel] = [...door().panels].sort((p, q) => centreOf(p, 0) - centreOf(q, 0))
+    for (const panel of [leftPanel, rightPanel]) {
+      await pickOn(user, panel)
+      await user.click(button('Add a rail'))
+      fine('a rail in a column')
+      await settled()
+    }
+    const [mullion] = mullions()
+    const [leftRail, rightRail] = [...rails()].sort((p, q) => centreOf(p, 0) - centreOf(q, 0))
+    const { stileL, stileR } = door()
+    expect([stileL, stileR].every(Boolean)).toBe(true)
+
+    // The engine's layout of the joint where `b`'s end goes into `a`, and what the screen says of it.
+    const lay = (a: string, b: string) => {
+      const m = model()
+      const board = (id: string) => m.boards.find((x) => x.id === id)!
+      const joint = m.joints.find((j) => j.a === a && j.b === b)!
+      if (joint.type !== 'mortise_tenon') throw new Error('not a mortise and tenon')
+      return jointLayout(board(a), board(b), joint.params)!
+    }
+    const tenon = (l: ReturnType<typeof lay>) =>
+      `tenon ${inT(l.tenonBands[0][1] - l.tenonBands[0][0])} wide, ${inT(l.depth)} long, ${inT(l.tenonThk)} thick`
+    const nameOf = (id: string) => partNames(model(), door().block)[id]
+    const notesOf = (id: string) => rowNotes(woodRows().find((r) => rowName(r).split(' / ').includes(nameOf(id)))!)
+    const stick = (name: string) =>
+      [...within(cut()).getByRole('table', { name: `${name} layout (story stick)` }).querySelectorAll('tbody tr')].map((r) =>
+        [...r.children].map((c) => c.textContent),
+      )
+    const span = (b: [number, number]) => `${frac(b[0]).s} to ${frac(b[1]).s}`
+    const edges = (id: string) => span([door().partById[id].box.min[1], door().partById[id].box.max[1]])
+
+    // each rail's two ends, each at the engine's length for its own joint
+    expect([lay(stileL!, leftRail).depth, lay(mullion, leftRail).depth]).toEqual([3, 2.375])
+    expect(notesOf(leftRail)).toContain(`At the stile end, ${tenon(lay(stileL!, leftRail))}; at the mullion end, ${tenon(lay(mullion, leftRail))}`)
+    expect(notesOf(leftRail)).toContain('At the stile end, tenon 4″ wide, 3″ long, 1/2″ thick; at the mullion end, tenon 4″ wide, 2 3/8″ long, 1/2″ thick')
+    expect(notesOf(rightRail)).toContain(`At the mullion end, ${tenon(lay(mullion, rightRail))}; at the stile end, ${tenon(lay(stileR!, rightRail))}`)
+    expect(notesOf(leftRail).join(' ')).not.toContain('at each end')
+
+    // the mullion is mortised for the two rails, the top and bottom rails for the mullion: the engine's depth
+    const deep = inT(lay(mullion, leftRail).depth)
+    expect(notesOf(mullion)).toContain(`Mortises 1/2″ wide, ${deep} deep; see the mullion layout below`)
+    for (const id of [door().groups[0].ids[0], door().groups[1].ids[0]]) {
+      expect(notesOf(id)).toContain(`Mortise 1/2″ wide, ${inT(lay(id, mullion).depth)} deep; see the rail layout below`)
+    }
+
+    // each stile's stick has its own column's rail; the mullion's has both, at the engine's bands
+    const stileRows = (rail: string, into: string) => [nameOf(rail), edges(rail), lay(into, rail).tenonBands.map(span).join(', ')]
+    expect(stick('Left stile')).toContainEqual(stileRows(leftRail, stileL!))
+    expect(stick('Left stile').map((r) => r[0])).not.toContain(nameOf(rightRail))
+    expect(stick('Right stile')).toContainEqual(stileRows(rightRail, stileR!))
+    expect(stick('Right stile').map((r) => r[0])).not.toContain(nameOf(leftRail))
+    expect(stick(nameOf(mullion))).toEqual([stileRows(leftRail, mullion), stileRows(rightRail, mullion)])
+
+    // then a mullion in the left column, above its rail: the middle rail is mortised for it
+    const upperLeft = door().panels.find((p) => centreOf(p, 0) < centreOf(mullion, 0) && centreOf(p, 1) > centreOf(leftRail, 1))!
+    await pickOn(user, upperLeft)
+    await user.click(button('Add a mullion'))
+    fine('a mullion above the left rail')
+    await settled()
+    const post = mullions().find((id) => id !== mullion)!
+    expect(notesOf(leftRail)).toContain(`Mortise 1/2″ wide, ${inT(lay(leftRail, post).depth)} deep; see the rail layout below`)
+    expect(notesOf(leftRail)).toContain('At the stile end, tenon 4″ wide, 3″ long, 1/2″ thick; at the mullion end, tenon 4″ wide, 2 3/8″ long, 1/2″ thick')
+    expect(notesOf(rightRail).some((n) => n.startsWith('Mortise'))).toBe(false)
+    const along = (b: [number, number]) => span([b[0] - door().partById[stileL!].box.min[0], b[1] - door().partById[stileL!].box.min[0]])
+    expect(stick(nameOf(leftRail)).map((r) => [r[0], r[2]])).toEqual([[nameOf(post), lay(leftRail, post).tenonBands.map(along).join(', ')]])
+    fine('the cut list and the sticks')
   }, 60_000)
 })

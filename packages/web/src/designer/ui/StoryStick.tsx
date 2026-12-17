@@ -1,6 +1,7 @@
-// The door's story sticks (digest §5; build 1, Task 18): the stile layout, every rail with the edges
-// it spans and the mortises it needs, in inches up from the bottom of each stile; and, for each rail
-// the mullions go into, the mullions along it, in inches along from the left edge of the door.
+// The door's story sticks (digest §5; build 1, Task 18 and the final review's I1): each stile's layout,
+// every rail into it with the edges it spans and the mortises it needs, in inches up from the bottom of
+// the stile; each mullion's that rails go into, in inches up from the bottom of the door; and, for each
+// rail the mullions go into, the mullions along it, in inches along from the left edge of the door.
 // Written with frac and no ″, and "None" for a part that is not mortised. The numbers are
 // model/storyStick's, from the engine's joint layout. Only a frame door has one.
 
@@ -9,7 +10,7 @@ import type { Model } from '@tenon/core'
 import type { Door } from '../model/door.js'
 import { frac } from '../model/inches.js'
 import { storyStick } from '../model/storyStick.js'
-import type { StickRow } from '../model/storyStick.js'
+import type { Stick as StickOf, StickRow } from '../model/storyStick.js'
 
 const span = (a: readonly [number, number]): string => `${frac(a[0]).s} to ${frac(a[1]).s}`
 
@@ -46,16 +47,22 @@ function Stick({ heading, note, columns, rows }: { heading: string; note: string
   )
 }
 
+const RAILS = ['Rail', 'Rail edges', 'Mortises'] as const
+const MULLIONS = ['Mullion', 'Mullion edges', 'Mortises'] as const
+
 export function StoryStick({ model, door }: { model: Model; door: Door }) {
   const stick = useMemo(() => storyStick(model, door), [model, door])
-  if (stick.rows.length === 0 && stick.rails.length === 0) return null
+  // The stiles', then the mullions' (rails go into both), then the rails' (mullions go into them).
+  const all: [StickOf, readonly [string, string, string]][] = [
+    ...stick.stiles.map((s): [StickOf, typeof RAILS] => [s, RAILS]),
+    ...stick.mullions.map((s): [StickOf, typeof RAILS] => [s, RAILS]),
+    ...stick.rails.map((s): [StickOf, typeof MULLIONS] => [s, MULLIONS]),
+  ]
+  if (all.length === 0) return null
   return (
     <>
-      {stick.rows.length > 0 && (
-        <Stick heading="Stile layout (story stick)" note={stick.note} columns={['Rail', 'Rail edges', 'Mortises']} rows={stick.rows} />
-      )}
-      {stick.rails.map((r, i) => (
-        <Stick key={i} heading={`${r.rail} layout (story stick)`} note={r.note} columns={['Mullion', 'Mullion edges', 'Mortises']} rows={r.rows} />
+      {all.map(([s, columns], i) => (
+        <Stick key={i} heading={`${s.part} layout (story stick)`} note={s.note} columns={columns} rows={s.rows} />
       ))}
     </>
   )

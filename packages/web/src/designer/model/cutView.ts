@@ -13,13 +13,13 @@
 // wood row (its stops are wood and sit with the rest), never merged with one, and counts no board
 // feet. Its thickness is said in the screen's inches ("1/8″ glass"), first among its notes.
 
-import { fitPanel, glassRabbetNote, glassRabbets, partNames, shoulderNote, shoulderSpans } from '@tenon/core'
+import { fitPanel, glassRabbetNote, glassRabbets, looseTenonKey, looseTenonSize, partNames, shoulderNote, shoulderSpans } from '@tenon/core'
 import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, GlassRabbet, Model, ShoulderSpan } from '@tenon/core'
-import { groupOf } from './door.js'
+import { groupOf, partNoun } from './door.js'
 import type { Door, DoorRail, RailWhich } from './door.js'
 import { inT } from './inches.js'
-import { bandWidth, grooveOf, haunchDepth, isLooseRow, mortiseSpec, railEnd } from './joinery.js'
-import type { RailEnd } from './joinery.js'
+import { bandWidth, boardEnds, entriesInto, grooveOf, haunchDepth, isLooseRow, isMortised, mortiseSpec } from './joinery.js'
+import type { BoardEnd, RailEnd } from './joinery.js'
 
 export interface CutRowView {
   key: string // stiles, railTop, railBottom, split:{section}, loose-{group key}, panels, slab (a second row of a kind adds :{board}); row:{board} for the rest
@@ -197,14 +197,21 @@ function rabbetNotes(rabbets: GlassRabbet[]): string[] {
 }
 
 // One row of the screen before its notes are written: the engine's rows it gathers, and the part it is.
+// `joints` is what the row says of its boards' joints, laid out by the engine joint by joint: a rail's
+// (or a mullion's) two ends and the mortises cut in it for the parts that go into it, or what a row of
+// loose tenons is glued into. Rows that say different things stay apart.
 interface DraftBase {
   key: string
   qty: number
   first: CutlistRow // the engine row whose size the row shows
   boardIds: string[]
   glazing: Glazing
+  joints: { ends: string | null; mortises: string[]; loose: string | null }
 }
 type Draft = DraftBase & ({ kind: 'stiles' | 'panels' | 'slab' } | { kind: 'rail' | 'loose'; rail: DoorRail })
+const NO_JOINTS: DraftBase['joints'] = { ends: null, mortises: [], loose: null }
+const sameJoints = (a: DraftBase['joints'], b: DraftBase['joints']): boolean =>
+  a.ends === b.ends && a.loose === b.loose && a.mortises.length === b.mortises.length && a.mortises.every((m, i) => m === b.mortises[i])
 
 // The row that holds a group's boards: the top rail's, the bottom rail's, or a split's.
 const GROUP_KEY: Record<string, string> = { top: 'railTop', bottom: 'railBottom' }
@@ -252,7 +259,9 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
   // The engine's rows of one part of the door gather into one row as long as they are the same
   // size: it keeps apart boards it notes differently (a hinge mortise on one stile, say).
   const add = (draft: Draft): void => {
-    const have = drafts.find((d) => d.key === draft.key && sameSize(d.first, draft.first) && sameGlazing(d.glazing, draft.glazing))
+    const have = drafts.find(
+      (d) => d.key === draft.key && sameSize(d.first, draft.first) && sameGlazing(d.glazing, draft.glazing) && sameJoints(d.joints, draft.joints),
+    )
     if (have) {
       have.qty += draft.qty
       have.boardIds.push(...draft.boardIds.filter((id) => !have.boardIds.includes(id)))
@@ -266,17 +275,26 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
     const group = part ? groupOf(door, part.id) : null
     const board = row.boardIds[0] // the engine's row holds boards noted alike, so the first speaks for them
     const glazing: Glazing = { rabbets: ctx.rabbets.get(board) ?? [], span: ctx.spans.get(board) ?? null }
-    const draft = { first: row, boardIds: [...row.boardIds], qty: row.qty, glazing: NO_GLAZING }
+    const draft = { first: row, boardIds: [...row.boardIds], qty: row.qty, glazing: NO_GLAZING, joints: NO_JOINTS }
 
     if (isLooseRow(row)) {
-      const parts = splitLoose(door, row)
-      for (const p of parts) add({ ...draft, key: `loose-${p.group.key}`, kind: 'loose', qty: p.qty, boardIds: p.boardIds, rail: p.group })
-      if (parts.length > 0) continue
+      const parts = splitLoose(ctx, door, row)
+      if (!parts) {
+        plain.push(plainRow(ctx, row)) // tenons the screen can't put to the joints they are for: as the engine has them
+        continue
+      }
+      for (const p of parts) {
+        const joints = { ...NO_JOINTS, loose: looseNote(door, p.ends, p.boardIds[0]) }
+        add({ ...draft, key: `loose-${p.group.key}`, kind: 'loose', qty: p.qty, boardIds: p.boardIds, rail: p.group, joints })
+      }
+      continue
     }
     if (part?.role === 'stile') {
       add({ ...draft, key: 'stiles', kind: 'stiles', glazing: { ...NO_GLAZING, rabbets: glazing.rabbets } })
     } else if (group) {
-      add({ ...draft, key: groupRowKey(group), kind: 'rail', rail: group, glazing })
+      const ends = boardEnds(ctx.model, door, group, board)
+      const joints = { ...NO_JOINTS, ends: ends && endsNote(group, ends), mortises: mortiseNotes(ctx, door, board) }
+      add({ ...draft, key: groupRowKey(group), kind: 'rail', rail: group, glazing, joints })
     } else if (part?.role === 'panel') {
       add({ ...draft, key: 'panels', kind: 'panels', qty: row.qty / stripsOf(part.board) })
     } else if (part?.role === 'slab') {
@@ -308,16 +326,39 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
   return [...wood, ...plain.filter((r) => r.group === 'glass')] // the glass is its own group, last
 }
 
-// One loose-tenon row of the engine's, shared by rails whose tenons come out the same size, split
-// back to the groups in proportion to the boards each has (each board has two loose joints).
-function splitLoose(door: Door, row: CutlistRow): { group: DoorRail; qty: number; boardIds: string[] }[] {
-  const by = new Map<DoorRail, string[]>()
+// One loose-tenon row of the engine's, shared by every joint whose loose tenon comes out that size,
+// split back to the groups whose boards' ends those joints are. Each end is laid out from its own
+// joint and put in the row the engine puts it in (core's looseTenonSize and looseTenonKey), counted
+// as the engine counts it: one tenon for each of the board. The two ends of one board can be in
+// different rows (a rail from a stile into a mullion: a longer tenon at the stile). Null when the ends
+// found don't add up to the row's count: then the screen shows the row as the engine has it.
+function splitLoose(ctx: Ctx, door: Door, row: CutlistRow): { group: DoorRail; qty: number; boardIds: string[]; ends: BoardEnd[] }[] | null {
+  const key = looseTenonKey(row.species, row.finished)
+  const by = new Map<DoorRail, { qty: number; boardIds: string[]; ends: BoardEnd[] }>()
   for (const id of row.boardIds) {
     const group = groupOf(door, id)
-    if (group) by.set(group, [...(by.get(group) ?? []), id])
+    const board = ctx.byId.get(id)
+    if (!group || !board) continue
+    for (const e of boardEnds(ctx.model, door, group, id) ?? []) {
+      if (!e.end?.lay.loose || looseTenonKey(board.species, looseTenonSize(e.end.lay)) !== key) continue
+      const into = by.get(group) ?? { qty: 0, boardIds: [], ends: [] }
+      into.qty += board.qty
+      if (!into.boardIds.includes(id)) into.boardIds.push(id)
+      into.ends.push(e)
+      by.set(group, into)
+    }
   }
-  const boards = [...by.values()].reduce((n, ids) => n + ids.length, 0)
-  return [...by].map(([group, boardIds]) => ({ group, qty: (row.qty * boardIds.length) / boards, boardIds }))
+  const counted = [...by.values()].reduce((n, g) => n + g.qty, 0)
+  return by.size > 0 && counted === row.qty ? [...by].map(([group, g]) => ({ group, ...g })) : null
+}
+
+// What a row of loose tenons is glued into: the mortise depth the engine lays out for the ends it is
+// for, in the parts those ends go into and in the end of the board itself, each said by what it is in
+// the door ("in the stile and the rail end", "in the rail and the mullion end").
+function looseNote(door: Door, ends: BoardEnd[], boardId: string): string {
+  const depth = ends.find((e) => e.end)?.end?.lay.depth ?? 0
+  const into = [...new Set(ends.map((e) => partNoun(e.into)))]
+  return `Glued into mortises ${inT(depth)} deep in the ${into.join(' or the ')} and the ${partNoun(door.partById[boardId])} end`
 }
 
 // `ids` are the row's boards in the door's order: a click on the row picks the first, and each
@@ -345,21 +386,16 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
       }
     }
     case 'loose': {
-      const end = railEnd(ctx.model, door, d.rail)
       return {
         ...base,
         warn: null,
-        notes: [
-          ...(end ? [`Glued into mortises ${inT(end.lay.depth)} deep in the stile and the rail end`] : []),
-          '1/16″ shorter than the two mortises, so it can’t bottom out',
-        ],
+        notes: [...(d.joints.loose ? [d.joints.loose] : []), '1/16″ shorter than the two mortises, so it can’t bottom out'],
       }
     }
     case 'rail': {
       const { rail } = d
-      const end = railEnd(ctx.model, door, rail, d.boardIds[0])
       const groove = grooveOf(board)
-      // Shoulder to shoulder, as core has it (the tenon, or stub, in each stile; long and short with rabbet-first
+      // Shoulder to shoulder, as core has it (the tenon, or stub, at each end; long and short with rabbet-first
       // glass). A butt joint has no tenon: the rail's whole length.
       const span = d.glazing.span ?? { front: d.first.finished.l, back: d.first.finished.l }
       return {
@@ -367,8 +403,9 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
         warn: null,
         notes: [
           shoulderNote(span, inT),
-          endNote(rail, end),
+          d.joints.ends ?? BUTT_ENDS,
           ...(groove ? [`Groove ${inT(groove.width)} wide, ${inT(groove.depth)} deep along ${EDGES[rail.which]}`] : []),
+          ...d.joints.mortises,
           ...rabbetNotes(d.glazing.rabbets),
           ...shaped,
         ],
@@ -412,19 +449,61 @@ function panelFitNotes(board: Board, fit: FittedPanel): string[] {
   ]
 }
 
-// One rail end in words: what is cut on it, at each end.
-function endNote(rail: DoorRail, end: RailEnd | null): string {
-  if (!end || rail.kind === 'butt') return 'Square ends; a butt joint needs screws or dowels to hold'
+// ── The joints of a rail or a mullion, in words ─────────────────────────────
+
+const BUTT_ENDS = 'Square ends; a butt joint needs screws or dowels to hold'
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+// What is cut on one end, from the engine's layout of that end's own joint, in words that begin
+// lower-case ("tenon 4″ wide, 3″ long, 1/2″ thick"). An end with no layout (a butt joint, or one the
+// engine can't lay out) is square.
+function endWords(end: RailEnd | null): string {
+  if (!end) return 'square, for a butt joint'
   const { lay } = end
   const thick = inT(lay.tenonThk)
   const width = inT(bandWidth(lay.tenonBands[0]))
-  if (rail.kind === 'stub') return `Stub tenon ${inT(lay.depth)} long and ${thick} thick at each end`
-  if (rail.kind === 'loose') return `Mortise each end ${inT(lay.depth)} deep for a loose tenon ${width} wide, ${thick} thick`
-  let s = `${rail.kind === 'twin' ? 'Two tenons each' : 'Tenon'} ${width} wide, ${inT(lay.depth)} long${lay.through ? ' (through)' : ''}, ${thick} thick`
+  if (lay.stub) return `stub tenon ${inT(lay.depth)} long and ${thick} thick`
+  if (lay.loose) return `mortise ${inT(lay.depth)} deep for a loose tenon ${width} wide, ${thick} thick`
+  let s = `${lay.tenonBands.length > 1 ? 'two tenons each' : 'tenon'} ${width} wide, ${inT(lay.depth)} long${lay.through ? ' (through)' : ''}, ${thick} thick`
   if (lay.haunchBand) s += `; haunch ${inT(bandWidth(lay.haunchBand))} wide`
   // The middle third of double tenons is a groove-deep stub only where there is a haunch (the engine's rule).
   if (lay.haunchBand && lay.gapBand) s += `; ${inT(bandWidth(lay.gapBand))} stub between`
   const hd = haunchDepth(end)
   if (lay.haunchBand && hd !== null) s += `, ${inT(hd)} long`
-  return `${s}, at each end`
+  return s
+}
+
+// Both ends alike, said once.
+function eachEnd(end: RailEnd | null): string {
+  if (!end) return BUTT_ENDS
+  const { lay } = end
+  const thick = inT(lay.tenonThk)
+  if (lay.stub) return `Stub tenon ${inT(lay.depth)} long and ${thick} thick at each end`
+  if (lay.loose) return `Mortise each end ${inT(lay.depth)} deep for a loose tenon ${inT(bandWidth(lay.tenonBands[0]))} wide, ${thick} thick`
+  return `${capital(endWords(end))}, at each end`
+}
+
+// A rail's two ends in words (a mullion's: its bottom and its top), each from its own joint. Said once,
+// "at each end", only when the two say the same; else each end in turn, named by the part it goes into
+// ("At the stile end, …; at the mullion end, …"), or by its side when both go into the same kind of
+// part ("At the left end, …; at the right end, …").
+function endsNote(group: DoorRail, [low, high]: [BoardEnd, BoardEnd]): string {
+  const [lo, hi] = [endWords(low.end), endWords(high.end)]
+  if (lo === hi) return eachEnd(low.end)
+  const into = [partNoun(low.into), partNoun(high.into)]
+  const [loName, hiName] = into[0] !== into[1] ? into : group.dir === 'rails' ? ['left', 'right'] : ['bottom', 'top']
+  return `At the ${loName} end, ${lo}; at the ${hiName} end, ${hi}`
+}
+
+// The mortises cut in a rail or a mullion for the parts that go into it (a mullion into a rail, a rail
+// into a mullion), each from the engine's layout of the joint; the story stick below says where.
+// None for a stub tenon, which only fills the groove, or a butt joint.
+function mortiseNotes(ctx: Ctx, door: Door, boardId: string): string[] {
+  const cut = entriesInto(ctx.model, door, boardId)
+    .map((e) => e.end)
+    .filter(isMortised)
+  if (cut.length === 0) return []
+  const sizes = [...new Set(cut.map(({ lay }) => `${inT(lay.tenonThk)} wide, ${lay.through ? 'through' : `${inT(lay.depth)} deep`}`))]
+  const count = cut.reduce((n, { lay }) => n + lay.tenonBands.length, 0)
+  return [`${count > 1 ? 'Mortises' : 'Mortise'} ${sizes.join(' and ')}; see the ${partNoun(door.partById[boardId])} layout below`]
 }

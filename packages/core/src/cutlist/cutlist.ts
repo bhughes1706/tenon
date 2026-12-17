@@ -17,7 +17,7 @@ import { machiningNotes } from './notes.js'
 import { roughThickness, quarterLabel, LENGTH_ALLOWANCE, WIDTH_ALLOWANCE } from './rough.js'
 import { fitPanel } from './panel.js'
 import { fmtFraction } from './format.js'
-import { jointLayout } from '../geometry/jointLayout.js'
+import { jointLayout, type MTLayoutSummary } from '../geometry/jointLayout.js'
 
 const GLUE_LINE_ALLOWANCE = 1 / 8 // in, per strip (§3.1)
 const MIN_PANEL_BEARING = 1 / 4 // in; a floating panel should hold at least this in each groove
@@ -93,6 +93,18 @@ export interface CutlistOpts {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 const round4 = (n: number) => Math.round(n * 10000) / 10000
+
+// The loose tenon one joint takes, finished: as long as its two mortises together, less
+// LOOSE_TENON_SHORT; as wide as the tenon band; as thick as the tenon.
+export function looseTenonSize(lay: Pick<MTLayoutSummary, 'depth' | 'tenonBands' | 'tenonThk'>): CutlistDims {
+  const band = lay.tenonBands[0]
+  return { l: 2 * lay.depth - LOOSE_TENON_SHORT, w: band[1] - band[0], t: lay.tenonThk }
+}
+
+// The loose tenons of one cut-list row share this: the rail's wood and the tenon's finished size (to
+// 1/10000″). A screen that writes a loose-tenon row by the joints it is for finds them by it.
+export const looseTenonKey = (species: string, size: CutlistDims): string =>
+  [species, round4(size.l), round4(size.w), round4(size.t)].join('~')
 
 // A glass board into its row of identical panes (the same size and notes): its finished size is
 // its own (the rules size the pane with its clearance), and so is its rough size.
@@ -255,9 +267,8 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
     if (!a || !rail) continue
     const lay = jointLayout(a, rail, joint.params)
     if (!lay || !lay.loose) continue
-    const band = lay.tenonBands[0]
-    const finished: CutlistDims = { l: 2 * lay.depth - LOOSE_TENON_SHORT, w: band[1] - band[0], t: lay.tenonThk }
-    const key = [rail.species, round4(finished.l), round4(finished.w), round4(finished.t)].join('~')
+    const finished = looseTenonSize(lay)
+    const key = looseTenonKey(rail.species, finished)
     let row = looseGroups.get(key)
     if (!row) {
       const rough: CutlistDims = {

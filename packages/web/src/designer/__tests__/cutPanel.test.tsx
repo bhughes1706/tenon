@@ -356,15 +356,18 @@ describe('after a change', () => {
   })
 })
 
-describe('the stile layout (story stick)', () => {
-  const sticks = () => rows(tables()[1]).map((r) => [...r.children].map((c) => c.textContent))
+describe('the stile layouts (story sticks)', () => {
+  const sticks = (k = 1) => rows(tables()[k]).map((r) => [...r.children].map((c) => c.textContent))
+  const notes = () => [...cut().querySelectorAll('.layn')].map((p) => p.textContent)
 
-  it('has a row for each rail, bottom to top, in the digest’s numbers, with no ″', async () => {
+  it('each stile has its own, a row for each rail, bottom to top, in the digest’s numbers, with no ″', async () => {
     await open()
-    expect(within(cut()).getByRole('heading', { level: 3, name: 'Stile layout (story stick)' })).toBeTruthy()
-    expect(cut().querySelector('.layn')!.textContent).toBe(
-      'Inches up from the bottom of each stile. Mortises 1/2″ wide, 3″ deep, centred on the inside edge; the groove fills the rest.',
-    )
+    expect(within(cut()).getByRole('heading', { level: 3, name: 'Left stile layout (story stick)' })).toBeTruthy()
+    expect(within(cut()).getByRole('heading', { level: 3, name: 'Right stile layout (story stick)' })).toBeTruthy()
+    expect(notes()).toEqual([
+      'Inches up from the bottom of the stile. Mortises 1/2″ wide, 3″ deep, centred on the inside edge; the groove fills the rest.',
+      'Inches up from the bottom of the stile. Mortises 1/2″ wide, 3″ deep, centred on the inside edge; the groove fills the rest.',
+    ])
     expect([...tables()[1].querySelectorAll('thead th')].map((h) => h.textContent)).toEqual(['Rail', 'Rail edges', 'Mortises'])
     expect(sticks()).toEqual([
       ['Bottom rail', '0 to 10', '2 3/8 to 4 3/4, 7 1/8 to 9 1/2'],
@@ -373,13 +376,15 @@ describe('the stile layout (story stick)', () => {
       ['Top rail', '75 to 80', '75 1/2 to 78 7/8'],
     ])
     expect(tables()[1].textContent).not.toContain('″')
+    expect(sticks(2)).toEqual(sticks(1)) // the right stile's: on this door, the same rails at the same heights
   })
 
   it('says None when every joint is a stub, and the note is only the measure', async () => {
     const stubs = ['top', 'bottom', 'sec_three_panel_1'].reduce((m, key) => withKind(m, key, 'stub'), pocket())
     await open(stubs)
     expect(sticks().map((r) => r[2])).toEqual(['None', 'None', 'None', 'None'])
-    expect(cut().querySelector('.layn')!.textContent).toBe('Inches up from the bottom of each stile.')
+    expect(sticks(2).map((r) => r[2])).toEqual(['None', 'None', 'None', 'None'])
+    expect(notes()).toEqual(['Inches up from the bottom of the stile.', 'Inches up from the bottom of the stile.'])
   })
 
   it('follows an edit: a taller door moves the top rail’s edges', async () => {
@@ -391,7 +396,7 @@ describe('the stile layout (story stick)', () => {
 
   it('is not there for a slab door, which has no rails', async () => {
     await open(starter('Slab door'), 'Slab door')
-    expect(within(cut()).queryByRole('heading', { level: 3, name: 'Stile layout (story stick)' })).toBeNull()
+    expect(within(cut()).queryByRole('heading', { level: 3, name: /layout \(story stick\)$/ })).toBeNull()
     expect(tables()).toHaveLength(1)
     expect(rows().map(written)).toEqual([['Door', '1', '30', '15', '3/4']])
     expect(cut().querySelector('.sub')!.textContent).toBe('Black cherry, 3/4″ thick.')

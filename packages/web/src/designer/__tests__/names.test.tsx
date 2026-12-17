@@ -416,12 +416,15 @@ describe('the story stick', () => {
     // below it and the top rail above it, each with a mortise for its tenon
     const base = pocket()
     await open(change(base, splitSection(base, POCKET_BLOCK, TOP_SECTION, 'mullions', 1, SHOP_DEFAULTS, seqIds('a'))), 'Pocket door')
-    // the stile's own stick is as it was: the four rails
-    expect(rows(stick('Stile layout (story stick)')).map((r) => r[0])).toEqual(['Bottom rail', 'Lock rail', 'Intermediate rail', 'Top rail'])
+    // each stile's own stick is as it was: the four rails
+    for (const s of ['Left stile', 'Right stile']) {
+      expect(rows(stick(`${s} layout (story stick)`)).map((r) => r[0])).toEqual(['Bottom rail', 'Lock rail', 'Intermediate rail', 'Top rail'])
+    }
 
     // each rail the mullion goes into lists it, measured along from the left edge of the door
     expect(stickNames()).toEqual([
-      'Stile layout (story stick)',
+      'Left stile layout (story stick)',
+      'Right stile layout (story stick)',
       'Intermediate rail layout (story stick)',
       'Top rail layout (story stick)',
     ])
@@ -435,7 +438,12 @@ describe('the story stick', () => {
 
   it('a mullion with a stub tenon has no mortise to cut', async () => {
     await open(withMullion())
-    expect(stickNames()).toEqual(['Stile layout (story stick)', 'Bottom rail layout (story stick)', 'Top rail layout (story stick)'])
+    expect(stickNames()).toEqual([
+      'Left stile layout (story stick)',
+      'Right stile layout (story stick)',
+      'Bottom rail layout (story stick)',
+      'Top rail layout (story stick)',
+    ])
     expect(rows(stick('Bottom rail layout (story stick)'))).toEqual([['Mullion', '6 3/8 to 8 5/8', 'None']])
     expect(within(cut()).getAllByText('Inches along from the left edge of the door.')).toHaveLength(2)
   })
@@ -449,9 +457,9 @@ describe('the story stick', () => {
     expect(rows(stick('Bottom rail layout (story stick)'))[0][0]).toBe('Centre post')
   })
 
-  it('a door with no mullion has only the stile’s', async () => {
+  it('a door with no mullion has only the stiles’', async () => {
     await open(pocket(), 'Pocket door')
-    expect(tables().map((t) => t.getAttribute('aria-label')).filter(Boolean)).toEqual(['Stile layout (story stick)'])
+    expect(tables().map((t) => t.getAttribute('aria-label')).filter(Boolean)).toEqual(['Left stile layout (story stick)', 'Right stile layout (story stick)'])
   })
 })
 

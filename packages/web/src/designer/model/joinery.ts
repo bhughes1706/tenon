@@ -5,7 +5,7 @@
 
 import { jointLayout } from '@tenon/core'
 import type { Board, CutlistRow, Model, MortiseTenonParams, MTLayoutSummary } from '@tenon/core'
-import type { Door, DoorRail } from './door.js'
+import type { Door, DoorPart, DoorRail } from './door.js'
 import { doorThrough } from './doorOps.js'
 
 // A panel should hold at least this much in each groove at its driest (the engine's own minimum,
@@ -24,8 +24,10 @@ export function grooveOf(board: Board | undefined): { width: number; depth: numb
   return g ? { width: g.width, depth: g.depth } : null
 }
 
-// The engine's layout of a rail's end: its tenon bands, haunch, depth and the rest, with the
-// boards and parameters it was laid out from. The other end is this one's mirror.
+// The engine's layout of one end of a rail (or a mullion): its tenon bands, haunch, depth and the
+// rest, with the boards and parameters it was laid out from. Each end is its own joint: the two ends
+// of a board need not be alike (a rail from a stile into a mullion has the door's tenon at the stile
+// and the shorter divider tenon at the mullion), so nothing here reads one end off the other.
 export interface RailEnd {
   lay: MTLayoutSummary
   params: MortiseTenonParams
@@ -35,7 +37,7 @@ export interface RailEnd {
 
 // The layout of the low end (a rail's left, a mullion's bottom) of one of a group's boards: the
 // first unless `boardId` names another. Null for a butt joint, or when the engine can't lay the
-// joint out.
+// joint out. Only the low end: boardEnds has both.
 export function railEnd(model: Model, door: Door, rail: DoorRail, boardId: string = rail.ids[0]): RailEnd | null {
   const at = rail.ids.indexOf(boardId)
   return jointEnd(model, door, rail.joints[at < 0 ? 0 : at]?.left, boardId)
@@ -53,6 +55,52 @@ export function jointEnd(model: Model, door: Door, jointId: string | undefined, 
   const lay = jointLayout(stile, board, joint.params)
   return lay ? { lay, params: joint.params, stile, board } : null
 }
+
+// One end of one of a group's boards: its joint, the part it goes into, and the engine's layout of
+// it (null for a butt joint, or one the engine can't lay out).
+export interface BoardEnd {
+  jointId: string
+  into: DoorPart | undefined
+  end: RailEnd | null
+}
+
+// Both ends of one of a group's boards, each laid out from its own joint: a rail's left end then its
+// right, a mullion's bottom then its top. Null when the board is not one of the group's.
+export function boardEnds(model: Model, door: Door, group: DoorRail, boardId: string): [BoardEnd, BoardEnd] | null {
+  const joints = group.joints[group.ids.indexOf(boardId)]
+  if (!joints) return null
+  const one = (jointId: string): BoardEnd => {
+    const joint = model.joints.find((j) => j.id === jointId)
+    return { jointId, into: joint ? door.partById[joint.a] : undefined, end: jointEnd(model, door, jointId, boardId) }
+  }
+  return [one(joints.left), one(joints.right)]
+}
+
+// A board end that goes into a part: the board, its group, and the end.
+export interface Entry extends BoardEnd {
+  board: DoorPart
+  group: DoorRail
+}
+
+// Every end of the door's rails and mullions that goes into `partId` (a stile, a mullion, a rail), in
+// the door's order: what the part is mortised for.
+export function entriesInto(model: Model, door: Door, partId: string): Entry[] {
+  const out: Entry[] = []
+  for (const group of door.groups) {
+    for (const id of group.ids) {
+      const board = door.partById[id]
+      const ends = board && boardEnds(model, door, group, id)
+      for (const e of ends ?? []) if (e.into?.id === partId) out.push({ ...e, board, group })
+    }
+  }
+  return out
+}
+
+// Whether an end needs a mortise of its own in the part it goes into: one cut deeper than that part's
+// groove. A stub tenon only fills the groove, and a butt joint has nothing to receive; a loose tenon
+// is always mortised into both boards.
+export const isMortised = (end: RailEnd | null): end is RailEnd =>
+  end !== null && !end.lay.stub && (end.lay.loose || end.lay.depth > (grooveOf(end.stile)?.depth ?? 0) + 1e-9)
 
 // How long a haunch (or the stub between double tenons) runs into the stile, as the model states
 // it: the joint's own haunch depth, else the depth of the stile's groove it fills. Null when the

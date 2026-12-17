@@ -1,115 +1,80 @@
-// The stile's story stick (digest §5): every rail into the stiles with the edges it spans and the
-// mortises it needs, measured up from the bottom of the stile. The rail edges are the rail boards'
-// own extents; the mortises are the tenon bands of the engine's joint layout (jointLayout). A door
-// with mullions has a stick for each rail they meet too (build 1, Task 18): every mullion that goes
-// into the rail, at either end, with the edges it spans and the mortises it needs, measured along
-// from the left edge of the door. Pure: no React. The screen writes the numbers with frac and says
-// "None" for a row with no mortises.
+// The door's story sticks (digest §5): one for each part the door's rails and mullions are mortised
+// into, listing every part that goes into it with the edges it spans and the mortises it needs. The
+// edges are the boards' own extents; the mortises are the tenon bands of the engine's layout of each
+// joint (jointLayout), every end of a rail or a mullion laid out from its own joint, so no stick reads
+// one end, or one stile, off another.
+//   - Each stile has its own stick (final review I1: a rail in one column of a mullion goes into one
+//     stile only), measured up from the bottom of the stile.
+//   - Each mullion that rails go into has one, measured up from the bottom of the door.
+//   - Each rail that mullions go into has one (build 1, Task 18), measured along from the left edge
+//     of the door.
+// Pure: no React. The screen writes the numbers with frac and says "None" for a row with no mortises.
 
 import type { Model } from '@tenon/core'
-import type { Door } from './door.js'
+import type { Door, DoorPart } from './door.js'
 import { inT } from './inches.js'
-import { grooveOf, jointEnd, mortiseSpec, railEnd } from './joinery.js'
-import type { RailEnd } from './joinery.js'
+import { entriesInto, isMortised } from './joinery.js'
 
 export interface StickRow {
   name: string // "Bottom rail", "Middle rail 2", or a mullion's name
-  edges: [number, number] // the part's two edges, inches along the stick: up the stile, or along the rail
+  edges: [number, number] // the part's two edges, inches along the stick: up the stile or mullion, or along the rail
   mortises: [number, number][] // each mortise's start and end, low to high
 }
 
-// What a mullion's joints cut into one rail: the rail (by its name), and the mullions that go into
-// it, left to right.
-export interface RailStick {
-  rail: string // "Bottom rail", "Lock rail"
+// One part's stick: the part (by its name), how the stick is measured and cut, and the parts that go
+// into it, from the bottom up (or from the left).
+export interface Stick {
+  part: string // "Left stile", "Mullion", "Top rail"
   note: string
   rows: StickRow[]
 }
 
 export interface StoryStick {
-  note: string // the stile's stick
-  rows: StickRow[] // the rails into the stiles, from the bottom up
-  rails: RailStick[] // the rails the mullions go into, from the bottom up; [] for a door with none
+  stiles: Stick[] // the left stile's, then the right's: the rails into each, from the bottom up
+  mullions: Stick[] // each mullion rails go into, from the left: those rails, from the bottom up; [] for none
+  rails: Stick[] // each rail mullions go into, from the bottom up: those mullions, from the left; [] for none
 }
 
-const MEASURE = 'Inches up from the bottom of each stile.'
+const UP_STILE = 'Inches up from the bottom of the stile.'
+const UP_DOOR = 'Inches up from the bottom of the door.'
 const ALONG = 'Inches along from the left edge of the door.'
 
-// A mortise is cut deeper than the groove; a stub tenon only fills the groove, a butt joint has
-// nothing to receive. A loose tenon is always mortised into both boards.
-const isMortised = (end: RailEnd | null, groove: number): end is RailEnd =>
-  end !== null && !end.lay.stub && (end.lay.loose || end.lay.depth > groove + 1e-9)
-
 export function storyStick(model: Model, door: Door): StoryStick {
-  if (door.kind !== 'frame') return { note: '', rows: [], rails: [] }
-  const stileGroove = grooveOf(door.stileL ? door.partById[door.stileL]?.board : undefined)?.depth ?? 0
+  if (door.kind !== 'frame') return { stiles: [], mullions: [], rails: [] }
+  // A rail's stick is measured from the left edge of the door (the left stile's outside edge); a
+  // stile's and a mullion's in the door's own heights, whose bottom is the stiles'.
+  const left = door.stileL ? (door.partById[door.stileL]?.box.min[0] ?? 0) : 0
+  const sticks = (parts: DoorPart[], up: boolean, measure: string, centred: string): Stick[] =>
+    parts.flatMap((p) => stickOf(model, door, p, up ? 1 : 0, up ? 0 : left, measure, centred) ?? [])
 
-  const rows: StickRow[] = []
-  for (const rail of door.groups) {
-    for (const [i, id] of rail.ids.entries()) {
-      const part = door.partById[id]
-      // Only a rail into the stiles is on the stile's stick (a rail between mullions isn't).
-      if (!part || model.joints.find((j) => j.id === rail.joints[i].left)?.a !== door.stileL) continue
-      const end = railEnd(model, door, rail, id)
-      rows.push({
-        name: part.name,
-        edges: [part.box.min[1], part.box.max[1]],
-        mortises: isMortised(end, stileGroove) ? end.lay.tenonBands.map((b): [number, number] => [b[0], b[1]]) : [],
-      })
-    }
+  const stiles = [door.stileL, door.stileR].flatMap((id) => (id && door.partById[id] ? [door.partById[id]] : []))
+  const byPlace = (axis: 0 | 1) => (p: DoorPart, q: DoorPart) => p.box.min[axis] - q.box.min[axis] || p.box.min[1 - axis] - q.box.min[1 - axis]
+  const mullions = door.parts.filter((p) => p.role === 'mullion').sort(byPlace(0))
+  const rails = door.parts.filter((p) => p.role === 'rail').sort(byPlace(1))
+  return {
+    stiles: sticks(stiles, true, UP_STILE, 'the inside edge; the groove fills the rest'),
+    mullions: sticks(mullions, true, UP_DOOR, 'the edge the rails meet'),
+    rails: sticks(rails, false, ALONG, 'the edge the mullions meet'),
   }
-  rows.sort((a, b) => a.edges[0] - b.edges[0])
-
-  const mortise = mortiseSpec(model, door)
-  const note = mortise
-    ? `${MEASURE} Mortises ${inT(mortise.width)} wide, ${mortise.through ? 'through' : `${inT(mortise.depth)} deep`}, centred on the inside edge; the groove fills the rest.`
-    : MEASURE
-  return { note, rows, rails: railSticks(model, door) }
 }
 
-// The mullions along each rail they meet: both ends of every mullion, each on the rail it goes into.
-// Measured along from the left edge of the door (the left stile's outside edge).
-function railSticks(model: Model, door: Door): RailStick[] {
-  const origin = door.stileL ? (door.partById[door.stileL]?.box.min[0] ?? 0) : 0
-  const along = (x: number): number => x - origin
-  const byRail = new Map<string, { row: StickRow; mortised: RailEnd | null; through: boolean }[]>()
-  for (const group of door.groups) {
-    if (group.dir !== 'mullions') continue
-    for (const [i, id] of group.ids.entries()) {
-      const part = door.partById[id]
-      if (!part) continue
-      for (const jointId of [group.joints[i]?.left, group.joints[i]?.right]) {
-        const railId = model.joints.find((j) => j.id === jointId)?.a
-        const rail = railId ? door.partById[railId] : undefined
-        if (!railId || !rail) continue
-        const end = jointEnd(model, door, jointId, id)
-        const mortised = isMortised(end, grooveOf(rail.board)?.depth ?? 0) ? end : null
-        const rows = byRail.get(railId) ?? []
-        rows.push({
-          row: {
-            name: part.name,
-            edges: [along(part.box.min[0]), along(part.box.max[0])],
-            mortises: mortised ? mortised.lay.tenonBands.map((b): [number, number] => [along(b[0]), along(b[1])]) : [],
-          },
-          mortised,
-          through: group.through,
-        })
-        byRail.set(railId, rows)
-      }
-    }
-  }
-  return [...byRail.entries()]
-    .map(([railId, rows]) => ({ rail: door.partById[railId], rows }))
-    .sort((p, q) => p.rail.box.min[1] - q.rail.box.min[1] || p.rail.box.min[0] - q.rail.box.min[0])
-    .map(({ rail, rows }) => {
-      const first = rows.find((r) => r.mortised)
-      const cut = first?.mortised
-      return {
-        rail: rail.name,
-        note: cut
-          ? `${ALONG} Mortises ${inT(cut.lay.tenonThk)} wide, ${first.through ? 'through' : `${inT(cut.lay.depth)} deep`}, centred on the edge the mullions meet.`
-          : ALONG,
-        rows: rows.map((r) => r.row).sort((a, b) => a.edges[0] - b.edges[0]),
-      }
-    })
+// The stick of one part: every end that goes into it, with its board's edges and the mortises it needs,
+// along `axis` (1, up the door; 0, across it) less `origin`. Its note says how the mortises are cut,
+// from the first that is (in the door's order). Null for a part nothing goes into.
+function stickOf(model: Model, door: Door, part: DoorPart, axis: 0 | 1, origin: number, measure: string, centred: string): Stick | null {
+  const entries = entriesInto(model, door, part.id)
+  if (entries.length === 0) return null
+  const at = (v: number): number => v - origin
+  const rows = entries
+    .map(
+      (e): StickRow => ({
+        name: e.board.name,
+        edges: [at(e.board.box.min[axis]), at(e.board.box.max[axis])],
+        mortises: isMortised(e.end) ? e.end.lay.tenonBands.map((b): [number, number] => [at(b[0]), at(b[1])]) : [],
+      }),
+    )
+    .sort((a, b) => a.edges[0] - b.edges[0])
+  const cut = entries.map((e) => e.end).find(isMortised)
+  const how = cut && `Mortises ${inT(cut.lay.tenonThk)} wide, ${cut.lay.through ? 'through' : `${inT(cut.lay.depth)} deep`}, centred on ${centred}.`
+  return { part: part.name, note: how ? `${measure} ${how}` : measure, rows }
 }
