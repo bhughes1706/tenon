@@ -51,17 +51,20 @@ export type Door = {
 // block's edits read the block's scope.
 export const numberValue = (model: Model, scope: Scope, name: string): number => findNumber(model, scope, name)?.value ?? NaN
 export const hasNumber = (model: Model, scope: Scope, name: string): boolean => findNumber(model, scope, name) !== undefined
-// A block's own numbers are the ones it owns and the ones of the block it shares numbers with (a
-// pair's second door reads the first's, and owns none); not its parents' (a face frame's, for a door
-// in its opening), nor the piece's. A number an edit makes when the block lacks it (a middle rail
-// width, a divider's width or tenon, a set position, the glass numbers) is used when the block's own
-// scope has it, and is otherwise made in the block that owns its numbers: numberOwner, the block it
-// shares numbers with, else the block itself. So a door's middle rail never follows the face
-// frame's, and a pair's second door never comes to own a number.
+// A block's own numbers are the ones it owns, the ones of the block it shares numbers with (a pair's
+// second door reads the first's, and owns none), and, for a block in no other block, the piece's (a
+// door on its own: a stored door's numbers may be the piece's); never those of a block it sits in (a
+// face frame's, for a door in its opening). A number an edit makes when the block lacks it (a middle
+// rail width, a divider's width or tenon, a set position, the glass numbers) is used when the block's
+// own numbers have it, and is otherwise made in the block that owns its numbers: numberOwner, the
+// block it shares numbers with, else the block itself. So a door's middle rail never follows the face
+// frame's, a pair's second door never comes to own a number, and a stored door's own middle rail
+// width is never shadowed by a new one.
 export const numberOwner = (model: Model, blockId: string): string => blockById(model, blockId)?.shares ?? blockId
 export function ownsNumber(model: Model, blockId: string, name: string): boolean {
-  const owners = new Set([blockId, numberOwner(model, blockId)])
-  return (model.piece?.numbers ?? []).some((n) => n.name === name && n.block != null && owners.has(n.block))
+  const owners = new Set<string | null>([blockId, numberOwner(model, blockId)])
+  if (!blockById(model, blockId)?.parent) owners.add(null)
+  return (model.piece?.numbers ?? []).some((n) => n.name === name && owners.has(n.block ?? null))
 }
 export const withWords = (text: string, words: string): string => (words ? `${text}, ${words}` : text)
 

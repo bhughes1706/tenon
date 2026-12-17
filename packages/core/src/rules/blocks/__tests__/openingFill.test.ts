@@ -5,21 +5,26 @@ import {
   blockById,
   blockWords,
   boxesOf,
+  ModelSchema,
   buildStarterPieces,
   builtInSources,
   doorEntryRefusal,
+  evaluateRules,
   fillBlocks,
+  frameBlock,
   generateCutlist,
   hardwareBox,
   hingeNote,
   hingeOps,
   makeCabinetOps,
   numbersOwnedBy,
+  removeSplit,
   seqIds,
   setDoorStyle,
   setFit,
   setHinged,
   setOpeningFill,
+  setSectionFill,
   setSplitCount,
   setSplitSpacing,
   splitSection,
@@ -27,7 +32,7 @@ import {
   withNames,
 } from '../../../index.js'
 import type { Board, CabinetSpec, Fill, FrameBlock, HardwarePlacement, IdMaker, Model, Op, Section } from '../../../index.js'
-import { OPTS, build, change, roundTrip, settled } from './helpers.js'
+import { OPTS, build, change, roundTrip, settled, storedByBuild1 } from './helpers.js'
 
 // Doors, pairs and fixed fronts in a face frame's openings (build 2a, Task 11; cabinets design §5.4,
 // plan D4 and D5): a Doors shelf entry placed into a box the opening and the fit give, hinged on one
@@ -476,6 +481,49 @@ describe('an opening that holds a door, split', () => {
     const rail = board(split, frameOf(split, door).root.split!.dividers[0])
     expect([rail.name, rail.dims.w, rail.links['dims.w']]).toEqual(['Middle rail', 2.25, 'mid_rail_w'])
     expect(ruleErrors(split)).toEqual([])
+  })
+})
+
+describe("a stored door whose numbers are the piece's", () => {
+  it('splits and takes glass with his numbers, and makes none of its own that would shadow them', () => {
+    // Glass over panel as build 1 stored it, its numbers the piece's (no block); his middle rail 3″
+    // (not the stile's 2 1/4″) and his glass 3/16″. Opened as the server opens it: parsed, evaluated.
+    const raw = storedByBuild1(buildStarterPieces(shop).find((x) => x.key === 'glass_over_panel')!.doc) as unknown as {
+      piece: { numbers: Record<string, unknown>[] }
+    }
+    for (const n of raw.piece.numbers) delete n.block
+    const opened = evaluateRules(ModelSchema.parse(raw)).model
+    const door = frameBlock(opened)!
+    const ids = seqIds('stored')
+    const m = change(opened, [
+      { op: 'set_number', name: 'mid_rail_w', value: 3, follows: false },
+      { op: 'set_number', name: 'glass_t', value: 0.1875 },
+    ])
+    const named = (x: Model, name: string) => x.piece!.numbers.filter((n) => n.name === name)
+    const width = (x: Model, id: string) => board(x, id).dims.w
+    const rail = door.root.split!.dividers[0]
+    expect(width(m, rail)).toBe(3)
+
+    // A rail in the lower panel: it follows his middle rail width, and the one he has stays his.
+    const lower = sectionAt(frameOf(m, door.id), 0).id
+    const split = edit(m, splitSection(m, door.id, lower, 'rails', 1, shop, ids))
+    expect(named(split, 'mid_rail_w')).toEqual(named(m, 'mid_rail_w'))
+    expect(width(split, rail)).toBe(3)
+    expect(width(split, sectionAt(frameOf(split, door.id), 0).split!.dividers[0])).toBe(3)
+
+    // Glass in the new bottom section: his glass thickness, and no glass number of the door's own.
+    const bottom = sectionAt(frameOf(split, door.id), 0, 0).id
+    const glazed = edit(split, setSectionFill(split, door.id, bottom, { kind: 'glass', held: 'rout_after' }, shop, ids))
+    for (const name of ['glass_t', 'glass_clear', 'glass_seat']) expect(named(glazed, name), name).toHaveLength(1)
+    const pane = sectionAt(frameOf(glazed, door.id), 0, 0).fill
+    if (pane?.kind !== 'glass') throw new Error('no glass')
+    expect(board(glazed, pane.board).dims.t).toBe(0.1875)
+
+    // With its rails gone and split again, the root rail takes his middle rail width once more.
+    const bare = edit(m, removeSplit(m, door.id, door.root.id, shop, ids))
+    const again = edit(bare, splitSection(bare, door.id, door.root.id, 'rails', 1, shop, ids))
+    expect(named(again, 'mid_rail_w')).toEqual(named(m, 'mid_rail_w'))
+    expect(width(again, frameOf(again, door.id).root.split!.dividers[0])).toBe(3)
   })
 })
 
