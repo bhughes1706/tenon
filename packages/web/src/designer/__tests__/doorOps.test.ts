@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, generateCutlist, jointLayout, seqIds, SHOP_DEFAULTS } from '@tenon/core'
+import { fitPanel, frameBlock, generateCutlist, jointLayout, removeSplit, seqIds, SHOP_DEFAULTS, splitSection, validateOps } from '@tenon/core'
 import type { Board, CutlistOpts, CutlistSpecies, Joint, Model, Op } from '@tenon/core'
 import { invertOps } from '../../lib/clientOps.js'
 import { railOf, readDoor } from '../model/door.js'
@@ -232,6 +232,43 @@ describe('jointKindOps: a stub is as thick as the groove is wide', () => {
       expect(j.links).toEqual({ 'params.depth': 'tenon_len', 'params.thickness': 'tenon_t' })
     }
     expectUndoRestores(stub, toMt)
+  })
+})
+
+// Final review R64 and R67: a divider's ends are not all alike. Core makes a split with the door's
+// tenon at an end into a stile and the split's shorter, blind divider tenon (div_tenon_<k>) at an end
+// into anything else; a tenon chosen again after a butt joint goes back to the same two. Layout A on
+// the pocket door (its middle rails taken out, one mullion), then a rail in each column.
+describe('jointKindOps: each end of a divider takes its own tenon (R67)', () => {
+  const BLOCK = 'blk_three_panel_1'
+  const ids = seqIds('r67')
+  const columns = (x: Model): string[] => must(must(frameBlock(x)).root.split).sections.map((s) => s.id)
+  const one = change(starter('Three-panel door'), removeSplit(starter('Three-panel door'), BLOCK, MID))
+  const mulled = change(one, splitSection(one, BLOCK, MID, 'mullions', 1, SHOP_DEFAULTS, ids))
+  const left = change(mulled, splitSection(mulled, BLOCK, columns(mulled)[0], 'rails', 1, SHOP_DEFAULTS, ids))
+  const m = change(left, splitSection(left, BLOCK, columns(left)[1], 'rails', 1, SHOP_DEFAULTS, ids))
+  const [leftKey] = columns(m)
+  const split = must(must(must(frameBlock(m)).root.split).sections[0].split)
+  const [rail] = split.dividers
+  const ends = (x: Model) => {
+    const door = doorOf(x)
+    const into = (j: Joint) => door.partById[j.a].role
+    return railJoints(x, rail).map((j) => ({ into: into(j), depth: layout(x, j.id).depth, link: j.links?.['params.depth'] }))
+  }
+
+  it('a rail between a stile and the mullion: butt, then a tenon again: 3″ at the stile, the divider tenon at the mullion', () => {
+    expect(split.tenon).not.toBeNull()
+    const made = ends(m)
+    expect(made).toEqual([
+      { into: 'stile', depth: 3, link: 'tenon_len' },
+      { into: 'mullion', depth: 2.375, link: split.tenon },
+    ])
+    const butt = change(m, jointKindOps(m, doorOf(m), leftKey, 'butt'))
+    const ops = jointKindOps(butt, doorOf(butt), leftKey, 'mt')
+    const checked = validateOps(ops, butt)
+    expect(checked.ok ? [] : checked.errors).toEqual([])
+    expect(ends(change(butt, ops))).toEqual(made)
+    expectUndoRestores(butt, ops)
   })
 })
 

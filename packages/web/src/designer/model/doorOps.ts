@@ -24,7 +24,7 @@ import {
 } from '@tenon/core'
 import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
 import { rowHeld, setDividerIn } from './dividers.js'
-import { railOf } from './door.js'
+import { railOf, splitOf } from './door.js'
 import type { Door, DoorRail, JointKind, RailWhich } from './door.js'
 import { inT } from './inches.js'
 
@@ -102,16 +102,28 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
   return { ops, len, t }
 }
 
+// The number a joint's tenon length follows once a tenon kind is chosen: the door's tenon length,
+// except at a divider's end in anything but a stile (another divider, or a mullion's end in the top
+// or bottom rail), which takes its split's shorter, blind divider tenon (div_tenon_<k>), as core made
+// the split (split.ts): the ends of one board need not be alike. The door's tenon length when the
+// split has no divider tenon (it was made with butt joints).
+function depthNumber(door: Door, rail: DoorRail, j: Joint): string {
+  if (rail.which !== 'divider' || door.partById[j.a]?.role === 'stile') return TENON_LINKS['params.depth']
+  const tenon = splitOf(door, rail.key)?.tenon
+  return tenon && door.nums[tenon] !== undefined ? tenon : TENON_LINKS['params.depth']
+}
+
 // A group's joints made another kind: both ends of every board in it.
 //   - Between mortise and tenon kinds: one update_joint per joint, setting twin, stub, loose and
 //     the haunch. A kind that goes a tenon length deep links its joints to tenon_len and tenon_t
-//     (made first if the door has none). The depth is left alone.
+//     (made first if the door has none; a divider's end in anything but a stile, to its split's
+//     divider tenon: depthNumber). The depth is left alone.
 //   - A stub is as thick as the stile's groove is wide, which the engine takes only when the
 //     joint has no thickness of its own (jointLayout): its thickness link is removed first (a
 //     linked param can't be cleared), then its thickness cleared.
 //   - To or from a butt joint: new joints with fresh ids in place of the old (the type can't be
 //     changed in place), a mortise and tenon linked to the tenon numbers there are (a stub to
-//     tenon_len only).
+//     tenon_len only), each end's length the number depthNumber gives it.
 //   - A tenon or double tenon into a stile goes through or stays blind as the rest of the door
 //     does; into anything else (a mullion into a rail) it is blind.
 // New numbers come first, so undo takes them away after whatever follows them.
@@ -147,7 +159,8 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     const links: Op[] = []
     if (deep) {
       for (const j of joints) {
-        const missing = Object.entries(TENON_LINKS).filter(([path]) => !j.links?.[path])
+        const wanted = { ...TENON_LINKS, 'params.depth': depthNumber(door, rail, j) }
+        const missing = Object.entries(wanted).filter(([path]) => !j.links?.[path])
         if (missing.length > 0) links.push({ op: 'set_links', target: j.id, links: Object.fromEntries(missing) })
       }
     }
@@ -160,8 +173,9 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     const params: Record<string, unknown> = { ...flagsOf(j) }
     const links: Record<string, string> = {}
     if (numbers.len !== undefined) {
-      params.depth = numbers.len
-      links['params.depth'] = TENON_LINKS['params.depth']
+      const depth = depthNumber(door, rail, j) // the door's tenon length, or the split's divider tenon
+      params.depth = depth === TENON_LINKS['params.depth'] ? numbers.len : door.nums[depth]
+      links['params.depth'] = depth
     }
     if (numbers.t !== undefined && kind !== 'stub') {
       params.thickness = numbers.t
