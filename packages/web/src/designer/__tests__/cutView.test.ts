@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, frameBlock, makeEmptyModel, seqIds, SHOP_DEFAULTS, splitSection } from '@tenon/core'
+import { fitPanel, frameBlock, makeEmptyModel, seqIds, setSectionFill, SHOP_DEFAULTS, splitSection } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { cutView, rowNameOf, shallowText } from '../model/cutView.js'
 import type { CutRowView, CutView } from '../model/cutView.js'
@@ -427,5 +427,102 @@ describe('cutView: a model that is not a door', () => {
     const loose = must(view.rows.find((r) => r.name.startsWith('Loose tenons')))
     expect(loose.name).toBe('Loose tenons for the top rail')
     expect(new Set(view.rows.map((r) => r.key)).size).toBe(view.rows.length)
+  })
+})
+
+// Glass (build 1, door layouts, Task 17; door design §5.5): a pane is bought, not milled. Its rows are
+// their own group, after the wood, and add no board feet; its stops are wood like any other part.
+describe('cutView: glass', () => {
+  const shaker = starter('Shaker cabinet door')
+  const glassed = (held: 'rout_after' | 'rabbet_first' | 'in_groove') =>
+    change(shaker, setSectionFill(shaker, 'blk_shaker_1', 'sec_shaker_1', { kind: 'glass', held }, SHOP_DEFAULTS, seqIds('g')))
+  const rowsIn = (v: CutView, group: CutRowView['group']) => v.rows.filter((r) => r.group === group)
+
+  it('puts the pane in the Glass group, last, at the size the engine gives, with its thickness in words', () => {
+    const model = glassed('rout_after')
+    const view = viewOf(model)
+    const [pane] = rowsIn(view, 'glass')
+    expect(rowsIn(view, 'glass')).toHaveLength(1)
+    expect(view.rows[view.rows.length - 1]).toBe(pane)
+    expect([pane.name, pane.qty, pane.l, pane.w, pane.t]).toEqual(['Glass', 1, 25.625, 11.125, 0.125])
+    expect(pane.notes[0]).toBe('1/8 glass')
+    expect(pane.boardIds).toEqual([pane.partId])
+    expect(model.boards.find((b) => b.id === pane.partId)?.kind).toBe('glass')
+    expect(rowsIn(view, 'wood').some((r) => r.boardIds.includes(pane.partId))).toBe(false)
+    expect(new Set(view.rows.map((r) => r.key)).size).toBe(view.rows.length)
+  })
+
+  it('lists the four stops as wood, two rows of two, with the engine’s mitre note', () => {
+    const view = viewOf(glassed('rout_after'))
+    const stops = rowsIn(view, 'wood').filter((r) => r.name === 'Glass stop')
+    expect(stops.map((r) => r.qty)).toEqual([2, 2])
+    expect(stops.every((r) => r.notes.includes('Mitre the corners to fit.'))).toBe(true)
+  })
+
+  it('adds no board feet, and names no wood of its own', () => {
+    const plain = viewOf(shaker)
+    const view = viewOf(glassed('in_groove')) // no stops: the wood is the same but for the panel
+    const cut = cutOf(glassed('in_groove'))
+    expect(cut.rows.filter((r) => r.kind === 'glass').every((r) => r.boardFeet === 0)).toBe(true)
+    const solid = cut.materials.filter((m) => m.kind === 'solid').reduce((n, m) => n + m.netBoardFeet, 0)
+    expect(view.bfLine).toBe(`About ${Number(solid.toFixed(1))} board feet of black cherry, before waste.`)
+    expect(view.sub).toBe('Black cherry. Frame from 3/4″ stock.')
+    expect(plain.sub).toContain('Black cherry.')
+  })
+
+  it('rabbet first: the rails say their length on the back too, and every part round the glass says the rabbet', () => {
+    const view = viewOf(glassed('rabbet_first'))
+    const top = rowOf(view, 'railTop')
+    expect(top.notes).toContain('10 1/2″ between shoulders, 11 1/4″ on the back')
+    expect(top.notes).toContain('Rabbet 3/8 × 1/2 on the back before glue-up; long-and-short shoulders.')
+    expect(rowOf(view, 'railBottom').notes).toContain('10 1/2″ between shoulders, 11 1/4″ on the back')
+    expect(rowOf(view, 'stiles').notes).toContain('Rabbet 3/8 × 1/2 on the back before glue-up; long-and-short shoulders.')
+  })
+
+  it('groove then rout: square shoulders, and the rabbet is routed after glue-up', () => {
+    const top = rowOf(viewOf(glassed('rout_after')), 'railTop')
+    expect(top.notes).toContain('10 1/2″ between shoulders')
+    expect(top.notes.some((n) => n.includes('between shoulders,'))).toBe(false) // square shoulders: the one length
+    expect(top.notes).toContain('Rabbet 3/8 × 1/2 on the back, routed after glue-up inside the glass opening; square the corners by hand.')
+  })
+
+  it('in the groove: no rabbet note, no stops', () => {
+    const view = viewOf(glassed('in_groove'))
+    expect(view.rows.flatMap((r) => r.notes).some((n) => n.startsWith('Rabbet'))).toBe(false)
+    expect(view.rows.some((r) => r.name === 'Glass stop')).toBe(false)
+    expect(rowsIn(view, 'glass')).toHaveLength(1)
+  })
+
+  it('rails of one split that don’t all touch the glass stay in rows of their own', () => {
+    // Three stacked sections: panel, panel, glass (rabbet first). Only the upper rail steps.
+    const one = change(shaker, splitSection(shaker, 'blk_shaker_1', 'sec_shaker_1', 'rails', 2, SHOP_DEFAULTS, seqIds('r')))
+    const block = must(frameBlock(one))
+    const top = must(block.root.split).sections[2]
+    const model = change(one, setSectionFill(one, block.id, top.id, { kind: 'glass', held: 'rabbet_first' }, SHOP_DEFAULTS, seqIds('t')))
+    const view = viewOf(model)
+    const rails = view.rows.filter((r) => r.key.startsWith('split:'))
+    expect(rails.map((r) => r.qty)).toEqual([1, 1])
+    expect(rails.map((r) => r.notes.some((n) => n.endsWith('on the back')))).toEqual([false, true])
+  })
+
+  it('any model: a glass board is in the Glass group too, last, and the wood line names only the wood', () => {
+    const plank = (kind: 'board' | 'glass', id: string, species: string) => ({
+      op: 'add_board',
+      board: { id, name: id, kind, dims: { l: 24, w: 5.5, t: kind === 'glass' ? 0.125 : 0.75 }, species, transform: { pos: [0, 0, 0], rot: [0, 0, 0] } },
+    })
+    const model: Model = {
+      ...change(makeEmptyModel('mdl_pane', 'A pane'), [plank('glass', 'brd_pane', 'spc_black_cherry'), plank('board', 'brd_plank', 'spc_white_oak')]),
+      doc_version: 1,
+    }
+    const view = cutView(model, null, cutOf(model), SPECIES, SWING)
+    expect(view.rows.map((r) => [r.name, r.group])).toEqual([['brd_plank', 'wood'], ['brd_pane', 'glass']])
+    expect(view.rows[1].notes[0]).toBe('1/8 glass')
+    expect(view.sub).toBe('White oak.')
+    expect(view.bfLine).toBe('About 1 board feet of white oak, before waste.')
+  })
+
+  it('a door with no glass has only wood rows', () => {
+    expect(viewOf(shaker).rows.every((r) => r.group === 'wood')).toBe(true)
+    expect(viewOf(starter('Three-panel door')).rows.every((r) => r.group === 'wood')).toBe(true)
   })
 })

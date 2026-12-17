@@ -4,7 +4,8 @@
 // them and takes clicks. A row's name picks its part as a click on the drawing does (the close-up,
 // the why popover, the note editor and any input close); hovering a row lights its boards on the
 // drawing (the stage reads hoverRow). A row that just changed flashes: useCommit sets and clears
-// `flash`, and a person who asked for less motion gets no flash at all.
+// `flash`, and a person who asked for less motion gets no flash at all. Glass is bought, not milled:
+// its rows are their own "Glass" group under the wood, in the same table, with no board feet.
 
 import type { HardwarePlacement, Model } from '@tenon/core'
 import { Link } from 'react-router-dom'
@@ -31,6 +32,7 @@ const HARDWARE_COLUMNS = [
 ] as const
 const NO_HARDWARE = 'Nothing on the door yet. Drag hardware from the bottom of the screen onto a face.'
 const SETTINGS = 'Settings'
+const GLASS_GROUP = 'Glass'
 
 
 function Heads({ columns }: { columns: readonly (readonly [string, string, boolean])[] }) {
@@ -179,6 +181,8 @@ export function CutPanel({ readOnly }: { readOnly: boolean }) {
 
   // The first row that holds the picked part: a rail's own row, not its loose tenons'.
   const pickedRow = pick && 'part' in pick ? cutRows.rows.find((r) => r.boardIds.includes(pick.part))?.key : undefined
+  const wood = cutRows.rows.filter((r) => r.group === 'wood')
+  const glass = cutRows.rows.filter((r) => r.group === 'glass')
   const pickedHardware = pick && 'hw' in pick ? pick.hw : null
 
   return (
@@ -189,10 +193,22 @@ export function CutPanel({ readOnly }: { readOnly: boolean }) {
         <table className="t">
           <Heads columns={COLUMNS} />
           <tbody>
-            {cutRows.rows.map((row) => (
+            {wood.map((row) => (
               <CutRow key={row.key} row={row} picked={row.key === pickedRow} />
             ))}
           </tbody>
+          {glass.length > 0 && (
+            <tbody className="glassrows">
+              <tr className="glasshead">
+                <th scope="colgroup" colSpan={COLUMNS.length}>
+                  {GLASS_GROUP}
+                </th>
+              </tr>
+              {glass.map((row) => (
+                <CutRow key={row.key} row={row} picked={row.key === pickedRow} />
+              ))}
+            </tbody>
+          )}
         </table>
       </div>
       {cutRows.bfLine && <p className="bf">{cutRows.bfLine}</p>}

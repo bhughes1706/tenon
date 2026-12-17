@@ -139,6 +139,8 @@ function columnGroups(model: Model, door: Door | null): Group[] {
     const group = n.group ?? ''
     if (frame) {
       if (SPLIT_OWNED.test(n.name)) continue // every other split's numbers live on its divider's card
+      // The glass numbers (glass_t, glass_clear, glass_rabbet_w, glass_seat, stop_t) are door-wide, not a split's:
+      // they stay here, and exist only while a section holds glass (core drops them when no fill reads them).
       if (n.name === 'mid_rail_w') {
         addMids(group) // the middle rails come just before their width
         if (!midWidth) continue

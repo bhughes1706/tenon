@@ -1,7 +1,8 @@
 // The card for what is picked (digest §1.4, §4), at the top of the side column: the whole piece
 // when nothing is picked, else the part. A part's card is its title, its wood, where it sits, and
 // what can be chosen about it: a rail's joints, a middle rail's or mullion's split (DividerCard), a
-// panel's stock and fit and how to divide it, the slab's strips, and a "shaped later" note for any of them. Every choice is one commit. A model that is not a door
+// panel's stock and fit and how to divide it or fill it with glass, a pane of glass's (or its stops')
+// way of being held (GlassCard), the slab's strips, and a "shaped later" note for any of them. Every choice is one commit. A model that is not a door
 // gets a plain card (its name, or the board's). Hardware picked on a door has its own card
 // (HardwareCard). While a joint is up close its own card (JointCard) stands in place of all of
 // these. Read-only (a phone), each card says what the part is and where it sits, and offers no
@@ -17,6 +18,7 @@ import { speciesOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { DividerCard } from './DividerCard.js'
+import { GLASS_PLACE, GlassCard, glassOf, glassSub } from './GlassCard.js'
 import { HardwareCard } from './HardwareCard.js'
 import { JointCard } from './JointCard.js'
 import { NoteEditor } from './NoteEditor.js'
@@ -92,6 +94,11 @@ function placeOf(door: Door, part: DoorPart): string {
     }
     case 'panel':
       return PLACES.panel
+    case 'glass':
+    case 'stop': {
+      const glass = glassOf(door, part)
+      return glass ? GLASS_PLACE[glass.held] : ''
+    }
     case 'slab':
       return PLACES.slab
     default:
@@ -104,7 +111,7 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
   const { board } = part
   const wood = sentence(woodOf(data, board.species))
   const thick = part.role === 'stile' || part.role === 'rail' || part.role === 'mullion' || part.role === 'slab' ? door.size[2] : board.dims.t
-  const sub = `${wood}, ${inT(thick)} thick${part.role === 'panel' ? `, ${board.sawn === 'quarter' ? 'quartersawn' : 'flat-sawn'}` : ''}`
+  const sub = part.role === 'glass' ? glassSub(part) : `${wood}, ${inT(thick)} thick${part.role === 'panel' ? `, ${board.sawn === 'quarter' ? 'quartersawn' : 'flat-sawn'}` : ''}`
   const place = placeOf(door, part)
   const source = door.partById[part.source]?.board ?? board
   const group = groupOf(door, part.id)
@@ -120,6 +127,7 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
             (group.which === 'divider' ? <DividerCard data={data} door={door} group={group} /> : <RailCard model={model} door={door} group={group.key} />)}
           {part.role === 'slab' && <Strips board={source} />}
           {part.role === 'panel' && <PanelCard data={data} part={part} />}
+          {(part.role === 'glass' || part.role === 'stop') && <GlassCard door={door} part={part} />}
           <NoteEditor door={door} partId={part.id} />
         </>
       )}

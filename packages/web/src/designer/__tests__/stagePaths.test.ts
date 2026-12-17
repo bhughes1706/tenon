@@ -93,6 +93,20 @@ describe('stagePaths', () => {
     expect([hatch.part, hatch.axis, hatch.sign]).toEqual(['a', 2, 1])
   })
 
+  it('a shape with a fill of its own draws every face in it, with its opacity, and keeps its outline', () => {
+    const glass = shape('a', [square('a', 0, 0), square('a', 4, 0, 2, { n: [0, 1, 0], axis: 1 })], {
+      fill: 'var(--dz-glass)',
+      fillOpacity: 0.6,
+    })
+    const out = stagePaths([glass], [], cam(0, 30), PR)
+    expect(out.length).toBeGreaterThan(0)
+    for (const p of out) expect([p.fill, p.fillOpacity, p.stroke, p.sw]).toEqual(['var(--dz-glass)', 0.6, '#123456', 0.8])
+    // a shape without them has neither
+    const plain = stagePaths([shape('a', [square('a', 0, 0)])], [], FRONT, PR)
+    expect('fillOpacity' in plain[0]).toBe(false)
+    expect(plain[0].fill).toMatch(/^rgb\(/)
+  })
+
   it('leaves out a face turned away', () => {
     const back = square('a', 0, 0, 2, { n: [0, 0, -1], sign: -1 })
     expect(stagePaths([shape('a', [back])], [], FRONT, PR)).toEqual([])

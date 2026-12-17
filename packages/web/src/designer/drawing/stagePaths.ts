@@ -6,7 +6,8 @@
 // For each shape, back to front, each face turned toward the camera:
 //   - a face of two points is a line on a face (a glue line): stroked, never filled;
 //   - a face is filled with its shape's colour shaded by its normal (or its own `fill`: the face
-//     hardware would drop on), and outlined in the shape's stroke;
+//     hardware would drop on; or its shape's `fill`, a pane of glass, at the shape's `fillOpacity`),
+//     and outlined in the shape's stroke;
 //   - a face with `edges` (the close-up's) is stroked in its own fill, so the seams between its
 //     cells don't show, and then its real edges are drawn in the shape's stroke;
 //   - a section face (`cut`) is filled with the shape's colour × 1.05 and hatched as the shape's
@@ -22,6 +23,7 @@ import type { Cam, Face, Projected, Shape } from './projection.js'
 export interface StagePath {
   d: string
   fill: string
+  fillOpacity?: number // a shape drawn translucent (glass)
   stroke: string
   sw: number
   part: string
@@ -63,8 +65,15 @@ export function stagePaths(ordered: Shape[], decals: Shape[], c: Cam, pr: Projec
       return
     }
     const own = f.edges !== undefined
-    const fill = f.cut ? shade(sh.rgb, CUT_TONE) : (f.fill ?? shade(sh.rgb, lum(f.n)))
-    out.push({ d: poly(f.pts), fill, stroke: own ? fill : sh.stroke, sw: own ? OWN_W : sh.strokeW, ...tag })
+    const fill = f.cut ? shade(sh.rgb, CUT_TONE) : (f.fill ?? sh.fill ?? shade(sh.rgb, lum(f.n)))
+    out.push({
+      d: poly(f.pts),
+      fill,
+      ...(sh.fillOpacity !== undefined ? { fillOpacity: sh.fillOpacity } : {}),
+      stroke: own ? fill : sh.stroke,
+      sw: own ? OWN_W : sh.strokeW,
+      ...tag,
+    })
     if (f.cut && sh.hatch) {
       const d = hatchPath(f.pts.map(S), sh.hatch.ang, sh.hatch.gap)
       if (d) out.push({ d, fill: 'none', stroke: shade(sh.rgb, HATCH_TONE), sw: HATCH_W, ...tag })

@@ -54,6 +54,8 @@ export interface Face {
 // A solid drawn in one colour and outline: a part, a tenon, a loose tenon, hardware, or (in the
 // joint close-up) a cut piece or a gap. `rgb` is the base colour, shaded per face by `lum`;
 // `hatch` is how its section faces (Face.cut) are hatched: angle in radians, gap in px.
+// `fill` (a CSS colour, or a custom property) is for a part that is not lit like wood, a pane of
+// glass: every face is filled in it, unshaded, at `fillOpacity`; the outline is still the shape's.
 export interface Shape {
   id: string
   kind: 'part' | 'hw' | 'tenon' | 'loose' | 'cut' | 'gap'
@@ -62,6 +64,8 @@ export interface Shape {
   stroke: string
   strokeW: number
   hatch?: { ang: number; gap: number }
+  fill?: string
+  fillOpacity?: number
 }
 
 // Where the drawing sits on the stage: scale (px per inch) and the screen origin.

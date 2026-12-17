@@ -47,6 +47,7 @@
   --dz-ledge-ink: #5E4628;
   --dz-scrim: rgba(24, 28, 33, .5);
   --dz-drop: rgb(176, 160, 240); /* hardware drop-target face */
+  --dz-glass: #cfe0e6;           /* a pane of glass on the drawing, drawn at 0.6 opacity */
   --dz-shade: 29, 34, 40;        /* shadows: rgba(var(--dz-shade), alpha) */
 }
 
@@ -169,6 +170,7 @@
 .dz .t tr.flashB th,.dz .t tr.flashB td{animation:dz-flashB 1.2s ease-out}
 @keyframes dz-flashA{0%{background:var(--dz-flash)}100%{background:transparent}}
 @keyframes dz-flashB{0%{background:var(--dz-flash)}100%{background:transparent}}
+.dz .t .glasshead th{padding-top:14px;font-size:12px;color:var(--dz-muted);font-weight:600;border-bottom:1px solid var(--dz-rule-head)}
 .dz .rowpick{border:0;background:none;padding:0;cursor:pointer;font-weight:600;font-size:14px;text-align:left}
 .dz .rowpick:hover{text-decoration:underline;text-underline-offset:2px}
 .dz .rnote{display:block;font-size:12px;color:var(--dz-muted);line-height:1.3;margin-top:2px}

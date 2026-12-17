@@ -108,3 +108,39 @@ describe('cutlistToHtml', () => {
     expect(html).toContain('A &amp; B &lt;test&gt;')
   })
 })
+
+// A pane of glass is bought, not milled (door design §5.5): its own group after the wood, at its
+// finished size, with no board feet. The materials summary has no line for it.
+const PANE: CutlistResult['rows'][number] = {
+  qty: 1,
+  finished: { l: 25.625, w: 11.125, t: 0.125 },
+  rough: { l: 25.625, w: 11.125, t: 0.125 },
+  thicknessLabel: '1/8 glass',
+  species: 'spc_red_oak',
+  speciesName: 'Glass',
+  kind: 'glass',
+  boardFeet: 0,
+  areaFt2: 0,
+  notes: [],
+  boardIds: ['brd_pane'],
+}
+const WITH_GLASS: CutlistResult = { ...RESULT, rows: [PANE, ...RESULT.rows] } // glass first: the export puts it last
+
+describe('glass in the exports', () => {
+  it('CSV: the pane has its size and thickness, and no board feet or area', () => {
+    const lines = cutlistToCsv(WITH_GLASS).split('\n')
+    const pane = lines.find((l) => l.includes('1/8 glass'))!
+    expect(pane).toBe('1,25-5/8 × 11-1/8 × 1/8,25-5/8 × 11-1/8 × 1/8,1/8 glass,Glass,,,')
+    expect(lines.indexOf(pane)).toBeGreaterThan(lines.findIndex((l) => l.includes('Red Oak,3,')))
+    expect(lines.filter((l) => l.startsWith('Glass'))).toEqual([]) // no materials line for it
+  })
+
+  it('print: its own Glass group under the wood, no amount, never in the wood rows', () => {
+    const html = cutlistToHtml(WITH_GLASS, 'Door')
+    const at = (s: string) => html.indexOf(s)
+    expect(at('<th colspan="7">Glass</th>')).toBeGreaterThan(at('Baltic Birch'))
+    expect(at('1/8 glass')).toBeGreaterThan(at('<th colspan="7">Glass</th>'))
+    expect(html).not.toContain('0 bf')
+    expect(cutlistToHtml(RESULT, 'Door')).not.toContain('>Glass<') // no group without glass
+  })
+})

@@ -10,8 +10,10 @@
 //   - Pulled apart, the stiles move out along x by 2 1/2″ past the tips of the deepest tenon, the
 //     panels forward by the door's thickness and 2 1/2″; the rails stay. Hardware moves with its
 //     part.
-//   - Colours and outlines: the wood's colour (the panels 0.96 of it), lilac when picked, mixed
-//     toward lilac when lit, a dark outline when hovered.
+//   - Colours and outlines: the wood's colour (the panels 0.96 of it, a pane of glass the glass colour,
+//     translucent, and its stops wood like any other part), lilac when picked, mixed toward lilac when
+//     lit, a dark outline when hovered. A pane keeps its fill when picked, lit or hovered: the outline
+//     says which.
 
 import { hardwareBox, worldOBB } from '@tenon/core'
 import type { Board, Model, Vec3 } from '@tenon/core'
@@ -31,6 +33,9 @@ const HOVER = '#20252B' // the hovered part's outline
 const DROP_FILL = 'rgb(176,160,240)' // the face hardware would drop on
 const DECAL_TONE = 0.62 // grooves and glue lines
 const APART_GAP = 2.5 // in — between parts pulled apart
+const GLASS_FILL = 'var(--dz-glass)' // designer.css: #cfe0e6, a pale blue-grey
+const GLASS_OPACITY = 0.6
+const GLASS_RGB: RGB = [207, 224, 230] // #cfe0e6 again: the base its outline is shaded from
 const ROUND = new Set(['flush_pull', 'knob']) // hardware drawn as a 20-sided prism
 
 // How the stage draws `hidden` (digest §7.3): never violet.
@@ -159,7 +164,7 @@ export function apartOffsets(model: Model, door: Door, apart: boolean): (p: Door
   const dz = door.size[2] + APART_GAP
   return (p) => {
     if (p.role === 'stile') return p.which === 'left' ? [-dx, 0, 0] : [dx, 0, 0]
-    if (p.role === 'panel') return [0, 0, dz]
+    if (p.role === 'panel' || p.role === 'glass') return [0, 0, dz] // a pane comes forward like a panel; its stops stay
     return ZERO
   }
 }
@@ -307,8 +312,15 @@ export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing
   for (const p of door.parts) {
     const b = moved(body.get(p.id) ?? p.box, offset(p))
     drawn.set(p.id, b)
-    const look = paint(p.role === 'panel' ? panelRgb(p.board.species) : woodRgb(p.board.species), { part: p.id }, o)
-    shapes.push({ id: p.id, kind: 'part', faces: markDrop(boxFaces(b.min, b.max, p.id), o.dropFace), ...look })
+    const glass = p.role === 'glass'
+    const look = paint(glass ? GLASS_RGB : p.role === 'panel' ? panelRgb(p.board.species) : woodRgb(p.board.species), { part: p.id }, o)
+    shapes.push({
+      id: p.id,
+      kind: 'part',
+      faces: markDrop(boxFaces(b.min, b.max, p.id), o.dropFace),
+      ...look,
+      ...(glass ? { fill: GLASS_FILL, fillOpacity: GLASS_OPACITY } : {}),
+    })
     decals.push(...grooveDecals(p.id, p.board, b, look.rgb), ...glueDecals(p.id, p.board, b, look.rgb))
   }
 

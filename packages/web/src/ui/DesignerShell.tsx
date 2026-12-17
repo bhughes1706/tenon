@@ -688,7 +688,7 @@ function CutlistPanel() {
                 {r.notes.length > 0 && <div style={{ color: 'var(--accent)' }}>{r.notes.join('; ')}</div>}
               </td>
               <td style={cell}>{r.kind === 'sheet' ? 'sheet' : r.thicknessLabel}</td>
-              <td style={num}>{r.kind === 'sheet' ? `${r.areaFt2} ft²` : r.boardFeet}</td>
+              <td style={num}>{r.kind === 'sheet' ? `${r.areaFt2} ft²` : r.kind === 'glass' ? '' : r.boardFeet}</td>
             </tr>
           ))}
         </tbody>

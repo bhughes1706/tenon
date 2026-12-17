@@ -3,7 +3,8 @@
 // panel is cut to. Every number is fitPanel's: the opening to 1/32″ (the one it works from), the
 // groove depth, the movement, and the blank at the end of each sum. The screen writes the sums
 // and the words; it works out none of them. The card is the picked panel's; a choice goes to every
-// panel of the door. The slab door has strips too, so `Strips` is the slab card's as well.
+// panel of the door. The slab door has strips too, so `Strips` is the slab card's as well. A panel
+// can hold glass instead ("Holds", GlassCard's).
 
 import { fitPanel, splitSection } from '@tenon/core'
 import type { Board, FittedPanel } from '@tenon/core'
@@ -14,6 +15,7 @@ import { panelGrain, panelOps, stepStripsOps } from '../model/doorOps.js'
 import { inT, r32 } from '../model/inches.js'
 import { MIN_BEARING } from '../model/joinery.js'
 import type { NumTok, Tok, Unit, Why } from '../model/why.js'
+import { Holds } from './GlassCard.js'
 import { useNumberActions } from './NumbersColumn.js'
 import { NumToken, Tokens } from './Tokens.js'
 import { useBlockEdit, useBlockEditReady } from './useBlockEdit.js'
@@ -166,6 +168,7 @@ export function PanelCard({ data, part }: { data: DesignerData; part: DoorPart }
   return (
     <>
       {data.door && <Divide part={part} blockId={data.door.block.id} />}
+      {data.door && part.section && <Holds blockId={data.door.block.id} section={part.section} holds="panel" />}
       <h3 className="ch">Stock</h3>
       <Segs
         label="How the panel stock is sawn"

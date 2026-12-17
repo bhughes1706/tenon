@@ -319,7 +319,7 @@ describe('a panel', () => {
     expect(title()).toBe('Panel, bottom section')
     expect(sub()).toBe('White oak, 1/2″ thick, flat-sawn')
     expect(place()).toBe('Fills the space between the rails and sits in the grooves.')
-    expect(heads()).toEqual(['Divide this panel', 'Stock', 'Cut when the stock is', 'Grain runs', 'Glued from', 'Blank for each panel'])
+    expect(heads()).toEqual(['Divide this panel', 'Holds', 'Stock', 'Cut when the stock is', 'Grain runs', 'Glued from', 'Blank for each panel'])
     expect(pressed('How the panel stock is sawn')).toEqual(['Flat-sawn'])
     expect(pressed('How damp the stock is when you cut the panels')).toEqual(['Dry'])
     expect(pressed('Which way the panel grain runs')).toEqual(['Across the door'])

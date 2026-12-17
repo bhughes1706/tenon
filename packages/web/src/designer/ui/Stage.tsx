@@ -361,6 +361,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
                 key={i}
                 d={p.d}
                 fill={p.fill}
+                fillOpacity={p.fillOpacity}
                 stroke={p.stroke}
                 strokeWidth={p.sw}
                 strokeLinejoin="round"

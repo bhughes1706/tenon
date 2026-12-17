@@ -8,6 +8,10 @@
 // the parts (core's partNames, see rowNameOf), and written with the digest's notes. Any other model
 // gets the engine's rows as they come, named after their first board, with the engine's notes as
 // they stand.
+//
+// Glass is bought, not milled (door design §5.5): a pane's row is in the 'glass' group, after every
+// wood row (its stops are wood and sit with the rest), never merged with one, and counts no board
+// feet. Its thickness is said as the engine says it ("1/8 glass").
 
 import { fitPanel, partNames } from '@tenon/core'
 import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, Model } from '@tenon/core'
@@ -28,6 +32,7 @@ export interface CutRowView {
   notes: string[]
   warn: string | null
   boardIds: string[] // the boards the row holds, for lighting them
+  group: 'wood' | 'glass' // glass rows come last, under their own heading, with no board feet
 }
 
 export interface CutView {
@@ -79,7 +84,7 @@ export function cutView(
 
 // A species' name from the table, else the cut list's own (the id, when it is unknown).
 function woodName(ctx: Ctx, id: string): string {
-  return ctx.species[id]?.common_name ?? ctx.cut.rows.find((r) => r.species === id)?.speciesName ?? id
+  return ctx.species[id]?.common_name ?? ctx.cut.rows.find((r) => r.kind !== 'glass' && r.species === id)?.speciesName ?? id
 }
 
 function subLine(ctx: Ctx, door: Door | null, rows: CutRowView[]): string {
@@ -89,7 +94,7 @@ function subLine(ctx: Ctx, door: Door | null, rows: CutRowView[]): string {
     const panels = rows.find((r) => r.key === 'panels')
     return `${wood}. Frame from ${inT(door.size[2])} stock${panels ? `, panels ${inT(panels.t)} thick` : ''}.`
   }
-  const names = [...new Set(ctx.cut.rows.map((r) => lower(woodName(ctx, r.species))))]
+  const names = [...new Set(ctx.cut.rows.filter((r) => r.kind !== 'glass').map((r) => lower(woodName(ctx, r.species))))]
   if (names.length === 0) return ''
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
   return `${sentence(list)}.`
@@ -143,13 +148,28 @@ function plainRow(ctx: Ctx, row: CutlistRow): CutRowView {
     l: row.finished.l,
     w: row.finished.w,
     t: row.finished.t,
-    notes: [...row.notes],
+    notes: row.kind === 'glass' ? [row.thicknessLabel, ...row.notes] : [...row.notes],
     warn: shallowWarning(ctx, row.boardIds),
     boardIds: [...row.boardIds],
+    group: row.kind === 'glass' ? 'glass' : 'wood',
   }
 }
 
 // ── A door: the engine's rows, regrouped and written out ────────────────────
+
+// What glass makes of the parts round it, besides their size: the engine's rabbet notes ("Rabbet 3/8 × 1/2
+// on the back before glue-up; long-and-short shoulders."), and how far a rail's shoulders sit further
+// into the part it enters on one face (jointLayout's step, on the joint's step face). Rows whose
+// parts differ in it stay apart.
+interface Glazing {
+  rabbets: string[]
+  step: number
+  face: 'front' | 'back'
+}
+const NO_GLAZING: Glazing = { rabbets: [], step: 0, face: 'back' }
+const sameGlazing = (a: Glazing, b: Glazing): boolean =>
+  a.step === b.step && (a.step === 0 || a.face === b.face) && a.rabbets.join('|') === b.rabbets.join('|')
+const rabbetNotes = (row: CutlistRow): string[] => row.notes.filter((n) => n.startsWith('Rabbet '))
 
 // One row of the screen before its notes are written: the engine's rows it gathers, and the part it is.
 interface DraftBase {
@@ -157,6 +177,7 @@ interface DraftBase {
   qty: number
   first: CutlistRow // the engine row whose size the row shows
   boardIds: string[]
+  glazing: Glazing
 }
 type Draft = DraftBase & ({ kind: 'stiles' | 'panels' | 'slab' } | { kind: 'rail' | 'loose'; rail: DoorRail })
 
@@ -187,7 +208,7 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
   // The engine's rows of one part of the door gather into one row as long as they are the same
   // size: it keeps apart boards it notes differently (a hinge mortise on one stile, say).
   const add = (draft: Draft): void => {
-    const have = drafts.find((d) => d.key === draft.key && sameSize(d.first, draft.first))
+    const have = drafts.find((d) => d.key === draft.key && sameSize(d.first, draft.first) && sameGlazing(d.glazing, draft.glazing))
     if (have) {
       have.qty += draft.qty
       have.boardIds.push(...draft.boardIds.filter((id) => !have.boardIds.includes(id)))
@@ -199,7 +220,9 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
   for (const row of ctx.cut.rows) {
     const part = door.partById[row.boardIds[0]]
     const group = part ? groupOf(door, part.id) : null
-    const draft = { first: row, boardIds: [...row.boardIds], qty: row.qty }
+    const end = group ? railEnd(ctx.model, door, group, part?.id) : null
+    const glazing: Glazing = { rabbets: rabbetNotes(row), step: end?.lay.step ?? 0, face: end?.params.step_face === 'front' ? 'front' : 'back' }
+    const draft = { first: row, boardIds: [...row.boardIds], qty: row.qty, glazing: NO_GLAZING }
 
     if (isLooseRow(row)) {
       const parts = splitLoose(door, row)
@@ -207,15 +230,15 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
       if (parts.length > 0) continue
     }
     if (part?.role === 'stile') {
-      add({ ...draft, key: 'stiles', kind: 'stiles' })
+      add({ ...draft, key: 'stiles', kind: 'stiles', glazing: { ...NO_GLAZING, rabbets: rabbetNotes(row) } })
     } else if (group) {
-      add({ ...draft, key: groupRowKey(group), kind: 'rail', rail: group })
+      add({ ...draft, key: groupRowKey(group), kind: 'rail', rail: group, glazing })
     } else if (part?.role === 'panel') {
       add({ ...draft, key: 'panels', kind: 'panels', qty: row.qty / stripsOf(part.board) })
     } else if (part?.role === 'slab') {
       add({ ...draft, key: 'slab', kind: 'slab', qty: row.qty / stripsOf(part.board) })
     } else {
-      // A board the screen has no notes of its own for (glass, a stop): as the engine has it, by its part's name.
+      // A board the screen has no notes of its own for (a pane of glass, a stop): as the engine has it, by its part's name.
       const view = plainRow(ctx, row)
       plain.push(part ? { ...view, name: rowName(row.boardIds) } : view)
     }
@@ -230,14 +253,15 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
   }
   const at = (id: string): number => door.parts.findIndex((p) => p.id === id)
   const ordered = drafts.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i)
-  return [
+  const wood = [
     ...ordered.map(({ d }) => {
       const ids = [...d.boardIds].sort((a, b) => at(a) - at(b))
       const name = d.kind === 'loose' ? `Loose tenons for the ${lower(rowName(ids))}` : rowName(ids)
       return finish(ctx, door, d, name, ids)
     }),
-    ...plain,
+    ...plain.filter((r) => r.group === 'wood'),
   ]
+  return [...wood, ...plain.filter((r) => r.group === 'glass')] // the glass is its own group, last
 }
 
 // One loose-tenon row of the engine's, shared by rails whose tenons come out the same size, split
@@ -255,7 +279,7 @@ function splitLoose(door: Door, row: CutlistRow): { group: DoorRail; qty: number
 // `ids` are the row's boards in the door's order: a click on the row picks the first, and each
 // board's shaped-later note is written once, last.
 function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): CutRowView {
-  const base = { key: d.key, name, partId: ids[0], boardIds: d.boardIds, qty: d.qty, l: d.first.finished.l, w: d.first.finished.w, t: d.first.finished.t }
+  const base = { key: d.key, group: 'wood' as const, name, partId: ids[0], boardIds: d.boardIds, qty: d.qty, l: d.first.finished.l, w: d.first.finished.w, t: d.first.finished.t }
   const board = door.partById[d.boardIds[0]]?.board
   const shaped = [...new Set(ids.flatMap((id) => shapeNote(ctx.byId.get(id))))]
 
@@ -271,6 +295,7 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
         notes: [
           ...(groove ? [`Groove ${inT(groove.width)} wide, ${inT(groove.depth)} deep on the inside edge`] : []),
           ...(mortise ? [`Mortises ${inT(mortise.width)} wide, ${deep}; see the stile layout below`] : []),
+          ...d.glazing.rabbets,
           ...shaped,
         ],
       }
@@ -288,7 +313,7 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
     }
     case 'rail': {
       const { rail } = d
-      const end = railEnd(ctx.model, door, rail)
+      const end = railEnd(ctx.model, door, rail, d.boardIds[0])
       const groove = grooveOf(board)
       // Shoulder to shoulder: the rail less the tenon (or stub) in each stile. A loose tenon and a butt joint add nothing.
       const span = d.first.finished.l - (end && !end.lay.loose ? 2 * end.lay.depth : 0)
@@ -296,9 +321,10 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
         ...base,
         warn: null,
         notes: [
-          `${inT(span)} between shoulders`,
+          shoulderNote(span, d.glazing),
           endNote(rail, end),
           ...(groove ? [`Groove ${inT(groove.width)} wide, ${inT(groove.depth)} deep along ${EDGES[rail.which]}`] : []),
+          ...d.glazing.rabbets,
           ...shaped,
         ],
       }
@@ -327,6 +353,15 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
       }
     }
   }
+}
+
+// How long a rail is between its shoulders: on the stepped face (rabbet-first glass) each shoulder sits
+// the step further into the part it enters, at both ends, so the rail is longer there by twice the
+// step. Square shoulders give the one length; long-and-short ones the front's, then the back's.
+function shoulderNote(span: number, { step, face }: Glazing): string {
+  if (!(step > 0)) return `${inT(span)} between shoulders`
+  const [front, back] = [span + (face === 'front' ? 2 * step : 0), span + (face === 'back' ? 2 * step : 0)]
+  return `${inT(front)} between shoulders, ${inT(back)} on the back`
 }
 
 // Sized, rabbeted and pinned: what the panel's fit means in the shop.

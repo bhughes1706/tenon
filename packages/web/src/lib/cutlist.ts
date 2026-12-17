@@ -27,6 +27,10 @@ export function buildCutlistOpts(species: Species[], settings: Settings | null):
   }
 }
 
+// The cut list's rows with the glass last: a pane is bought, not milled, so it is its own group
+// after the wood. (The engine already ends with them; the exports don't depend on it.)
+const woodFirst = (rows: CutlistResult['rows']) => [...rows.filter((r) => r.kind !== 'glass'), ...rows.filter((r) => r.kind === 'glass')]
+
 const csvEscape = (v: string | number): string => {
   const s = String(v)
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
@@ -40,7 +44,7 @@ export function cutlistToCsv(result: CutlistResult, precision = 16): string {
   const lines: string[] = []
 
   lines.push(csvRow(['Qty', 'Finished (L×W×T)', 'Rough (L×W×T)', 'Stock', 'Species', 'Bd.Ft', 'Area ft²', 'Notes']))
-  for (const r of result.rows) {
+  for (const r of woodFirst(result.rows)) {
     lines.push(
       csvRow([
         r.qty,
@@ -48,7 +52,7 @@ export function cutlistToCsv(result: CutlistResult, precision = 16): string {
         r.kind === 'sheet' ? '—' : `${fr(r.rough.l)} × ${fr(r.rough.w)} × ${fr(r.rough.t)}`,
         r.kind === 'sheet' ? 'sheet' : r.thicknessLabel,
         r.speciesName,
-        r.kind === 'sheet' ? '' : r.boardFeet,
+        r.kind === 'solid' ? r.boardFeet : '', // a sheet has area, a pane neither
         r.kind === 'sheet' ? r.areaFt2 : '',
         r.notes.join('; '),
       ]),
@@ -74,15 +78,19 @@ const htmlEscape = (v: string | number): string =>
 // Standalone printable HTML document for the cut list (§7.7).
 export function cutlistToHtml(result: CutlistResult, modelName: string, precision = 16): string {
   const fr = (n: number) => fmtFraction(n, precision)
-  const rows = result.rows
-    .map((r) => {
-      const sizeOf = r.kind === 'sheet' ? `${fr(r.finished.l)} × ${fr(r.finished.w)}` : `${fr(r.rough.l)} × ${fr(r.rough.w)} × ${fr(r.rough.t)}`
-      const amount = r.kind === 'sheet' ? `${r.areaFt2} ft²` : `${r.boardFeet} bf`
-      return `<tr><td class="n">${r.qty}</td><td>${htmlEscape(`${fr(r.finished.l)} × ${fr(r.finished.w)} × ${fr(r.finished.t)}`)}</td>` +
-        `<td>${htmlEscape(sizeOf)}</td><td>${htmlEscape(r.kind === 'sheet' ? 'sheet' : r.thicknessLabel)}</td>` +
-        `<td>${htmlEscape(r.speciesName)}</td><td class="n">${amount}</td><td>${htmlEscape(r.notes.join('; '))}</td></tr>`
-    })
-    .join('')
+  const row = (r: CutlistResult['rows'][number]): string => {
+    const sizeOf = r.kind === 'sheet' ? `${fr(r.finished.l)} × ${fr(r.finished.w)}` : `${fr(r.rough.l)} × ${fr(r.rough.w)} × ${fr(r.rough.t)}`
+    const amount = r.kind === 'sheet' ? `${r.areaFt2} ft²` : r.kind === 'glass' ? '' : `${r.boardFeet} bf` // a pane has no board feet
+    return `<tr><td class="n">${r.qty}</td><td>${htmlEscape(`${fr(r.finished.l)} × ${fr(r.finished.w)} × ${fr(r.finished.t)}`)}</td>` +
+      `<td>${htmlEscape(sizeOf)}</td><td>${htmlEscape(r.kind === 'sheet' ? 'sheet' : r.thicknessLabel)}</td>` +
+      `<td>${htmlEscape(r.speciesName)}</td><td class="n">${amount}</td><td>${htmlEscape(r.notes.join('; '))}</td></tr>`
+  }
+  // The wood, then the glass in its own group.
+  const glass = result.rows.filter((r) => r.kind === 'glass')
+  const rows = [
+    ...result.rows.filter((r) => r.kind !== 'glass').map(row),
+    ...(glass.length > 0 ? ['<tr><th colspan="7">Glass</th></tr>', ...glass.map(row)] : []),
+  ].join('')
   const mats = result.materials
     .map((m) => {
       const net = m.kind === 'sheet' ? `${m.netAreaFt2} ft²` : `${m.netBoardFeet} bf`

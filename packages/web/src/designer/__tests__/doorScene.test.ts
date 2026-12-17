@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { hardwareBox, makeEmptyModel, worldOBB } from '@tenon/core'
+import { hardwareBox, makeEmptyModel, seqIds, setSectionFill, SHOP_DEFAULTS, worldOBB } from '@tenon/core'
 import type { HardwarePlacement, Model, Vec3 } from '@tenon/core'
 import { readDoor } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
@@ -337,6 +337,56 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
   it('moves nothing on the slab door', () => {
     const slab = starter('Slab door')
     closeBox(shapeBox(draw(slab, { apart: true }).shapes[0]), doorOf(slab).parts[0].box)
+  })
+})
+
+// Glass (build 1, door layouts, Task 17; door design §5.5): a pale blue-grey translucent pane, in the
+// custom property --dz-glass (designer.css: #cfe0e6) at 0.6; its stops are wood like any other part.
+describe('drawDoor: glass', () => {
+  const shaker = starter('Shaker cabinet door')
+  const glassed = change(shaker, setSectionFill(shaker, 'blk_shaker_1', 'sec_shaker_1', { kind: 'glass', held: 'rout_after' }, SHOP_DEFAULTS, seqIds('g')))
+  const gd = doorOf(glassed)
+  const pane = must(gd.parts.find((p) => p.role === 'glass'))
+  const stops = gd.parts.filter((p) => p.role === 'stop')
+
+  it('fills the pane in the glass colour at 0.6, whatever its light', () => {
+    const s = shapeOf(draw(glassed), pane.id)
+    expect(s.fill).toBe('var(--dz-glass)')
+    expect(s.fillOpacity).toBe(0.6)
+    expect(s.faces).toHaveLength(6)
+    closeBox(shapeBox(s), pane.box)
+  })
+
+  it('draws the wood as wood: no fill of its own, the wood’s colour', () => {
+    const d = draw(glassed)
+    expect(stops).toHaveLength(4)
+    const stile = shapeOf(d, must(gd.stileL))
+    for (const stop of stops) {
+      const s = shapeOf(d, stop.id)
+      expect(s.fill).toBeUndefined()
+      expect(s.fillOpacity).toBeUndefined()
+      expect(s.rgb).toEqual(stile.rgb)
+    }
+    expect(stile.fill).toBeUndefined()
+  })
+
+  it('keeps the glass fill when picked, lit or hovered; the outline says which', () => {
+    const picked = shapeOf(draw(glassed, { pick: { part: pane.id } }), pane.id)
+    expect([picked.fill, picked.fillOpacity, picked.stroke]).toEqual(['var(--dz-glass)', 0.6, '#5B3FD1'])
+    const lit = shapeOf(draw(glassed, { lit: new Set([pane.id]) }), pane.id)
+    expect([lit.fill, lit.stroke]).toEqual(['var(--dz-glass)', '#6A50DA'])
+    const hovered = shapeOf(draw(glassed, { hoverPart: pane.id }), pane.id)
+    expect([hovered.fill, hovered.stroke]).toEqual(['var(--dz-glass)', '#20252B'])
+  })
+
+  it('pulled apart, the pane moves forward with the panels, 3 1/4″ on a 3/4″ door; its stops stay', () => {
+    const apart = draw(glassed, { apart: true })
+    closeBox(shapeBox(shapeOf(apart, pane.id)), shift(pane.box, [0, 0, gd.size[2] + 2.5]))
+    for (const stop of stops) closeBox(shapeBox(shapeOf(apart, stop.id)), stop.box)
+  })
+
+  it('the panel door has no glass colour anywhere', () => {
+    expect(draw(shaker).shapes.filter((s) => s.fill !== undefined)).toEqual([])
   })
 })
 
