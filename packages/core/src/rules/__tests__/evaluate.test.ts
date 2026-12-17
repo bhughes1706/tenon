@@ -96,7 +96,7 @@ const SCENARIOS: { name: string; code: RuleErrorCode; build: () => Model }[] = [
   {
     name: 'a mirror of a board that does not exist',
     code: 'RULE_UNKNOWN_ANCHOR',
-    build: () => setBoard(frame(), 'brd_stile_r', { place: { kind: 'mirror', of: 'brd_gone', axis: 'x' } }),
+    build: () => setBoard(frame(), 'brd_stile_r', { place: { kind: 'mirror', of: 'brd_gone', axis: 'x', about: null } }),
   },
   {
     name: 'a ruled board turned off square',

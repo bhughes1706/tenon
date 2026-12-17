@@ -10,6 +10,7 @@ import type { Model } from '../model.js'
 import type { Board } from '../board.js'
 import {
   HardwarePlacementSchema,
+  LinkNameSchema,
   NamedNumberSchema,
   OpeningSchema,
   PieceSchema,
@@ -66,14 +67,14 @@ export const SetPlacementOpSchema = z
   .object({ op: z.literal('set_placement'), id: idSchema('brd_'), place: PlacementSchema.nullable() })
   .strict()
 
-// Field path → the number it follows; `null` removes that link.
+// Field path → the number it follows (`-name`: its negative); `null` removes that link.
 export const SetLinksOpSchema = z
   .object({
     op: z.literal('set_links'),
     target: z
       .string()
       .regex(/^(brd|jnt)_[A-Za-z0-9_-]+$/, "must be the id of a board (starting 'brd_') or a joint (starting 'jnt_')"),
-    links: z.record(z.string().min(1), numberName.nullable()),
+    links: z.record(z.string().min(1), LinkNameSchema.nullable()),
   })
   .strict()
 

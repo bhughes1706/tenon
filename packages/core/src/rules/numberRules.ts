@@ -27,19 +27,20 @@ export type NumberExpr =
 export type NumberRound = 'none' | 'down16' | 'near16'
 export type NumberRule = { expr: NumberExpr; round: NumberRound }
 
-const ExprSchema: z.ZodType<NumberExpr> = z.lazy(() =>
+// Also a block's box offsets, extends, sizes and clears (rules/blocks/schema.ts BoxAxisSchema).
+export const NumberExprSchema: z.ZodType<NumberExpr> = z.lazy(() =>
   z.union([
     z.number().finite(),
     z.object({ n: z.string().min(1) }).strict(),
     z.object({ size: z.union([z.literal(0), z.literal(1), z.literal(2)]) }).strict(),
     z
-      .object({ op: z.enum(['add', 'sub', 'mul', 'div', 'min', 'max']), a: ExprSchema, b: ExprSchema })
+      .object({ op: z.enum(['add', 'sub', 'mul', 'div', 'min', 'max']), a: NumberExprSchema, b: NumberExprSchema })
       .strict(),
   ]),
 )
 
 export const NumberRuleSchema: z.ZodType<NumberRule> = z
-  .object({ expr: ExprSchema, round: z.enum(['none', 'down16', 'near16']) })
+  .object({ expr: NumberExprSchema, round: z.enum(['none', 'down16', 'near16']) })
   .strict()
 
 // Where a number's starting value came from (furniture design §5.5): the piece's own value,
@@ -66,6 +67,30 @@ export const namesIn = (e: NumberExpr, out: string[] = []): string[] => {
 const round = (v: number, how: NumberRound): number =>
   how === 'down16' ? Math.floor(v * 16 + 1e-9) / 16 : how === 'near16' ? Math.round(v * 16) / 16 : v
 
+// An expression's value, reading each named number with `read` and each size with `size`. It may
+// be NaN or infinite (a division by zero, a name `read` has no value for): the caller refuses those.
+export function evalExpr(e: NumberExpr, read: (name: string) => number, size: (axis: 0 | 1 | 2) => number): number {
+  if (typeof e === 'number') return e
+  if ('n' in e) return read(e.n)
+  if ('size' in e) return size(e.size)
+  const a = evalExpr(e.a, read, size)
+  const b = evalExpr(e.b, read, size)
+  switch (e.op) {
+    case 'add':
+      return a + b
+    case 'sub':
+      return a - b
+    case 'mul':
+      return a * b
+    case 'div':
+      return a / b
+    case 'min':
+      return Math.min(a, b)
+    case 'max':
+      return Math.max(a, b)
+  }
+}
+
 // The rule's value from the numbers as they stand in `model` (a number it reads that follows a
 // rule too must already hold its worked-out value: resolveNumberRules sees to that), or the names
 // it reads that the piece doesn't have. The value may be NaN, infinite or not above 0 (a division
@@ -75,28 +100,8 @@ export function evalNumberRule(rule: NumberRule, model: Model): number | { missi
   const missing = [...new Set(namesIn(rule.expr))].filter((name) => !numbers.some((n) => n.name === name))
   if (missing.length > 0) return { missing }
   const size = model.piece?.size
-  const go = (e: NumberExpr): number => {
-    if (typeof e === 'number') return e
-    if ('n' in e) return numbers.find((n) => n.name === e.n)!.value
-    if ('size' in e) return size ? size[e.size] : NaN
-    const a = go(e.a)
-    const b = go(e.b)
-    switch (e.op) {
-      case 'add':
-        return a + b
-      case 'sub':
-        return a - b
-      case 'mul':
-        return a * b
-      case 'div':
-        return a / b
-      case 'min':
-        return Math.min(a, b)
-      case 'max':
-        return Math.max(a, b)
-    }
-  }
-  return round(go(rule.expr), rule.round)
+  const read = (name: string): number => numbers.find((n) => n.name === name)!.value
+  return round(evalExpr(rule.expr, read, (i) => (size ? size[i] : NaN)), rule.round)
 }
 
 // ── Resolving every following number ─────────────────────────────────────────

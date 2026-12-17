@@ -2,6 +2,8 @@
 // named numbers (`links: { 'dims.w': 'stile_w' }`); applyLinks writes each number's value
 // into the fields that follow it, before anything is placed (rules/evaluate.ts step 2).
 //
+// A link `-name` writes the number's negative (a toe kick set back from the piece's front).
+//
 // A link that can't be applied leaves its field as it was and reports a RuleError, so a
 // refused batch never leaves a NaN or a non-positive size behind. The numbers that follow a rule
 // are worked out first (rules/numberRules.ts), so a link carries the computed value.
@@ -83,10 +85,18 @@ export function isLinkPath(target: 'board' | 'joint', path: string, jointType?: 
 // The params of a joint type that may follow a named number (`params.<key>`).
 export const linkableParams = (type: JointType): string[] => [...NUMERIC_PARAMS[type]]
 
-// The named number a field follows, if it is linked to one that exists.
+// A link's value: the number it names, and whether the field takes its negative (`-name`).
+export const linkTarget = (link: string): { name: string; negated: boolean } =>
+  link.startsWith('-') ? { name: link.slice(1), negated: true } : { name: link, negated: false }
+
+// The named number a field follows, if it is linked to one that exists, with the value the field
+// takes: the number's negative when the link is `-name`.
 export function linkedNumber(model: Model, links: Record<string, string> | undefined, path: string): NamedNumber | undefined {
-  const name = links?.[path]
-  return name === undefined ? undefined : model.piece?.numbers.find((n) => n.name === name)
+  const link = links?.[path]
+  if (link === undefined) return undefined
+  const { name, negated } = linkTarget(link)
+  const n = model.piece?.numbers.find((x) => x.name === name)
+  return n && negated ? { ...n, value: -n.value } : n
 }
 
 // ── applyLinks ───────────────────────────────────────────────────────────────
@@ -105,10 +115,11 @@ export function applyLinks(model: Model): RuleResult {
       if (err) errors.push(err)
     }
   }
-  return { model: m, errors, explain: {} }
+  return { model: m, errors, explain: {}, boxes: {} }
 }
 
-function linkBoardField(m: Model, board: Board, path: string, name: string): RuleError | null {
+function linkBoardField(m: Model, board: Board, path: string, link: string): RuleError | null {
+  const { name, negated } = linkTarget(link)
   const target = parseBoardPath(path)
   if (!target) {
     return {
@@ -129,18 +140,21 @@ function linkBoardField(m: Model, board: Board, path: string, name: string): Rul
         `named ${name}. Add the number ${name}, or remove the link.`,
     }
   }
-  const v = n.value
+  const v = negated ? -n.value : n.value
   const missing = (why: string): RuleError => ({
     code: 'RULE_BAD_LINK',
     boards: [board.id],
     msg: `${board.name} has no ${describeField(board, target)} for ${ref(n)} to set (${why}). Remove that link.`,
   })
+  // A field that takes the number's negative must be the opposite of what it needs (Set it to −need).
   const tooLow = (shown: string, need: string): RuleError => ({
     code: 'RULE_BAD_LINK',
     boards: [board.id],
-    msg:
-      `${ref(n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
-      `Set ${n.label} to ${need}.`,
+    msg: negated
+      ? `The negative of ${ref(n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
+        `Change ${n.label}, or remove the '-' from the link.`
+      : `${ref(n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
+        `Set ${n.label} to ${need}.`,
   })
   const notPositive = (): RuleError => tooLow(fmtInches(v), 'more than 0')
 
@@ -230,7 +244,8 @@ function linkBoardField(m: Model, board: Board, path: string, name: string): Rul
   }
 }
 
-function linkJointParam(m: Model, joint: Joint, path: string, name: string): RuleError | null {
+function linkJointParam(m: Model, joint: Joint, path: string, link: string): RuleError | null {
+  const { name, negated } = linkTarget(link)
   const where = jointWhere(m, joint)
   const key = paramKey(path)
   if (!key || !NUMERIC_PARAMS[joint.type].has(key)) {
@@ -252,19 +267,20 @@ function linkJointParam(m: Model, joint: Joint, path: string, name: string): Rul
         `${name}. Add the number ${name}, or remove the link.`,
     }
   }
-  const parsed = paramShape(joint.type)[key].safeParse(n.value)
-  if (!parsed.success || !Number.isFinite(n.value)) {
+  const v = negated ? -n.value : n.value
+  const parsed = paramShape(joint.type)[key].safeParse(v)
+  if (!parsed.success || !Number.isFinite(v)) {
     const issue = parsed.success ? 'not a finite number' : parsed.error.issues[0]?.message ?? 'out of range'
     return {
       code: 'RULE_BAD_LINK',
       joints: [joint.id],
       boards: [joint.b, joint.a],
       msg:
-        `${ref(n)} is ${n.value}, which ${where.lower} can't use for its ${key.replace(/_/g, ' ')} ` +
-        `(${issue.charAt(0).toLowerCase()}${issue.slice(1)}). Set ${n.label} to a value that fits.`,
+        `${negated ? `The negative of ${ref(n)}` : ref(n)} is ${v}, which ${where.lower} can't use for its ` +
+        `${key.replace(/_/g, ' ')} (${issue.charAt(0).toLowerCase()}${issue.slice(1)}). Set ${n.label} to a value that fits.`,
     }
   }
-  ;(joint.params as Record<string, unknown>)[key] = n.value
+  ;(joint.params as Record<string, unknown>)[key] = v
   return null
 }
 

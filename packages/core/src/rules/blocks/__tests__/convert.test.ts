@@ -173,6 +173,8 @@ describe('upgradeDoc', () => {
         type: 'frame',
         name: was.name,
         box: { kind: 'piece' },
+        parent: null,
+        shares: null,
         parts: { stile_l: 'brd_stile_l', stile_r: 'brd_stile_r', rail_top: 'brd_rail_top', rail_bottom: 'brd_rail_bottom' },
         root: {
           id: 'sec_root',
@@ -272,6 +274,8 @@ describe('upgradeDoc', () => {
       type: 'frame',
       name: shaker.name,
       box: { kind: 'piece' },
+      parent: null,
+      shares: null,
       parts: { stile_l: 'brd_stile_l', stile_r: 'brd_stile_r', rail_top: 'brd_rail_top', rail_bottom: 'brd_rail_bottom' },
       root: { id: 'sec_root', split: null, fill: { kind: 'panel', board: 'brd_panel', opening: 'opn_panel' } },
       renamed: [],
@@ -286,7 +290,7 @@ describe('upgradeDoc', () => {
     expect(rows(l.doc)).toEqual(rows(slab))
     expect(l.doc.boards).toEqual(slab.boards)
     expect(l.doc.blocks).toEqual([
-      { id: 'blk_door', type: 'slab', name: slab.name, box: { kind: 'piece' }, parts: { slab: 'brd_slab' }, renamed: [] },
+      { id: 'blk_door', type: 'slab', name: slab.name, box: { kind: 'piece' }, parent: null, shares: null, parts: { slab: 'brd_slab' }, renamed: [] },
     ])
   })
 

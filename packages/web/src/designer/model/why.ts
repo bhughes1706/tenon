@@ -204,10 +204,12 @@ function offsetTerms(ctx: Ctx, rule: Extract<AxisRule, { rule: 'at' }>, ax: Axis
   return rule.offset ? [plus(konst(rule.offset, 'offset', 'in'))] : []
 }
 
-// An explain's anchor term (piece or board) as signed tokens.
+// An explain's anchor term (piece or board) as signed tokens. An edge of a block's own box or of an
+// opening is one plain follows token for now (build 2a, Task 20 words them).
 function termExpr(ctx: Ctx, t: ExplainTerm | undefined, i: Axis): Signed[] {
   if (t?.kind === 'piece') return edgeExpr(ctx, 'piece', t.at, i)
   if (t?.kind === 'anchor') return edgeExpr(ctx, t.board, t.at, i)
+  if (t?.kind === 'block' || t?.kind === 'opening') return [plus(follows(t.value, EDGE_WORDS[AXES[i]][t.at]))]
   return []
 }
 
@@ -464,6 +466,9 @@ export function whyForAxis(
       return why(third?.kind === 'gap' ? gapTokens(ctx, ax, b, i) : sumTokens(clearTerms(ctx, first, second, i)))
     case 'mirror':
       return why(sumTokens(nonZero([plus(pieceSize(ctx, i)), ...negate(termExpr(ctx, first, i))])))
+    case 'longest':
+      // a block's box, not a board's: a plain number until build 2a's Task 20
+      return why([follows(ax.value, title)])
     case 'at': {
       const terms = nonZero([...termExpr(ctx, first, i), ...(rule?.rule === 'at' ? offsetTerms(ctx, rule, ax) : [])])
       if (terms.length > 0) return why(sumTokens(terms))

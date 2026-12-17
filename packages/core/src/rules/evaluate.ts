@@ -6,32 +6,35 @@
 //   2. applyLinks (which first works out the numbers that follow a rule, numberRules.ts).
 //   3. Refuse a repeat that would take the model past MAX_BOARDS, or the user's own boards past it
 //      (rules/repeat.ts).
-//   4. Order the ruled boards by what they depend on; a cycle is refused, naming every board
-//      in it.
-//   5. Evaluate each ruled board against the already-evaluated state:
+//   4. Order the ruled boards and the blocks with a box of their own (`axes`) by what they depend
+//      on; a cycle is refused, naming every board and block in it. A block whose box is the piece
+//      has the piece's outside box from the start.
+//   5. Work out each block's box (rules/blockBoxes.ts), and evaluate each ruled board, against the
+//      already-evaluated state:
 //        axes   — `at` places an edge, `span` sizes and places with the joints' hidden
 //                 lengths along the board's length (rules/hidden.ts) and its `extend` past the
 //                 anchors, `repeat` places the board as copy 0 and makes copies 1..count−1,
 //                 each with copies of its joints (rules/repeat.ts), `divide` places the board
 //                 as one part of a split, each part its own board (rules/divide.ts);
-//        mirror — a reflected copy of another board;
+//        mirror — a reflected copy of another board, about the piece's middle or a block's;
 //        fills  — a panel sized to its opening (rules/openings.ts), and a copy for each
 //                 further opening, sitting on the frame's groove or where `across` puts it.
 //   6. Refuse grooves as deep as the board they're cut into, and blind tenons whose mortises
 //      would meet inside a part (rules/tenons.ts).
 //   7. Put each copy right after its source.
 //
-// A board an error stops is left as it was (never a NaN or a non-positive size) and makes no
-// copies; its dependents are left too, and independent boards still evaluate; every error is
-// returned. Rotations are never changed (a mirror takes its source's). Joints are never added,
-// removed or reordered, except the copies a repeat makes of its source's joints. Anchors name
-// the user's boards: a board anchored to a repeated board is anchored to copy 0.
+// A board or block an error stops is left as it was (never a NaN or a non-positive size; a block
+// then has no box) and makes no copies; its dependents are left too, and independent boards still
+// evaluate; every error is returned. Rotations are never changed (a mirror takes its source's).
+// Joints are never added, removed or reordered, except the copies a repeat makes of its source's
+// joints. Anchors name the user's boards: a board anchored to a repeated board is anchored to copy 0.
 
 import type { Model } from '../model.js'
 import type { Board, EdgeGroove, EdgeProfile } from '../board.js'
 import { isAxisAligned, localAxisAlong } from '../geometry/aabb.js'
 import { fmtInches } from '../cutlist/format.js'
 import type { Anchor, AxisRule, Placement } from './schema.js'
+import type { Block } from './blocks/schema.js'
 import { applyLinks, badCount, linkedNumber } from './links.js'
 import { engagementAt } from './hidden.js'
 import {
@@ -44,11 +47,14 @@ import {
   isMiss,
   listNames,
   locateAnchor,
+  offPlaneWords,
   shrinkParts,
   type Axis,
   type AxisKey,
+  type BoxOf,
   type Located,
 } from './anchors.js'
+import { boxAnchors, evaluateBlockBox, type Box3 } from './blockBoxes.js'
 import {
   boardLimit,
   isRepeatProblem,
@@ -78,11 +84,19 @@ export type RuleErrorCode =
   | 'RULE_SPAN_JOINT_UNSUPPORTED' | 'RULE_STUB_NO_GROOVE' | 'RULE_REPEAT_NEEDS_SPAN' | 'RULE_OPENING_EMPTY'
   | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_FILL_NO_GROOVE' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT'
   | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE' | 'RULE_DIVIDE_TOO_SHORT' | 'RULE_TENONS_MEET'
+  | 'RULE_NO_LENGTH_FITS' | 'RULE_BOX_TOO_SMALL'
 
 // Each error names the parts (by name in `msg`, by id in `boards`/`joints`) and says what to
 // change (spec §11.4). An error about named numbers (a loop, a rule that can't be worked out)
-// names them by name in `numbers`.
-export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; joints?: string[]; numbers?: string[] }
+// names them by name in `numbers`; one about a block's box names the block in `blocks`.
+export type RuleError = {
+  code: RuleErrorCode
+  msg: string
+  boards?: string[]
+  joints?: string[]
+  numbers?: string[]
+  blocks?: string[]
+}
 
 // Why a size follows: the terms the evaluator used for each driven axis of a board.
 //   at     — value = the coordinate of the board's `mine` edge = the anchor + its offset; a
@@ -92,7 +106,8 @@ export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; j
 //            extend is the number that one follows (tenon length, groove depth, a linked
 //            extend), not another summand. An extend of 0 has no term.
 //   mirror — value = the reflected centre (piece size − the source's centre); the term is the
-//            source's centre.
+//            source's centre. About a block: min + max of the block's box − the source's centre,
+//            the terms [the source's centre, the box's min, the box's max].
 //   repeat — value = the gap between `from`, the copies and `to` (each copy's place follows
 //            from it). terms = [from anchor, to anchor, copies, division]: the first `gap`
 //            term is the copies (`count` of them, `value` their sizes together), the second
@@ -106,31 +121,42 @@ export type RuleError = { code: RuleErrorCode; msg: string; boards?: string[]; j
 //            dim: [lo anchor, hi anchor] for a rect opening and across a repeat's gaps, and
 //            the repeat's own terms (above) along them. The axis across the opening is
 //            explained only when `across` places it (as `at` or `span`).
-// A copy carries its source's explain, naming its own copies of the joints.
+// A copy carries its source's explain, naming its own copies of the joints. A block with a box of its
+// own is explained under its id, each axis by its box rule (rules/blockBoxes.ts evaluateBlockBox):
+// span, at, or longest (value = the length chosen; terms [to, room_to, clear, the lengths]).
+// A `number` term after a linked field that follows a number's negative (`-name`) has the value the
+// field took, the negative.
 export type ExplainTerm =
   | { kind: 'piece'; axis: 'x' | 'y' | 'z'; at: 'min' | 'max' | 'mid'; value: number }
   | { kind: 'anchor'; board: string; at: 'min' | 'max' | 'mid'; value: number }
+  | { kind: 'block'; block: string; axis: 'x' | 'y' | 'z'; at: 'min' | 'max' | 'mid'; value: number } // a block's own box
+  | { kind: 'opening'; opening: string; axis: 'x' | 'y' | 'z'; at: 'min' | 'max' | 'mid'; value: number }
   | { kind: 'number'; name: string; value: number }
   | { kind: 'engagement'; joint: string; end: 'lo' | 'hi'; value: number } // a tenon, stub or housing
   | { kind: 'extend'; end: 'lo' | 'hi'; value: number } // a span's run past (or short of, negative) an anchor
   | { kind: 'gap'; count: number; value: number } // a repeat's copies, or its division into gaps
+  | { kind: 'expr'; text: string; value: number } // a box's extend, offset, size or clear, in words
+  | { kind: 'lengths'; lengths: number[]; room: number; value: number } // a longest box rule's choice
 export type AxisExplain = {
-  rule: 'at' | 'span' | 'repeat' | 'divide' | 'mirror' | 'fills'
+  rule: 'at' | 'span' | 'repeat' | 'divide' | 'mirror' | 'fills' | 'longest'
   value: number
   terms: ExplainTerm[]
 }
 export type Explain = Record<string, Partial<Record<'x' | 'y' | 'z', AxisExplain>>>
 
-export type RuleResult = { model: Model; errors: RuleError[]; explain: Explain }
+// `boxes`: each block's box, by id, in the model's order (a block whose box couldn't be worked out
+// has none); rules/blockBoxes.ts blockBoxes gives the same of the evaluated model.
+export type RuleResult = { model: Model; errors: RuleError[]; explain: Explain; boxes: Record<string, Box3> }
 
 // The evaluation in progress. `model` is the evaluator's own copy; boards are replaced in it
 // as they are evaluated, and copies are added to it as they are made.
 interface EvalState {
   model: Model
   byId: Map<string, number> // board id → index in model.boards
-  failed: Set<string> // boards an error (or a failed dependency) left as they were
+  failed: Set<string> // boards and blocks an error (or a failed dependency) left as they were
   errors: RuleError[]
   explain: Explain
+  boxes: Map<string, Box3> // each block's box, as it is worked out
 }
 
 export function evaluateRules(model: Model): RuleResult {
@@ -146,6 +172,7 @@ export function evaluateRules(model: Model): RuleResult {
     failed: new Set(),
     errors: [...linked.errors],
     explain: {},
+    boxes: new Map(),
   }
   // A board whose own link failed still holds its old value there: it is evaluated (so its
   // own placement errors show), but nothing that depends on it is.
@@ -157,21 +184,48 @@ export function evaluateRules(model: Model): RuleResult {
     st.errors.push(limit.error)
     if (limit.board) st.failed.add(limit.board.id)
   }
-  for (const id of orderRuledBoards(st)) {
-    evaluateBoard(st, id)
-    if (linkFailed.has(id)) st.failed.add(id)
+  // A block whose box is the piece's has it from the start (none with no piece, as before).
+  for (const block of st.model.blocks ?? []) {
+    if (block.box.kind !== 'piece') continue
+    const r = evaluateBlockBox(st.model, block, (id) => userBoard(st, id), boxOf(st))
+    if ('box' in r) st.boxes.set(block.id, r.box)
+  }
+  for (const node of orderNodes(st)) {
+    if (node.kind === 'block') {
+      evaluateBlock(st, node.block)
+      continue
+    }
+    evaluateBoard(st, node.id)
+    if (linkFailed.has(node.id)) st.failed.add(node.id)
   }
   checkGrooves(st)
   checkTenons(st)
-  return { model: settleCopies(st.model), errors: st.errors, explain: st.explain }
+  const boxes: Record<string, Box3> = {}
+  for (const block of st.model.blocks ?? []) {
+    const box = st.boxes.get(block.id)
+    if (box) boxes[block.id] = box
+  }
+  return { model: settleCopies(st.model), errors: st.errors, explain: st.explain, boxes }
 }
 
 // ── Order ────────────────────────────────────────────────────────────────────
 
 const anchorsOf = (r: AxisRule | undefined): Anchor[] => (!r ? [] : r.rule === 'at' ? [r.to] : [r.from, r.to])
 
-// The boards a placement reads: its anchors, a mirror's source, and for `fills` the boards
-// around its opening.
+// The boards and blocks a list of anchored ids reads: each one itself, but an opening the boards
+// and blocks that bound it (an opening anchor reads its rectangle, rules/anchors.ts).
+function throughOpenings(m: Model, ids: string[], seen = new Set<string>()): string[] {
+  return ids.flatMap((id) => {
+    if (!id.startsWith('opn_')) return [id]
+    if (seen.has(id)) return []
+    seen.add(id)
+    const o = m.openings.find((x) => x.id === id)
+    return o?.kind === 'rect' ? throughOpenings(m, [...o.lo, ...o.hi].map((a) => a.of), seen) : []
+  })
+}
+
+// The boards and blocks a placement reads: its anchors, a mirror's source and the block it
+// mirrors about, and for `fills` the boards around its opening.
 function dependencies(m: Model, b: Board): string[] {
   const p = b.place
   if (!p) return []
@@ -181,7 +235,7 @@ function dependencies(m: Model, b: Board): string[] {
       ids = AXES.flatMap((k) => anchorsOf(p[k])).map((a) => a.of)
       break
     case 'mirror':
-      ids = [p.of]
+      ids = p.about ? [p.of, p.about] : [p.of]
       break
     case 'fills': {
       const o = m.openings.find((x) => x.id === p.opening)
@@ -190,17 +244,33 @@ function dependencies(m: Model, b: Board): string[] {
       break
     }
   }
-  return [...new Set(ids.filter((id) => id !== 'piece'))]
+  return [...new Set(throughOpenings(m, ids).filter((id) => id !== 'piece'))]
 }
 
-// Ruled boards in dependency order (Tarjan's strongly connected components: each component
-// comes out after everything it depends on). A component of more than one board, or a board
-// that depends on itself, is a cycle: refused, and its boards are left as they were.
-function orderRuledBoards(st: EvalState): string[] {
-  const ruled = st.model.boards.filter((b) => b.place)
-  const ruledIds = new Set(ruled.map((b) => b.id))
-  const deps = new Map(ruled.map((b) => [b.id, dependencies(st.model, b).filter((d) => ruledIds.has(d))]))
-  const order: string[] = []
+// What a block's box reads: the boards and blocks its rules name.
+const blockDependencies = (m: Model, block: Block): string[] => [
+  ...new Set(throughOpenings(m, boxAnchors(block.box).map((a) => a.of)).filter((id) => id !== 'piece')),
+]
+
+// A node of the evaluation order: a ruled board, or a block with a box of its own.
+type Node = { kind: 'board'; id: string; name: string } | { kind: 'block'; id: string; name: string; block: Block }
+
+// Ruled boards and boxed blocks in dependency order (Tarjan's strongly connected components:
+// each component comes out after everything it depends on). A component of more than one node,
+// or a node that depends on itself, is a cycle: refused, and its boards and blocks are left as
+// they were.
+function orderNodes(st: EvalState): Node[] {
+  const nodes: Node[] = [
+    ...st.model.boards.filter((b) => b.place).map((b): Node => ({ kind: 'board', id: b.id, name: b.name })),
+    ...(st.model.blocks ?? [])
+      .filter((b) => b.box.kind === 'axes')
+      .map((b): Node => ({ kind: 'block', id: b.id, name: b.name, block: b })),
+  ]
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const reads = (n: Node): string[] =>
+    n.kind === 'block' ? blockDependencies(st.model, n.block) : dependencies(st.model, boardById(st, n.id)!)
+  const deps = new Map(nodes.map((n) => [n.id, reads(n).filter((d) => byId.has(d))]))
+  const order: Node[] = []
   const index = new Map<string, number>()
   const low = new Map<string, number>()
   const stack: string[] = []
@@ -230,17 +300,41 @@ function orderRuledBoards(st: EvalState): string[] {
       component.add(w)
     } while (w !== v)
     if (component.size > 1 || deps.get(v)!.includes(v)) {
-      const members = ruled.filter((b) => component.has(b.id))
-      for (const b of members) st.failed.add(b.id)
+      const members = nodes.filter((n) => component.has(n.id))
+      for (const n of members) st.failed.add(n.id)
       st.errors.push(cycleError(members))
     } else {
-      order.push(v)
+      order.push(byId.get(v)!)
     }
   }
 
-  for (const b of ruled) if (!index.has(b.id)) visit(b.id)
+  for (const n of nodes) if (!index.has(n.id)) visit(n.id)
   return order
 }
+
+// ── Per block ────────────────────────────────────────────────────────────────
+
+// A block's box, once every board and block it is measured from is (rules/blockBoxes.ts).
+function evaluateBlock(st: EvalState, block: Block): void {
+  if (st.failed.has(block.id)) return
+  if (blockDependencies(st.model, block).some((d) => st.failed.has(d))) {
+    st.failed.add(block.id) // the error that stopped its dependency already explains it
+    return
+  }
+  const r = evaluateBlockBox(st.model, block, (id) => userBoard(st, id), boxOf(st))
+  if ('errors' in r) {
+    for (const e of r.errors) pushError(st, e)
+    st.failed.add(block.id)
+    return
+  }
+  st.boxes.set(block.id, r.box)
+  st.explain[block.id] = r.explain
+}
+
+const boxOf =
+  (st: EvalState): BoxOf =>
+  (id) =>
+    st.boxes.get(id)
 
 // ── Per board ────────────────────────────────────────────────────────────────
 
@@ -288,9 +382,10 @@ function pushError(st: EvalState, e: RuleError): void {
 const isError = <T extends object>(r: T | RuleError): r is RuleError => 'code' in r
 
 // The world coordinate an anchor names on axis `i` (rules/anchors.ts): the piece's outside
-// box, or an already evaluated board's extent. Copies are not anchors.
+// box, an already worked out block's box, an opening's rectangle, or an already evaluated board's
+// extent. Copies are not anchors.
 function resolveAnchor(st: EvalState, board: Board, anchor: Anchor, i: Axis): Located | RuleError {
-  const r = locateAnchor(st.model, (id) => userBoard(st, id), anchor, i)
+  const r = locateAnchor(st.model, (id) => userBoard(st, id), anchor, i, boxOf(st))
   if (!isMiss(r)) return r
   switch (r.miss) {
     case 'no_piece':
@@ -303,6 +398,8 @@ function resolveAnchor(st: EvalState, board: Board, anchor: Anchor, i: Axis): Lo
       return unknownAnchor(board, r.id)
     case 'off_square':
       return anchorNotAligned(board, r.other)
+    case 'off_plane':
+      return { code: 'RULE_UNKNOWN_ANCHOR', boards: [board.id], msg: offPlaneWords(st.model, board.name, i, r.opening) }
   }
 }
 
@@ -506,7 +603,7 @@ function evaluateFills(st: EvalState, board: Board, place: Extract<Placement, { 
       },
     ]
   }
-  const resolved = openingDetails(st.model, opening)
+  const resolved = openingDetails(st.model, opening, boxOf(st))
   if (resolved.errors.length > 0) {
     return resolved.errors.map((e) => ({
       ...e,
@@ -639,26 +736,19 @@ export const MIRROR_FIELDS = [
   'dims', 'species', 'kind', 'grain', 'sawn', 'edge_grooves', 'edge_profiles', 'panel_fit', 'glue_up', 'shape_note',
 ] as const
 
-// A copy of the source reflected across the piece's mid plane on `axis`, keeping the source's
+// A copy of the source reflected across the mid plane on `axis` of the piece, or of the block it
+// mirrors about (a board's pos is its centre, so pos' = min + max − pos), keeping the source's
 // rotation; the feature sides along that axis swap.
 function evaluateMirror(st: EvalState, board: Board, place: Extract<Placement, { kind: 'mirror' }>): RuleError[] {
-  const piece = st.model.piece
-  if (!piece) {
-    return [
-      {
-        code: 'RULE_NO_PIECE',
-        boards: [board.id],
-        msg: `${board.name} is mirrored across the middle of the piece, but the piece has no size yet. Set the piece's size first.`,
-      },
-    ]
-  }
+  const i = AXES.indexOf(place.axis) as Axis
+  const about = place.about ? mirrorBounds(st, board, place.about, i) : pieceBounds(st, board, i)
+  if (isError(about)) return [about]
   const src = boardById(st, place.of)
   if (!src) return [unknownAnchor(board, place.of, 'mirror')]
   if (!isAxisAligned(src)) return [anchorNotAligned(board, src)]
-  const i = AXES.indexOf(place.axis) as Axis
   const local = localAxisAlong(src, i)
   const pos: [number, number, number] = [...src.transform.pos]
-  pos[i] = piece.size[i] - src.transform.pos[i]
+  pos[i] = about.max - src.transform.pos[i] + about.min
   const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)))
   replaceBoard(st, {
     ...board,
@@ -678,10 +768,40 @@ function evaluateMirror(st: EvalState, board: Board, place: Extract<Placement, {
     [place.axis]: {
       rule: 'mirror',
       value: pos[i],
-      terms: [{ kind: 'anchor', board: src.id, at: 'mid', value: src.transform.pos[i] }],
+      terms: [{ kind: 'anchor', board: src.id, at: 'mid', value: src.transform.pos[i] }, ...about.terms],
     },
   }
   return []
+}
+
+// The span a mirror reflects across: the piece's (no terms, as before), or a block's box.
+type MirrorBounds = { min: number; max: number; terms: ExplainTerm[] }
+
+function pieceBounds(st: EvalState, board: Board, i: Axis): MirrorBounds | RuleError {
+  const piece = st.model.piece
+  if (!piece) {
+    return {
+      code: 'RULE_NO_PIECE',
+      boards: [board.id],
+      msg: `${board.name} is mirrored across the middle of the piece, but the piece has no size yet. Set the piece's size first.`,
+    }
+  }
+  return { min: 0, max: piece.size[i], terms: [] }
+}
+
+function mirrorBounds(st: EvalState, board: Board, about: string, i: Axis): MirrorBounds | RuleError {
+  if (!(st.model.blocks ?? []).some((b) => b.id === about)) {
+    return {
+      code: 'RULE_UNKNOWN_ANCHOR',
+      boards: [board.id],
+      msg: `${board.name} is mirrored about ${about}, which isn't a block in this piece. Set it to mirror about a block that exists, or about the piece.`,
+    }
+  }
+  const lo = resolveAnchor(st, board, { of: about, at: 'min' }, i)
+  if (isError(lo)) return lo
+  const hi = resolveAnchor(st, board, { of: about, at: 'max' }, i)
+  if (isError(hi)) return hi
+  return { min: lo.value, max: hi.value, terms: [lo.term, hi.term] }
 }
 
 const SWAP: Record<string, string> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top', front: 'back', back: 'front' }
@@ -821,14 +941,22 @@ function panelProud(board: Board, seat: GrooveSeat, thick: number): RuleError {
   }
 }
 
-function cycleError(members: Board[]): RuleError {
-  const names = members.map((b) => b.name)
+// Boards and blocks placed against each other in a circle, each named; a block by its name, its id
+// in `blocks`.
+function cycleError(members: Node[]): RuleError {
+  const names = members.map((n) => n.name)
+  const blocks = members.filter((n) => n.kind === 'block').map((n) => n.id)
+  const alone =
+    members[0].kind === 'block'
+      ? `${names[0]}'s box is set against itself. Set it against the piece, a part or another block.`
+      : `${names[0]} is placed against itself. Set its placement against the piece or another part.`
   return {
     code: 'RULE_CYCLE',
-    boards: members.map((b) => b.id),
+    boards: members.filter((n) => n.kind === 'board').map((n) => n.id),
+    ...(blocks.length > 0 ? { blocks } : {}),
     msg:
       members.length === 1
-        ? `${names[0]} is placed against itself. Set its placement against the piece or another part.`
+        ? alone
         : `${listNames(names)} are placed against each other in a circle, so none of them can be worked ` +
           `out first. Set one of them free, or place it against the piece or another part.`,
   }

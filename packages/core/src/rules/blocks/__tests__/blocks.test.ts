@@ -35,6 +35,8 @@ function frameBlock(): FrameBlock {
     type: 'frame',
     name: 'Door',
     box: { kind: 'piece' },
+    parent: null,
+    shares: null,
     parts: { stile_l: 'brd_stile_l', stile_r: 'brd_stile_r', rail_top: 'brd_rail_top', rail_bottom: 'brd_rail_bot' },
     root: {
       id: 'sec_root',
@@ -146,6 +148,8 @@ describe('the block record', () => {
       type: 'slab',
       name: 'Slab door',
       box: { kind: 'piece' },
+      parent: null,
+      shares: null,
       parts: { slab: 'brd_slab' },
       renamed: [],
     })
@@ -445,6 +449,8 @@ describe('end-state refusals', () => {
       type: 'slab',
       name: 'Slab door',
       box: { kind: 'piece' },
+      parent: null,
+      shares: null,
       parts: { slab: id },
       renamed: [],
     })
@@ -759,7 +765,9 @@ describe('a block as an anchor', () => {
   it('a block with no piece to measure gives the missing-piece refusal, like the piece anchor', () => {
     const m = makeEmptyModel('mdl_nopiece', 'No piece')
     m.boards.push(BoardSchema.parse((slat({ of: 'blk_slab', at: 'min' }, 'min') as { board: unknown }).board))
-    m.blocks = [{ id: 'blk_slab', type: 'slab', name: 'Slab door', box: { kind: 'piece' }, parts: { slab: 'brd_slat' }, renamed: [] }]
+    m.blocks = [
+      { id: 'blk_slab', type: 'slab', name: 'Slab door', box: { kind: 'piece' }, parent: null, shares: null, parts: { slab: 'brd_slat' }, renamed: [] },
+    ]
     expect(evaluateRules(m).errors.map((e) => e.code)).toEqual(['RULE_NO_PIECE'])
   })
 

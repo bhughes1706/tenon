@@ -15,7 +15,7 @@ import { eulerXYZToMat3, isAxisAligned, localAxisAlong } from '../geometry/aabb.
 import { fmtInches } from '../cutlist/format.js'
 import type { Anchor, AxisRule, Opening, Placement } from './schema.js'
 import { MIRROR_FIELDS } from './evaluate.js'
-import { isLinkPath, linkableParams } from './links.js'
+import { isLinkPath, linkableParams, linkTarget } from './links.js'
 import type { OpeningInput, SetNumberOp } from './ops.js'
 import { AXES, DIM_KEYS, EDGE_WORDS, listNames, type Axis, type AxisKey } from './anchors.js'
 
@@ -40,9 +40,14 @@ const numberRef = (m: Model, name: string): string => {
 
 const setFree = (b: Board): string => `set_placement {"id": "${b.id}", "place": null}`
 
-// A block's box is the piece's, in build 1; a rule that names the block says its name ("Door's left edge").
+// A rule that names a block says its name ("Door's left edge"), and one that names an opening the
+// opening's ("the opening “Drawer”'s left edge").
 const anchorOwner = (m: Model, id: string): string =>
-  id === 'piece' ? "the piece's" : `${(m.blocks ?? []).find((b) => b.id === id)?.name ?? boardName(m, id)}'s`
+  id === 'piece'
+    ? "the piece's"
+    : id.startsWith('opn_')
+      ? `the opening “${openingName(m, id)}”'s`
+      : `${(m.blocks ?? []).find((b) => b.id === id)?.name ?? boardName(m, id)}'s`
 
 const anchorWords = (m: Model, a: Anchor, key: AxisKey): string => `${anchorOwner(m, a.of)} ${EDGE_WORDS[key][a.at]}`
 
@@ -88,7 +93,7 @@ export function placeWords(m: Model, p: Placement): string {
     case 'axes':
       return AXES.map((k) => ruleWords(m, p[k], k)).join('; ')
     case 'mirror':
-      return `it mirrors ${boardName(m, p.of)} across ${p.axis}`
+      return `it mirrors ${boardName(m, p.of)} across ${p.axis}${p.about ? ` about ${anchorOwner(m, p.about)} middle` : ''}`
     case 'fills':
       return `it fills the opening “${openingName(m, p.opening)}”`
   }
@@ -210,6 +215,11 @@ function boardRefs(m: Model, ids: string[], missing: Missing, self?: string): st
       if (!(m.blocks ?? []).some((x) => x.id === id)) out.push(missing('block', id))
       continue
     }
+    if (id.startsWith('opn_')) {
+      // An opening's rectangle: the opening must be in the model.
+      if (!m.openings.some((o) => o.id === id)) out.push(missing('opening', id))
+      continue
+    }
     const b = m.boards.find((x) => x.id === id)
     if (!b) out.push(missing('board', id))
     else if (b.generated) out.push(anchorCopyRefusal(m, b))
@@ -217,13 +227,14 @@ function boardRefs(m: Model, ids: string[], missing: Missing, self?: string): st
   return out
 }
 
-// The boards and opening a placement names must exist and not be copies.
+// The boards, blocks and openings a placement names must exist, and the boards not be copies; a
+// mirror's `about` must be a block in the model.
 export function placementRefusals(m: Model, p: Placement, self: string | undefined, missing: Missing): string[] {
   switch (p.kind) {
     case 'axes':
       return boardRefs(m, AXES.flatMap((k) => anchorsOf(p[k])).map((a) => a.of), missing, self)
     case 'mirror':
-      return boardRefs(m, [p.of], missing, self)
+      return boardRefs(m, p.about ? [p.of, p.about] : [p.of], missing, self)
     case 'fills': {
       const out = boardRefs(m, anchorsOf(p.across).map((a) => a.of), missing, self)
       if (!m.openings.some((o) => o.id === p.opening)) out.push(missing('opening', p.opening))
@@ -488,7 +499,7 @@ export function removeNumberRefusal(m: Model, name: string): string | null {
   const users: string[] = []
   const add = (who: string, links: Record<string, string> | undefined) => {
     const paths = Object.entries(links ?? {})
-      .filter(([, n]) => n === name)
+      .filter(([, link]) => linkTarget(link).name === name)
       .map(([p]) => p)
     if (paths.length > 0) users.push(`${who} (${paths.join(', ')})`)
   }
@@ -574,9 +585,10 @@ export function setLinksRefusals(
           `${linkableParams(j.type).map((k) => `params.${k}`).join(', ')}.`,
       )
     }
-    if (name !== null && !m.piece?.numbers.some((n) => n.name === name)) {
+    const number = name === null ? null : linkTarget(name).name
+    if (number !== null && !m.piece?.numbers.some((n) => n.name === number)) {
       out.push(
-        `the piece has no number named ${name} — ${knownNumbers(m)}. Add it first with set_number (a new ` +
+        `the piece has no number named ${number} — ${knownNumbers(m)}. Add it first with set_number (a new ` +
           `number needs a label), earlier in this same batch if you like.`,
       )
     }

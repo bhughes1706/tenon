@@ -20,6 +20,7 @@ import type { AxisExplain, RuleError } from './evaluate.js'
 import {
   AXES,
   DIM_KEYS,
+  PLANE_AXES,
   ROOM_EPS,
   SIZE_WORDS,
   boardsOf,
@@ -29,16 +30,24 @@ import {
   shrinkParts,
   type AnchorMiss,
   type Axis,
+  type BoxOf,
   type Located,
 } from './anchors.js'
+import { blockBoxes, type Box3 } from './blockBoxes.js'
 import { isRepeatProblem, repeatAxes, repeatLayout, repeatNeedsSpan, repeatTerms, repeatTooShort } from './repeat.js'
 import { badCount } from './links.js'
 
 export type Plane = 'xy' | 'xz' | 'yz'
 export type ResolvedOpening = { id: string; index: number; plane: Plane; min: [number, number]; max: [number, number] }
 
-const PLANE_AXES: Record<Plane, [Axis, Axis]> = { xy: [0, 1], xz: [0, 2], yz: [1, 2] }
 const planeOf = (a: Axis, b: Axis): Plane => (a + b === 1 ? 'xy' : a + b === 2 ? 'xz' : 'yz')
+
+// The boxes of an evaluated model's blocks (rules/blockBoxes.ts), worked out the first time one is
+// asked for: what an opening bounded by a block reads when no evaluator gives its boxes.
+function boxesOf(model: Model): BoxOf {
+  let boxes: Map<string, Box3> | undefined
+  return (id) => (boxes ??= blockBoxes(model)).get(id)
+}
 
 // An opening ready for a panel. Beyond ResolvedOpening: its plane axes; its size on each
 // (the explain's value, so a panel's dims are exactly what its explain adds up to); the
@@ -53,18 +62,20 @@ export type OpeningDetail = ResolvedOpening & {
 type Resolved<T> = { openings: T[]; errors: RuleError[] }
 const fail = (...errors: RuleError[]): Resolved<OpeningDetail> => ({ openings: [], errors })
 
-export function resolveOpenings(model: Model): { openings: ResolvedOpening[]; errors: RuleError[] } {
+// `boxOf` gives the boxes of the blocks an opening may be bounded by; left out, those of the
+// evaluated model's blocks.
+export function resolveOpenings(model: Model, boxOf: BoxOf = boxesOf(model)): { openings: ResolvedOpening[]; errors: RuleError[] } {
   const openings: ResolvedOpening[] = []
   const errors: RuleError[] = []
   for (const o of model.openings) {
-    const r = openingDetails(model, o)
+    const r = openingDetails(model, o, boxOf)
     openings.push(...r.openings.map(({ id, index, plane, min, max }) => ({ id, index, plane, min, max })))
     errors.push(...r.errors)
   }
   return { openings, errors }
 }
 
-export function openingDetails(model: Model, opening: Opening): Resolved<OpeningDetail> {
+export function openingDetails(model: Model, opening: Opening, boxOf: BoxOf = boxesOf(model)): Resolved<OpeningDetail> {
   const byId = new Map(model.boards.map((b) => [b.id, b]))
   const boards: Boards = {
     find: (id) => {
@@ -75,13 +86,15 @@ export function openingDetails(model: Model, opening: Opening): Resolved<Opening
       const b = byId.get(`${r.id}__${j}`)
       return b?.generated?.from === r.id && b.generated.index === j ? b : undefined
     },
+    boxOf,
   }
-  return opening.kind === 'rect' ? rect(model, boards.find, opening) : gaps(model, boards, opening)
+  return opening.kind === 'rect' ? rect(model, boards, opening) : gaps(model, boards, opening)
 }
 
 type Find = (id: string) => Board | undefined
-// The user's boards by id, and copy j of a repeated board once the evaluator has made it.
-type Boards = { find: Find; copy: (r: Board, j: number) => Board | undefined }
+// The user's boards by id, copy j of a repeated board once the evaluator has made it, and the boxes
+// of the blocks.
+type Boards = { find: Find; copy: (r: Board, j: number) => Board | undefined; boxOf: BoxOf }
 
 const sizeOf = ([lo, hi]: [Located, Located]): AxisExplain => ({
   rule: 'fills',
@@ -92,15 +105,15 @@ const sizeOf = ([lo, hi]: [Located, Located]): AxisExplain => ({
 const sides = (axis: Axis, bounds: (Board | null | undefined)[]) =>
   bounds.filter((b): b is Board => b != null).map((board) => ({ board, axis }))
 
-function rect(model: Model, find: Find, o: Extract<Opening, { kind: 'rect' }>): Resolved<OpeningDetail> {
+function rect(model: Model, { find, boxOf }: Boards, o: Extract<Opening, { kind: 'rect' }>): Resolved<OpeningDetail> {
   const axes = PLANE_AXES[o.plane]
   const bounds: [Located, Located][] = []
   const errors: RuleError[] = []
   for (const k of [0, 1] as const) {
-    const lo = locateAnchor(model, find, o.lo[k], axes[k])
-    const hi = locateAnchor(model, find, o.hi[k], axes[k])
-    if (isMiss(lo)) errors.push(missed(o, lo))
-    if (isMiss(hi)) errors.push(missed(o, hi))
+    const lo = locateAnchor(model, find, o.lo[k], axes[k], boxOf)
+    const hi = locateAnchor(model, find, o.hi[k], axes[k], boxOf)
+    if (isMiss(lo)) errors.push(missed(model, o, lo))
+    if (isMiss(hi)) errors.push(missed(model, o, hi))
     if (!isMiss(lo) && !isMiss(hi)) bounds.push([lo, hi])
   }
   if (errors.length > 0) return fail(...errors)
@@ -128,7 +141,7 @@ function rect(model: Model, find: Find, o: Extract<Opening, { kind: 'rect' }>): 
 }
 
 function gaps(model: Model, boards: Boards, o: Extract<Opening, { kind: 'repeat_gaps' }>): Resolved<OpeningDetail> {
-  const { find } = boards
+  const { find, boxOf } = boards
   const r = find(o.of)
   if (!r) {
     return fail({
@@ -156,13 +169,13 @@ function gaps(model: Model, boards: Boards, o: Extract<Opening, { kind: 'repeat_
   if (rule.rule !== 'repeat' || span.rule !== 'span') return fail() // repeatAxes chose them by these rules
 
   const located = [
-    locateAnchor(model, find, rule.from, ax.along),
-    locateAnchor(model, find, rule.to, ax.along),
-    locateAnchor(model, find, span.from, ax.across),
-    locateAnchor(model, find, span.to, ax.across),
+    locateAnchor(model, find, rule.from, ax.along, boxOf),
+    locateAnchor(model, find, rule.to, ax.along, boxOf),
+    locateAnchor(model, find, span.from, ax.across, boxOf),
+    locateAnchor(model, find, span.to, ax.across, boxOf),
   ]
   const misses = located.filter(isMiss)
-  if (misses.length > 0) return fail(...misses.map((m) => missed(o, m)))
+  if (misses.length > 0) return fail(...misses.map((m) => missed(model, o, m)))
   const [from, to, lo, hi] = located as Located[]
   if (!Number.isInteger(rule.count) || rule.count < 1) return fail(badCount(r, rule.count))
   const lay = repeatLayout(from.value, to.value, rule.count, r.dims[DIM_KEYS[localAxisAlong(r, ax.along)]])
@@ -264,7 +277,7 @@ function probeRotation(along: Axis, normal: Axis): [number, number, number] {
 // ── Refusals ─────────────────────────────────────────────────────────────────
 // About the opening, named in “quotes”; the evaluator adds the panel that fills it.
 
-function missed(o: Opening, m: AnchorMiss): RuleError {
+function missed(model: Model, o: Opening, m: AnchorMiss): RuleError {
   const opening = `The opening “${o.name}”`
   switch (m.miss) {
     case 'no_piece':
@@ -287,6 +300,14 @@ function missed(o: Opening, m: AnchorMiss): RuleError {
           `${opening} is bounded by ${m.other.name}, which is turned off square. Make ${m.other.name} square ` +
           `to the piece (rotation in multiples of 90°), or bound the opening by other parts.`,
       }
+    case 'off_plane': {
+      const other = model.openings.find((x) => x.id === m.opening)?.name ?? m.opening
+      return {
+        code: 'RULE_UNKNOWN_ANCHOR',
+        boards: [],
+        msg: `${opening} is bounded by ${other} across its plane, but an opening has no depth: bound it by parts or blocks.`,
+      }
+    }
   }
 }
 

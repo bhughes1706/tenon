@@ -148,11 +148,12 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
   return { ok: true, errors: [], warnings: [], ops: parsed, rule_errors: ruleErrors }
 }
 
-// The same refusal before and after a batch: same code, about the same boards, joints and numbers
-// (its words may change — renaming a part rewords it). Counted, so a second refusal of the same kind
-// on the same part is still new.
+// The same refusal before and after a batch: same code, about the same boards, joints, numbers and
+// blocks (its words may change — renaming a part rewords it). Counted, so a second refusal of the
+// same kind on the same part is still new.
 const ruleErrorKey = (e: RuleError): string =>
-  `${e.code}|${[...(e.boards ?? [])].sort().join(',')}|${[...(e.joints ?? [])].sort().join(',')}|${[...(e.numbers ?? [])].sort().join(',')}`
+  `${e.code}|${[...(e.boards ?? [])].sort().join(',')}|${[...(e.joints ?? [])].sort().join(',')}|${[...(e.numbers ?? [])].sort().join(',')}` +
+  (e.blocks?.length ? `|${[...e.blocks].sort().join(',')}` : '')
 
 function splitByBefore(after: RuleError[], before: RuleError[]): { fresh: RuleError[]; had: RuleError[] } {
   const left = new Map<string, number>()

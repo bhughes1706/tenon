@@ -15,6 +15,8 @@ import type { Block, FrameBlock, Section, Split } from './schema.js'
 import { glassCornerJoints, sectionPlaces, wellShaped, type SectionBounds } from './frame.js'
 import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
+import { boxAnchors, boxExprs } from '../blockBoxes.js'
+import { namesIn } from '../numberRules.js'
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -80,6 +82,7 @@ function problems(model: Model, was: Model): string[] {
     for (const id of namedBoards(block)) board(id)
     for (const id of usesOf(block)) uses.set(id, (uses.get(id) ?? 0) + 1)
     if (block.type === 'frame') sectionProblems(block, { boards, opening, number, out })
+    boxProblems(model, block, { boards, numbers, out })
   }
 
   for (const [id, n] of uses) {
@@ -145,6 +148,33 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
   }
 }
 
+// A block's own box (rules/blockBoxes.ts): what its rules are set against must be in the piece (and
+// a board not a copy the rules made), and the numbers they read the piece's.
+function boxProblems(
+  model: Model,
+  block: Block,
+  { boards, numbers, out }: { boards: Map<string, Board>; numbers: Set<string>; out: string[] },
+): void {
+  for (const { of } of boxAnchors(block.box)) {
+    if (of === 'piece') continue
+    const here = of.startsWith('blk_')
+      ? (model.blocks ?? []).some((b) => b.id === of)
+      : of.startsWith('opn_')
+        ? model.openings.some((o) => o.id === of)
+        : boards.has(of)
+    const copy = boards.get(of)?.generated
+    if (copy) {
+      const source = boards.get(copy.from)?.name ?? copy.from
+      out.push(`${block.name}'s box is set against ${boards.get(of)!.name}, a copy the rules made. Set it against ${source} instead.`)
+    } else if (!here) {
+      out.push(`${block.name}'s box is set against ${of}, which isn't in the piece.`)
+    }
+  }
+  for (const name of new Set(boxExprs(block.box).flatMap((e) => namesIn(e)))) {
+    if (!numbers.has(name)) out.push(`${block.name}'s box reads ${name}, but the piece has no number named ${name}.`)
+  }
+}
+
 // ── Dividers fixed to their sections ─────────────────────────────────────────
 
 const faces = (from: Anchor, to: Anchor, lo: string, hi: string): boolean =>
@@ -189,6 +219,8 @@ function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map
 // (unevaluated). Refused when a block:
 //   - names a board, opening or number the piece lacks, or a copy the rules made of a board, or a
 //     block id or section id twice;
+//   - has a box set against a board, block or opening the piece lacks (or a copy), or reading a
+//     number it lacks;
 //   - uses one board twice, in one block or across blocks;
 //   - has a section that is split and filled, or neither;
 //   - has a split without one more section than dividers, or a set position on several dividers;

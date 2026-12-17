@@ -153,7 +153,16 @@ const renamedOf = (m: Model, given: Map<string, string>): string[] =>
   m.boards.filter((b) => given.has(b.id) && b.name !== given.get(b.id)).map((b) => b.id)
 
 function slabBlock(m: Model, slab: Board): SlabBlock {
-  return { id: BLOCK, type: 'slab', name: m.name, box: { kind: 'piece' }, parts: { slab: slab.id }, renamed: renamedOf(m, new Map([[slab.id, 'Door']])) }
+  return {
+    id: BLOCK,
+    type: 'slab',
+    name: m.name,
+    box: { kind: 'piece' },
+    parent: null,
+    shares: null,
+    parts: { slab: slab.id },
+    renamed: renamedOf(m, new Map([[slab.id, 'Door']])),
+  }
 }
 
 // A frame door's block, its boards and openings rewritten in `m` as the block form has them; null
@@ -188,6 +197,8 @@ function frameDoorBlock(m: Model): FrameBlock | null {
     type: 'frame',
     name: m.name,
     box: { kind: 'piece' },
+    parent: null,
+    shares: null,
     parts: { stile_l: stileL.id, stile_r: stileR.id, rail_top: top.id, rail_bottom: bottom.id },
     root,
     renamed: renamedOf(m, given),

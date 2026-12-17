@@ -1,8 +1,10 @@
 export * from './schema.js'
-export { isLinkPath, applyLinks } from './links.js'
+export { isLinkPath, applyLinks, linkTarget } from './links.js'
 export {
+  NumberExprSchema,
   NumberRuleSchema,
   NumberSourceSchema,
+  evalExpr,
   evalNumberRule,
   resolveNumberRules,
   ruleText,
@@ -23,6 +25,7 @@ export {
   type RuleResult,
 } from './evaluate.js'
 export { resolveOpenings, type ResolvedOpening } from './openings.js'
+export { blockBoxes, boxSizeFromNumbers, type Box3 } from './blockBoxes.js'
 export { tenonsMeet } from './tenons.js'
 export { divideLayout, type DivideLayout, type DivideProblem } from './divide.js'
 // The op types (RuleOp, SetNumberOp, …) are exported with the rest of the ops from ops.ts.

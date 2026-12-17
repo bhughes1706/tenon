@@ -13,7 +13,8 @@
 
 import { z } from 'zod'
 import { idSchema } from '../../ids.js'
-import { NamedNumberSchema, SpacingSchema } from '../schema.js'
+import { AnchorSchema, NamedNumberSchema, SpacingSchema } from '../schema.js'
+import { NumberExprSchema } from '../numberRules.js'
 
 const board = idSchema('brd_')
 const numberName = NamedNumberSchema.shape.name
@@ -92,15 +93,65 @@ export const SectionSchema: z.ZodType<Section> = z
 
 // ── Block ────────────────────────────────────────────────────────────────────
 
-// The box a block takes up. In build 1 it is always the whole piece; the field is here so a
-// block can take part of one later (a door in a cabinet).
-const BoxSchema = z.object({ kind: z.literal('piece') }).strict()
+// The box a block takes up (rules/blockBoxes.ts works it out): the whole piece, or one rule per
+// world axis measuring it from the piece, a board, another block or an opening. Offsets, extends,
+// sizes and clears are number expressions (rules/numberRules.ts), so they can be negative.
+//   span    — from `from` to `to`, grown outward by `extend[0]` at its min end and `extend[1]` at its
+//             max end (negative: shrunk).
+//   at      — its `mine` edge on `to` plus `offset`, `size` long.
+//   longest — its `mine` edge on `to`, as long as the longest of `lengths` that fits between `to`
+//             and `room_to` less `clear` (a drawer box's slide); with no lengths, the whole room.
+// A box no larger than 0 on an axis, or a `longest` with no length that fits, is refused when it is
+// evaluated, in words.
+const LENGTHS_MESSAGE = 'the lengths run from the shortest up, each longer than the one before it'
+export const BoxAxisSchema = z.discriminatedUnion('rule', [
+  z
+    .object({
+      rule: z.literal('span'),
+      from: AnchorSchema,
+      to: AnchorSchema,
+      extend: z.tuple([NumberExprSchema, NumberExprSchema]).default([0, 0]),
+    })
+    .strict(),
+  z
+    .object({
+      rule: z.literal('at'),
+      mine: z.enum(['min', 'max', 'mid']),
+      to: AnchorSchema,
+      offset: NumberExprSchema.default(0),
+      size: NumberExprSchema,
+    })
+    .strict(),
+  z
+    .object({
+      rule: z.literal('longest'),
+      mine: z.enum(['min', 'max']),
+      to: AnchorSchema,
+      room_to: AnchorSchema,
+      clear: NumberExprSchema.default(0),
+      lengths: z
+        .array(z.number().finite().positive())
+        .refine((ls) => ls.every((l, k) => k === 0 || l > ls[k - 1]), { message: LENGTHS_MESSAGE }),
+    })
+    .strict(),
+])
+export type BoxAxis = z.infer<typeof BoxAxisSchema>
+
+export const BlockBoxSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('piece') }).strict(),
+  z.object({ kind: z.literal('axes'), x: BoxAxisSchema, y: BoxAxisSchema, z: BoxAxisSchema }).strict(),
+])
+export type BlockBox = z.infer<typeof BlockBoxSchema>
 
 // `renamed` lists the boards whose names Brian chose, which the layout edits then leave alone.
+// `parent` is the block it sits in (null: the piece); `shares` is the block whose numbers it reads,
+// having none of its own (a pair's second door). A stored block has neither, and its box is the piece.
 const blockBase = {
   id: idSchema('blk_'),
   name: z.string(),
-  box: BoxSchema,
+  box: BlockBoxSchema.default({ kind: 'piece' }),
+  parent: idSchema('blk_').nullable().default(null),
+  shares: idSchema('blk_').nullable().default(null),
   renamed: z.array(board).default([]),
 }
 

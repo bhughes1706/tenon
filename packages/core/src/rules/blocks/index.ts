@@ -1,9 +1,13 @@
 export {
+  BoxAxisSchema,
+  BlockBoxSchema,
   FillSchema,
   SplitSpacingSchema,
   SplitSchema,
   SectionSchema,
   BlockSchema,
+  type BoxAxis,
+  type BlockBox,
   type Fill,
   type SplitSpacing,
   type Split,

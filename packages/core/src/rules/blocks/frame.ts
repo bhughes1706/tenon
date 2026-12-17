@@ -212,7 +212,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
       name: 'Right stile',
       dims: { l: startSize(h), w: startSize(n.stile_w), t: startSize(t) },
       transform: { pos: [0, 0, 0], rot: UPRIGHT },
-      place: { kind: 'mirror', of: stileL, axis: 'x' },
+      place: { kind: 'mirror', of: stileL, axis: 'x', about: null },
     }),
   ]
   const rails: BoardInput[] = [
@@ -271,6 +271,8 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
     type: 'frame',
     name: spec.name,
     box: { kind: 'piece' },
+    parent: null,
+    shares: null,
     parts: { stile_l: stileL, stile_r: stileR, rail_top: railTop, rail_bottom: railBottom },
     root: { id: sec, split: null, fill: { kind: 'panel', board: panel, opening } },
     renamed: [],
@@ -318,7 +320,10 @@ export function makeSlabDoorOps(
         place: { kind: 'axes', x: whole, y: whole, z: whole },
       }),
     },
-    { op: 'set_block', block: { id: blk, type: 'slab', name: spec.name, box: { kind: 'piece' }, parts: { slab }, renamed: [] } },
+    {
+      op: 'set_block',
+      block: { id: blk, type: 'slab', name: spec.name, box: { kind: 'piece' }, parent: null, shares: null, parts: { slab }, renamed: [] },
+    },
   ]
 }
 

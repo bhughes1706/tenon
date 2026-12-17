@@ -121,7 +121,7 @@ describe('makeFrameDoorOps', () => {
     ])
     const added = ops.flatMap((o) => (o.op === 'add_board' ? [o.board] : []))
     expect(added.map((b) => b.name)).toEqual(['Left stile', 'Right stile', 'Top rail', 'Bottom rail', 'Panel'])
-    expect(added[1].place).toEqual({ kind: 'mirror', of: added[0].id, axis: 'x' })
+    expect(added[1].place).toEqual({ kind: 'mirror', of: added[0].id, axis: 'x', about: null })
     // The rails are grooved on their inner edge, the stile on the edge that faces in.
     expect(added.slice(0, 4).map((b) => b.edge_grooves.map((g) => g.edge))).toEqual([['bottom'], [], ['bottom'], ['top']])
     // The panel's grain runs along its longer side (up this door), its cut-at from How I build.
@@ -146,6 +146,8 @@ describe('makeFrameDoorOps', () => {
       type: 'frame',
       name: 'Shaker cabinet door',
       box: { kind: 'piece' },
+      parent: null,
+      shares: null,
       parts: { stile_l: 'brd_shaker_1', stile_r: 'brd_shaker_2', rail_top: 'brd_shaker_3', rail_bottom: 'brd_shaker_4' },
       root: { id: 'sec_shaker_1', split: null, fill: { kind: 'panel', board: 'brd_shaker_5', opening: 'opn_shaker_1' } },
       renamed: [],
@@ -180,7 +182,7 @@ describe('makeFrameDoorOps', () => {
     expect(rows(m)).toEqual(rows(legacy))
     expect(m.boards.map((b) => [b.name, b.dims, b.transform, b.glue_up])).toEqual(legacy.boards.map((b) => [b.name, b.dims, b.transform, b.glue_up]))
     expect(m.blocks).toEqual([
-      { id: 'blk_slab_1', type: 'slab', name: 'Slab door', box: { kind: 'piece' }, parts: { slab: 'brd_slab_1' }, renamed: [] },
+      { id: 'blk_slab_1', type: 'slab', name: 'Slab door', box: { kind: 'piece' }, parent: null, shares: null, parts: { slab: 'brd_slab_1' }, renamed: [] },
     ])
     expect(frameBlock(m)).toBeNull()
     expect(partRoles(m.blocks[0]).size).toBe(0)

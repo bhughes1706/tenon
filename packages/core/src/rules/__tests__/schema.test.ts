@@ -62,7 +62,7 @@ describe('rules schema', () => {
 
     // a board carries one of them, and a rule on one axis cannot be the wrong shape
     expect(BoardSchema.parse({ ...BOARD_A, place: { kind: 'mirror', of: 'brd_B', axis: 'z' } }).place).toEqual({
-      kind: 'mirror', of: 'brd_B', axis: 'z',
+      kind: 'mirror', of: 'brd_B', axis: 'z', about: null,
     })
     expect(AxisRuleSchema.safeParse({ rule: 'span', from: piece() }).success).toBe(false)
   })

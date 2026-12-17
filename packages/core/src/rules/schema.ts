@@ -11,15 +11,17 @@ import { NumberRuleSchema, NumberSourceSchema } from './numberRules.js'
 
 // ── Anchors and axis rules ───────────────────────────────────────────────────
 
-// A world-axis coordinate of a board's extent, or of the piece's outside box, or of a block's box
-// (the piece's box, in build 1): the `min` end, the `max` end or the middle of that board on the
-// axis the rule is written for.
+// A world-axis coordinate of a board's extent, of the piece's outside box, of a block's own box
+// (rules/blockBoxes.ts; the piece's, for a block whose box is the piece) or of a rect opening on
+// its plane: the `min` end, the `max` end or the middle of it on the axis the rule is written for.
 export const AnchorSchema = z
   .object({
     of: z
       .string()
-      .refine((v) => v === 'piece' || /^(brd|blk)_[A-Za-z0-9_-]+$/.test(v), {
-        message: "must be 'piece' (the outside box), the id of a board, starting with 'brd_', or the id of a block, starting with 'blk_'",
+      .refine((v) => v === 'piece' || /^(brd|blk|opn)_[A-Za-z0-9_-]+$/.test(v), {
+        message:
+          "must be 'piece' (the outside box), the id of a board, starting with 'brd_', the id of a block, " +
+          "starting with 'blk_', or the id of an opening, starting with 'opn_'",
       }),
     at: z.enum(['min', 'max', 'mid']),
   })
@@ -109,9 +111,18 @@ export type AxisRule = z.infer<typeof AxisRuleSchema>
 
 // ── Placement ────────────────────────────────────────────────────────────────
 
+// A mirror reflects its source across the middle of `about`'s box on `axis`, or the piece's when
+// `about` is null.
 export const PlacementSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('axes'), x: AxisRuleSchema, y: AxisRuleSchema, z: AxisRuleSchema }).strict(),
-  z.object({ kind: z.literal('mirror'), of: idSchema('brd_'), axis: z.enum(['x', 'y', 'z']) }).strict(),
+  z
+    .object({
+      kind: z.literal('mirror'),
+      of: idSchema('brd_'),
+      axis: z.enum(['x', 'y', 'z']),
+      about: idSchema('blk_').nullable().default(null),
+    })
+    .strict(),
   // `across` is the rule for the axis normal to the opening; omitted, the board sits on the
   // frame's groove (Task 6).
   z
@@ -192,8 +203,13 @@ export const PieceSchema = z
   .strict()
 export type Piece = z.infer<typeof PieceSchema>
 
+// The named number a field follows; `-name` sets the field to the number's negative (rules/links.ts).
+export const LinkNameSchema = z
+  .string()
+  .regex(/^-?[a-z][a-z0-9_]*$/, `${NUMBER_NAME_MESSAGE}, or its negative with a '-' in front (-base_setback)`)
+
 // Field path → the named number that drives it.
-export const LinksSchema = z.record(z.string().min(1), numberName)
+export const LinksSchema = z.record(z.string().min(1), LinkNameSchema)
 export type Links = z.infer<typeof LinksSchema>
 
 // ── Generated copies ─────────────────────────────────────────────────────────
