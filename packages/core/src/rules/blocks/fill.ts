@@ -16,7 +16,6 @@ import type { Model } from '../../model.js'
 import type { Op } from '../../ops.js'
 import type { ShopDefaults } from '../../shop.js'
 import { evalNumberRule, type NumberExpr, type NumberRule } from '../numberRules.js'
-import { findNumber } from '../scope.js'
 import type { AxisRule, NamedNumber, OpeningRabbet } from '../schema.js'
 import {
   FLAT,
@@ -34,7 +33,7 @@ import {
 import { withNames } from './names.js'
 import type { Fill } from './schema.js'
 import { onFrame, openBlock, type FrameLaid } from './kits.js'
-import { GLASS_NUMBERS, clearOps, dropUnused, fillSection, keptNames, numberValue, openingSize, ownedNumbers } from './split.js'
+import { GLASS_NUMBERS, clearOps, dropUnused, fillSection, keptNames, numberOwner, numberValue, openingSize, ownedNumbers, ownsNumber } from './split.js'
 import { isFaceFrame } from './tree.js'
 
 export type GlassHeld = Extract<Fill, { kind: 'glass' }>['held']
@@ -68,22 +67,23 @@ const READS: Record<GlassHeld, readonly GlassNumber[]> = {
   in_groove: ['glass_t', 'glass_clear', 'glass_seat'],
 }
 
-// The glass numbers a way reads that the door lacks (in its block's scope), made door-wide (owned by
-// the block), and the value each number will have (NaN where the rules won't take it: validateOps
-// refuses that batch).
+// The glass numbers a way reads that the door lacks (in its own scope: split.ts ownsNumber), made
+// door-wide (owned by the block that owns its numbers: numberOwner), and the value each number will
+// have (NaN where the rules won't take it: validateOps refuses that batch).
 function glassNumbers(door: FrameLaid, held: GlassHeld): { ops: Op[]; value: (name: GlassNumber) => number } {
   const blk = door.block.id
+  const owner = numberOwner(door.model, blk)
   const numbers: NamedNumber[] = [...(door.model.piece?.numbers ?? [])]
   const scratch: Model = { ...door.model, piece: door.model.piece && { ...door.model.piece, numbers } }
   const ops: Op[] = []
   for (const name of READS[held]) {
-    if (findNumber(scratch, blk, name)) continue
+    if (ownsNumber(scratch, blk, name)) continue
     const { label, from } = GLASS[name]
     const start = from(door.shop)
-    const made = { op: 'set_number', name, label, group: 'Panels', block: blk } as const
+    const made = { op: 'set_number', name, label, group: 'Panels', block: owner } as const
     ops.push(typeof start === 'number' ? { ...made, value: start, source: 'how_i_build' } : { ...made, rule: start, source: 'block' })
     const value = typeof start === 'number' ? start : evalNumberRule(start, scratch, blk)
-    numbers.push({ name, label, value: typeof value === 'number' ? value : NaN, rule: null, follows: true, block: blk, source: null })
+    numbers.push({ name, label, value: typeof value === 'number' ? value : NaN, rule: null, follows: true, block: owner, source: null })
   }
   return { ops, value: (name) => numberValue(scratch, blk, name) }
 }

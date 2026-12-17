@@ -20,7 +20,7 @@ import { face, nestsIn, randomIds, replaceSection, rowOf, type IdMaker, type Sec
 import { positionLabel, withNames } from './names.js'
 import type { Section, Split } from './schema.js'
 import { openBlock, type Laid } from './kits.js'
-import { acrossBounds, dropUnused, freeK, keptNames, numberValue, ownedNumbers, splitOps, type Num } from './split.js'
+import { acrossBounds, dropUnused, freeK, keptNames, numberOwner, numberValue, ownedNumbers, splitOps, type Num } from './split.js'
 import { findNumber } from '../scope.js'
 
 type Dir = Split['dir']
@@ -124,7 +124,7 @@ export function positionDivider(
   const [lowSpacing, highSpacing] = spacings
   const group = door.block.type === 'case' ? 'Case' : 'Frame'
   const ops: Op[] = [
-    { op: 'set_number', name: pos, value: centre, label: positionLabel(board.name, dir), group, block: blockId, source: 'piece' },
+    { op: 'set_number', name: pos, value: centre, label: positionLabel(board.name, dir), group, block: numberOwner(model, blockId), source: 'piece' },
     ...placeAcross(door, dividerId, dir, { rule: 'at', mine: 'mid', to: face(blockId, 'min'), offset: centre }),
     { op: 'set_links', target: dividerId, links: { [`place.${axisOf(dir)}.offset`]: pos } },
     ...low.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, low.length, lo, dividerId, lowSpacing))),

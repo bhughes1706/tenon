@@ -324,6 +324,37 @@ describe('a pair, a fixed front and nothing', () => {
     expect(ruleErrors(m)).toEqual([])
   })
 
+  it("splitting the right door of a pair makes its numbers the left door's, which both doors read", () => {
+    const w = cabinet(W3030, 'w3030')
+    const root = faceFrameOf(w.m).root.id
+    const m = edit(w.m, setOpeningFill(w.m, w.ffId, root, { kind: 'pair' }, sources, shop, w.ids))
+    const fill = fillOf(m, w.ffId, root)
+    if (fill.kind !== 'pair') throw new Error('not a pair')
+    const [left, right] = fill.blocks
+    const ownedByLeft = numbersOwnedBy(m, left).length
+
+    // A middle rail in the right door: its width is the left door's, following the left door's stile.
+    const railed = edit(m, splitSection(m, right, frameOf(m, right).root.id, 'rails', 1, shop, w.ids))
+    expect(numbersOwnedBy(railed, right)).toEqual([])
+    expect(number(railed, left, 'mid_rail_w')).toMatchObject({ value: 2.25, rule: { expr: { n: 'stile_w' } } })
+    expect(number(railed, w.ffId, 'mid_rail_w')).toBeUndefined()
+    // A mullion in its lower panel: the mullion width is the left door's too.
+    const lower = sectionAt(frameOf(railed, right), 0).id
+    const both = edit(railed, splitSection(railed, right, lower, 'mullions', 1, shop, w.ids))
+    expect(numbersOwnedBy(both, right)).toEqual([])
+    expect(numbersOwnedBy(both, left).map((n) => n.name)).toEqual(expect.arrayContaining(['mid_rail_w', 'div_w_1']))
+    expect(numbersOwnedBy(both, left)).toHaveLength(ownedByLeft + 2)
+
+    // The left door's rails split with that same width; changing it changes both doors' middle rails.
+    const pair = edit(both, splitSection(both, left, frameOf(both, left).root.id, 'rails', 1, shop, w.ids))
+    expect(numbersOwnedBy(pair, left)).toHaveLength(ownedByLeft + 2)
+    const rails = [left, right].map((d) => frameOf(pair, d).root.split!.dividers[0])
+    const wider = edit(pair, withNames(pair, [{ op: 'set_number', name: 'mid_rail_w', block: left, value: 3 }], w.ids))
+    expect(rails.map((id) => board(wider, id).dims.w)).toEqual([3, 3])
+    expect(numbersOwnedBy(wider, right)).toEqual([])
+    expect(ruleErrors(wider)).toEqual([])
+  })
+
   it('a fixed front', () => {
     const c = b18()
     const m = edit(c.m, setOpeningFill(c.m, c.ffId, c.upper, { kind: 'fixed' }, sources, shop, c.ids))

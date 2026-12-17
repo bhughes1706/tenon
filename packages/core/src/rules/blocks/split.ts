@@ -51,17 +51,17 @@ export type Door = {
 // block's edits read the block's scope.
 export const numberValue = (model: Model, scope: Scope, name: string): number => findNumber(model, scope, name)?.value ?? NaN
 export const hasNumber = (model: Model, scope: Scope, name: string): boolean => findNumber(model, scope, name) !== undefined
-// Whether the number `name` block `blockId` reads is its own: its block's, its partner's (a pair's
-// second door reads the first's), or for a block in no other block the piece's (a stored door's
-// numbers are the piece's). A number of a block it sits in (a face frame's, for a door in its opening)
-// isn't: a number an edit makes when the block lacks it is made in the block's own scope rather than
-// read from there, so the door's middle rail never follows the face frame's.
+// A block's own numbers are the ones it owns and the ones of the block it shares numbers with (a
+// pair's second door reads the first's, and owns none); not its parents' (a face frame's, for a door
+// in its opening), nor the piece's. A number an edit makes when the block lacks it (a middle rail
+// width, a divider's width or tenon, a set position, the glass numbers) is used when the block's own
+// scope has it, and is otherwise made in the block that owns its numbers: numberOwner, the block it
+// shares numbers with, else the block itself. So a door's middle rail never follows the face
+// frame's, and a pair's second door never comes to own a number.
+export const numberOwner = (model: Model, blockId: string): string => blockById(model, blockId)?.shares ?? blockId
 export function ownsNumber(model: Model, blockId: string, name: string): boolean {
-  const n = findNumber(model, blockId, name)
-  const block = blockById(model, blockId)
-  if (!n || !block) return false
-  const owner = n.block ?? null
-  return owner === blockId || (owner !== null && owner === block.shares) || (owner === null && !block.parent)
+  const owners = new Set([blockId, numberOwner(model, blockId)])
+  return (model.piece?.numbers ?? []).some((n) => n.name === name && n.block != null && owners.has(n.block))
 }
 export const withWords = (text: string, words: string): string => (words ? `${text}, ${words}` : text)
 
@@ -89,13 +89,14 @@ export function freeK(model: Model, scope: Scope, taken: ReadonlySet<string> = n
   return k
 }
 
-// A number the block makes, owned by it, its value as its rule gives it in the block's scope.
+// A number the block makes, owned by the block that owns its numbers (numberOwner), its value as its
+// rule gives it in the block's scope.
 export function makeNumber(door: Door, name: string, rule: NumberRule, label: string, group: string, source: 'piece' | 'how_i_build' | 'block'): Num {
   const value = evalNumberRule(rule, door.model, door.block.id)
   return {
     name,
     value: typeof value === 'number' ? value : NaN,
-    make: { op: 'set_number', name, rule, label, group, block: door.block.id, source },
+    make: { op: 'set_number', name, rule, label, group, block: numberOwner(door.model, door.block.id), source },
   }
 }
 
