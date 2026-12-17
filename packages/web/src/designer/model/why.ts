@@ -378,10 +378,10 @@ function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
 // The opening just below a divider whose split is spaced other than evenly, as what the spacing is,
 // not as the even share it isn't: the dividers' own `divide` rule says how, and the engine's layout
 // (divideLayout) gives the size. With a graduated step the openings are the even share plus the step
-// for each opening they are from the middle of the row: with an odd number of openings (an even
-// number of dividers) the middle one is an opening and is the even share, so it reads as it; with an
-// even number there is no middle opening, the even share lies between the two middle ones, and each
-// opening is a number of half steps from there.
+// for each step they are from the middle of the row: with an even number of dividers (an odd number
+// of openings) the middle opening is the even share, so it reads as it, and the others are whole
+// steps from it; with an odd number there is a middle divider, not a middle opening, the even share
+// sits at that divider, and each opening is half a step, then one and a half, and so on, from it.
 //   step     — the even share, and the step for each opening this one is from the middle;
 //   ratio    — what the openings share, this opening's power of the ratio over all of them added;
 //   openings — the size set for it, or, for the one left over, what the sizes set leave.
@@ -411,18 +411,11 @@ function spacedOpening(ctx: Ctx, ax: AxisExplain, b: Board, rule: Extract<AxisRu
   const even: Why = { title: 'Even share of the room', result: evenShare, unit: 'in', tokens: [...room, op('÷'), gaps] }
   const share = follows(evenShare, 'even share', even)
   const step = spacing.step ?? 0
-  const half = 2 * j - rule.count // half steps from the middle of the row: whole, and odd when there is no middle opening
-  if (half === 0 || step === 0) return { result, tokens: [share] }
-  const sign = op(half > 0 ? '+' : '−')
-  const far = Math.abs(half)
-  if (rule.count % 2 === 0) {
-    const steps = far / 2 // whole: the middle opening is there
-    return { result, tokens: [share, sign, konst(step, 'step', 'in'), op('×'), konst(steps, `${steps === 1 ? 'step' : 'steps'} from the middle opening`)] }
-  }
-  return {
-    result,
-    tokens: [share, sign, konst(step, 'step', 'in'), op('×'), konst(far, `half ${far === 1 ? 'step' : 'steps'} from the middle of the row`), op('÷'), konst(2)],
-  }
+  const away = j - rule.count / 2 // steps from the middle of the row: whole with a middle opening, else 0.5, 1.5, …
+  if (away === 0 || step === 0) return { result, tokens: [share] }
+  const steps = Math.abs(away)
+  const where = rule.count % 2 === 0 ? `${steps === 1 ? 'step' : 'steps'} from the middle opening` : 'steps from the middle divider'
+  return { result, tokens: [share, op(away > 0 ? '+' : '−'), konst(step, 'step', 'in'), op('×'), konst(steps, where)] }
 }
 
 // ── Trees ───────────────────────────────────────────────────────────────────
