@@ -18,7 +18,7 @@ import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, Gla
 import { groupOf, partNoun } from './door.js'
 import type { Door, DoorRail, RailWhich } from './door.js'
 import { inT } from './inches.js'
-import { bandWidth, boardEnds, entriesInto, grooveOf, haunchDepth, isLooseRow, isMortised, mortiseSpec } from './joinery.js'
+import { bandWidth, boardEnds, endNames, entriesInto, grooveOf, haunchDepth, isLooseRow, isMortised } from './joinery.js'
 import type { BoardEnd, RailEnd } from './joinery.js'
 
 export interface CutRowView {
@@ -290,7 +290,9 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
       continue
     }
     if (part?.role === 'stile') {
-      add({ ...draft, key: 'stiles', kind: 'stiles', glazing: { ...NO_GLAZING, rabbets: glazing.rabbets } })
+      // each stile's mortises are the tenons that go into it: a stile mortised otherwise is a row of its own
+      const joints = { ...NO_JOINTS, mortises: mortiseNotes(ctx, door, board) }
+      add({ ...draft, key: 'stiles', kind: 'stiles', glazing: { ...NO_GLAZING, rabbets: glazing.rabbets }, joints })
     } else if (group) {
       const ends = boardEnds(ctx.model, door, group, board)
       const joints = { ...NO_JOINTS, ends: ends && endsNote(group, ends), mortises: mortiseNotes(ctx, door, board) }
@@ -372,14 +374,12 @@ function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): Cu
     case 'stiles': {
       const stile = door.stileL ? door.partById[door.stileL]?.board : undefined
       const groove = grooveOf(stile)
-      const mortise = mortiseSpec(ctx.model, door)
-      const deep = mortise?.through ? 'through' : `${inT(mortise?.depth ?? 0)} deep`
       return {
         ...base,
         warn: null,
         notes: [
           ...(groove ? [`Groove ${inT(groove.width)} wide, ${inT(groove.depth)} deep on the inside edge`] : []),
-          ...(mortise ? [`Mortises ${inT(mortise.width)} wide, ${deep}; see the stile layout below`] : []),
+          ...d.joints.mortises,
           ...rabbetNotes(d.glazing.rabbets),
           ...shaped,
         ],
@@ -457,7 +457,7 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 // What is cut on one end, from the engine's layout of that end's own joint, in words that begin
 // lower-case ("tenon 4″ wide, 3″ long, 1/2″ thick"). An end with no layout (a butt joint, or one the
 // engine can't lay out) is square.
-function endWords(end: RailEnd | null): string {
+export function endWords(end: RailEnd | null): string {
   if (!end) return 'square, for a butt joint'
   const { lay } = end
   const thick = inT(lay.tenonThk)
@@ -490,8 +490,7 @@ function eachEnd(end: RailEnd | null): string {
 function endsNote(group: DoorRail, [low, high]: [BoardEnd, BoardEnd]): string {
   const [lo, hi] = [endWords(low.end), endWords(high.end)]
   if (lo === hi) return eachEnd(low.end)
-  const into = [partNoun(low.into), partNoun(high.into)]
-  const [loName, hiName] = into[0] !== into[1] ? into : group.dir === 'rails' ? ['left', 'right'] : ['bottom', 'top']
+  const [loName, hiName] = endNames(group, [low, high])
   return `At the ${loName} end, ${lo}; at the ${hiName} end, ${hi}`
 }
 

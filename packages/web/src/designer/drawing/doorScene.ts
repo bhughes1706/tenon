@@ -19,8 +19,8 @@ import { hardwareBox, worldOBB } from '@tenon/core'
 import type { Board, Model, Vec3 } from '@tenon/core'
 import { groupOf } from '../model/door.js'
 import type { Door, DoorPart, DoorRail } from '../model/door.js'
-import { haunchDepth, railEnd } from '../model/joinery.js'
-import type { RailEnd } from '../model/joinery.js'
+import { boardEnds, haunchDepth } from '../model/joinery.js'
+import type { BoardEnd, RailEnd } from '../model/joinery.js'
 import { LOOSE_RGB, METAL_RGB, PICK_RGB, panelRgb, woodRgb } from './paint.js'
 import { boxEdges, boxFaces, mix, nearestAxis, prismFaces, shade, showsTo } from './projection.js'
 import type { Cam, Face, RGB, Shape } from './projection.js'
@@ -156,10 +156,16 @@ function bodies(model: Model, door: Door): Map<string, Box> {
 // The groups of rails across the door: their tenons are the ones drawn pulled apart.
 const railGroups = (door: Door): DoorRail[] => door.groups.filter((g) => g.dir === 'rails')
 
-// How far each part moves when the door is pulled apart (digest §2.7).
+// Both ends of every rail running across the door, each laid out from its own joint.
+const railEnds = (model: Model, door: Door): BoardEnd[] =>
+  railGroups(door).flatMap((r) => r.ids.flatMap((id) => boardEnds(model, door, r, id) ?? []))
+
+// How far each part moves when the door is pulled apart (digest §2.7): the stiles clear the deepest
+// tenon that goes into a stile, whichever end of whichever rail it is.
 export function apartOffsets(model: Model, door: Door, apart: boolean): (p: DoorPart) => Vec3 {
   if (!apart || door.kind !== 'frame') return () => ZERO
-  const deepest = Math.max(0, ...railGroups(door).map((r) => railEnd(model, door, r)?.lay.depth ?? 0))
+  const intoStile = railEnds(model, door).filter((e) => e.into?.role === 'stile')
+  const deepest = Math.max(0, ...intoStile.map((e) => e.end?.lay.depth ?? 0))
   const dx = deepest + APART_GAP
   const dz = door.size[2] + APART_GAP
   return (p) => {
@@ -246,12 +252,18 @@ function glueDecals(part: string, board: Board, b: Box, rgb: RGB): Shape[] {
 
 // ── Tenons ──────────────────────────────────────────────────────────────────
 
-// The boxes a rail's ends carry, from the engine's layout of the rail (the right end is the
-// left's mirror): each tenon band as deep as the mortise, the haunch (and the stub between
-// double tenons) as long as the model says the haunch runs, all as thick as the tenon, centred
-// where rail and stile overlap. `b` is the rail as drawn: its ends are the shoulders. A loose
-// tenon runs as far back into the rail, unless pulled apart (it is glued into the rail first).
-function tenonBoxes(door: Door, end: RailEnd, b: Box, apart: boolean): (Box & { loose: boolean })[] {
+// The boxes a rail's ends carry, each end from the engine's layout of its own joint (a rail from a
+// stile into a mullion has the door's tenon at one end and the shorter divider tenon at the other):
+// each tenon band as deep as the mortise, the haunch (and the stub between double tenons) as long as
+// the model says the haunch runs, all as thick as the tenon, centred where the rail and the part it
+// goes into overlap. `b` is the rail as drawn: its ends are the shoulders. A loose tenon runs as far
+// back into the rail, unless pulled apart (it is glued into the rail first). A butt end has none.
+function tenonBoxes(door: Door, [low, high]: [BoardEnd, BoardEnd], b: Box, apart: boolean): (Box & { loose: boolean })[] {
+  return [...(low.end ? endBoxes(door, low.end, b, 'low', apart) : []), ...(high.end ? endBoxes(door, high.end, b, 'high', apart) : [])]
+}
+
+// The boxes one end carries: at the rail's left end (`low`) or its right.
+function endBoxes(door: Door, end: RailEnd, b: Box, side: 'low' | 'high', apart: boolean): (Box & { loose: boolean })[] {
   const { lay } = end
   const rail = door.partById[end.board.id]?.box ?? b
   const stile = door.partById[end.stile.id]?.box ?? rail
@@ -263,12 +275,11 @@ function tenonBoxes(door: Door, end: RailEnd, b: Box, apart: boolean): (Box & { 
     bands.push({ y: lay.haunchBand, len: hd })
     if (lay.gapBand) bands.push({ y: lay.gapBand, len: hd })
   }
-  return bands.flatMap(({ y, len }) => {
+  return bands.map(({ y, len }) => {
     const back = lay.loose && !apart ? len : 0
-    return [
-      { min: [b.min[0] - len, y[0], z[0]] as Vec3, max: [b.min[0] + back, y[1], z[1]] as Vec3, loose: lay.loose },
-      { min: [b.max[0] - back, y[0], z[0]] as Vec3, max: [b.max[0] + len, y[1], z[1]] as Vec3, loose: lay.loose },
-    ]
+    return side === 'low'
+      ? { min: [b.min[0] - len, y[0], z[0]] as Vec3, max: [b.min[0] + back, y[1], z[1]] as Vec3, loose: lay.loose }
+      : { min: [b.max[0] - back, y[0], z[0]] as Vec3, max: [b.max[0] + len, y[1], z[1]] as Vec3, loose: lay.loose }
   })
 }
 
@@ -279,11 +290,11 @@ function hiddenTenons(model: Model, door: Door, o: DoorDrawOpts, drawn: Map<stri
   const id = o.pick?.part
   if (o.apart || !id || door.partById[id]?.role !== 'rail') return []
   const rail = groupOf(door, id)
-  const end = rail && railEnd(model, door, rail, id)
+  const ends = rail && boardEnds(model, door, rail, id)
   const b = drawn.get(id)
-  if (!end || !b) return []
+  if (!ends || !b) return []
   const c = o.cam
-  const segs = tenonBoxes(door, end, b, false).flatMap((t) => (c ? facingEdges(t, c) : boxEdges(t.min, t.max)))
+  const segs = tenonBoxes(door, ends, b, false).flatMap((t) => (c ? facingEdges(t, c) : boxEdges(t.min, t.max)))
   const seen = new Set<string>()
   return segs.filter(([p, q]) => {
     const key = [p.join(','), q.join(',')].sort().join(' ')
@@ -327,11 +338,11 @@ export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing
   if (o.apart && door.kind === 'frame') {
     for (const rail of railGroups(door)) {
       for (const id of rail.ids) {
-        const end = railEnd(model, door, rail, id)
+        const ends = boardEnds(model, door, rail, id)
         const b = drawn.get(id)
-        if (!end || !b) continue
+        if (!ends || !b) continue
         const wood = woodRgb(door.partById[id].board.species)
-        tenonBoxes(door, end, b, true).forEach((t, i) => {
+        tenonBoxes(door, ends, b, true).forEach((t, i) => {
           shapes.push({
             id: `${id}:t${i}`,
             kind: t.loose ? 'loose' : 'tenon',

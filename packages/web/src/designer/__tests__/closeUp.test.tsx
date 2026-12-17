@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { removeSplit, seqIds, SHOP_DEFAULTS } from '@tenon/core'
+import { frameBlock, removeSplit, seqIds, SHOP_DEFAULTS, splitSection } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { readDoor } from '../model/door.js'
 import { haunchOps, haunchRefusal, jointKindOps, throughOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
-import { leaveCloseUp, unpick } from '../ui/transitions.js'
+import { leaveCloseUp, openJoint, unpick } from '../ui/transitions.js'
 import { change, starter } from './fixtures.js'
 import { renderScreen } from './harness.js'
 
@@ -543,6 +543,37 @@ describe('joint choices in the close-up (digest §2.17)', () => {
     await user.click(within(card()).getByRole('button', { name: 'Loose' }))
     expect(api.applyModelOps).toHaveBeenCalledTimes(calls) // the current kind: nothing sent
     expect(screenState().joint).toEqual(turned)
+  })
+})
+
+// Final review R64 and R67: the close-up shows a rail's left joint, and says what the right end is
+// from that end's own joint: "the same, mirrored" only when it is. Layout A on the pocket door (its
+// middle rails taken out, one mullion), then a rail in each column: each goes from a stile (the
+// door's 3″ tenon) into the mullion (the split's 2 3/8″ divider tenon).
+describe('the close-up says the right end from its own joint (R64, R67)', () => {
+  const BLOCK = 'blk_three_panel_1'
+  const columns = (m: Model): string[] => frameBlock(m)!.root.split!.sections.map((s) => s.id)
+  const nested = (): Model => {
+    const ids = seqIds('r67')
+    const m = pocket()
+    const one = change(m, removeSplit(m, BLOCK, MID))
+    const mulled = change(one, splitSection(one, BLOCK, MID, 'mullions', 1, SHOP_DEFAULTS, ids))
+    const left = change(mulled, splitSection(mulled, BLOCK, columns(mulled)[0], 'rails', 1, SHOP_DEFAULTS, ids))
+    return change(left, splitSection(left, BLOCK, columns(left)[1], 'rails', 1, SHOP_DEFAULTS, ids))
+  }
+
+  it('a rail between a stile and the mullion names its right end and what is cut there', async () => {
+    const m = nested()
+    const [leftKey, rightKey] = columns(m)
+    await open(m)
+    act(() => openJoint(leftKey))
+    expect(title()).toBe('Middle rail into the left stile')
+    expect(sub()).toBe('White oak, 1 3/4″ stock. Its right end goes into the mullion: tenon 4″ wide, 2 3/8″ long, 1/2″ thick.')
+    act(() => openJoint(rightKey))
+    expect(title()).toBe('Middle rail into the mullion')
+    expect(sub()).toBe('White oak, 1 3/4″ stock. Its right end goes into the stile: tenon 4″ wide, 3″ long, 1/2″ thick.')
+    act(() => openJoint('top'))
+    expect(sub()).toBe(SUB) // both ends into the stiles: the same, mirrored
   })
 })
 

@@ -7,12 +7,13 @@
 // Read-only (a phone): the title, the wood and "What you see"; no choices, and no hint about steppers.
 
 import type { Model } from '@tenon/core'
-import { sentence } from '../model/cutView.js'
-import { closeUpRail, enteredPart } from '../model/door.js'
+import { endWords, sentence } from '../model/cutView.js'
+import { closeUpRail, enteredPart, partNoun } from '../model/door.js'
 import type { Door, DoorRail, RailWhich } from '../model/door.js'
 import { doorThrough, haunchDefault, haunchOps, throughOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { jointFacts } from '../model/jointFacts.js'
+import { boardEnds } from '../model/joinery.js'
 import { JOINT_KINDS, jointAdds, useChooseJoint } from './RailCard.js'
 import { leaveCloseUp } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
@@ -34,6 +35,18 @@ export const closeUpTitle = (model: Model, door: Door, rail: DoorRail): string =
   return `${RAIL_NAMES[rail.which]} into the ${into ? into.name.toLowerCase() : 'part beside it'}`
 }
 
+// The close-up shows a rail's left joint; this says its right end, from that end's own joint: the
+// same, mirrored (on every middle rail of the split, joined the same way at both ends), or, when the
+// right end is cut otherwise (a rail from a stile into a mullion takes the shorter divider tenon at
+// the mullion), what goes into what there, in the cut list's words.
+export function rightEndLine(model: Model, door: Door, rail: DoorRail): string {
+  const ends = boardEnds(model, door, rail, rail.ids[0])
+  if (!ends || endWords(ends[0].end) === endWords(ends[1].end)) {
+    return rail.which === 'divider' ? 'Every middle rail here is joined the same way at both ends.' : 'The right end is the same, mirrored.'
+  }
+  return `Its right end goes into the ${partNoun(ends[1].into)}: ${endWords(ends[1].end)}.`
+}
+
 // `group`: the key of the joint group up close (door.ts closeUpRail).
 export function JointCard({ data, model, door, group, readOnly }: {
   data: DesignerData
@@ -51,7 +64,7 @@ export function JointCard({ data, model, door, group, readOnly }: {
   const tenons = rail.kind === 'mt' || rail.kind === 'twin'
   const through = doorThrough(door)
   const own = which !== 'divider' && tenons && rail.haunchLen !== null ? which : null
-  const ends = which === 'divider' ? 'Every middle rail here is joined the same way at both ends.' : 'The right end is the same, mirrored.'
+  const ends = rightEndLine(model, door, rail)
   const setThrough = (on: boolean) => edit((m, d) => throughOps(m, d, on), { key: 'tenon_len' })
 
   return (
@@ -70,7 +83,7 @@ export function JointCard({ data, model, door, group, readOnly }: {
           <h3 className="ch">{ENDS[which]}</h3>
           <div className="segs wide" role="group" aria-label="Joint">
             {JOINT_KINDS.map(({ key, short }) => (
-              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key)} onClick={() => choose(group, rail.kind, key)}>
+              <button key={key} aria-pressed={rail.kind === key} title={jointAdds(model, door, key, rail)} onClick={() => choose(group, rail.kind, key)}>
                 {short}
               </button>
             ))}

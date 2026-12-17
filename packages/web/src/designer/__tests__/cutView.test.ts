@@ -668,6 +668,21 @@ describe('cutView: each end of a rail from its own joint, and the mortises a par
     ])
   })
 
+  it('each stile is mortised for the tenons that go into it: one with a shorter tenon is a row of its own (R67)', () => {
+    // the left column's rail goes 2 1/2″ into the left stile, its own length, not the door's
+    const joint = must(both.joints.find((j) => j.a === door.stileL && j.b === leftRail))
+    const short = change(both, [
+      { op: 'set_links', target: joint.id, links: { 'params.depth': null } },
+      { op: 'update_joint', id: joint.id, patch: { params: { depth: 2.5 } } },
+    ])
+    expect(layOf(short, must(door.stileL), leftRail).depth).toBe(2.5)
+    const v = viewOf(short)
+    const stileRows = v.rows.filter((r) => r.boardIds.some((id) => id === door.stileL || id === door.stileR))
+    expect(stileRows.map((r) => [r.boardIds, r.qty])).toEqual([[[door.stileL], 1], [[door.stileR], 1]])
+    expect(stileRows[0].notes).toContain('Mortises 1/2″ wide, 3″ deep and 1/2″ wide, 2 1/2″ deep; see the stile layout below')
+    expect(stileRows[1].notes).toContain('Mortises 1/2″ wide, 3″ deep; see the stile layout below')
+  })
+
   it('a middle rail a mullion goes into is mortised for it, and leaves the row of the one that is not', () => {
     const top = change(pocket, splitSection(pocket, BLOCK, 'sec_three_panel_4', 'mullions', 1, SHOP_DEFAULTS, seqIds('m')))
     const v = viewOf(top)

@@ -5,8 +5,8 @@
 
 import { jointLayout } from '@tenon/core'
 import type { Board, CutlistRow, Model, MortiseTenonParams, MTLayoutSummary } from '@tenon/core'
+import { partNoun } from './door.js'
 import type { Door, DoorPart, DoorRail } from './door.js'
-import { doorThrough } from './doorOps.js'
 
 // A panel should hold at least this much in each groove at its driest (the engine's own minimum,
 // the digest's "needs at least 1/4″").
@@ -76,6 +76,15 @@ export function boardEnds(model: Model, door: Door, group: DoorRail, boardId: st
   return [one(joints.left), one(joints.right)]
 }
 
+// What a board's two ends are called when a sentence names them apart ("At the stile end, …; at the
+// mullion end, …"): the kind of part each goes into, or its side when both go into the same kind of
+// part (a rail's left and right, a mullion's bottom and top). The cut list and the joint buttons say it alike.
+export function endNames(group: Pick<DoorRail, 'dir'>, [low, high]: [BoardEnd, BoardEnd]): [string, string] {
+  const into: [string, string] = [partNoun(low.into), partNoun(high.into)]
+  if (into[0] !== into[1]) return into
+  return group.dir === 'rails' ? ['left', 'right'] : ['bottom', 'top']
+}
+
 // A board end that goes into a part: the board, its group, and the end.
 export interface Entry extends BoardEnd {
   board: DoorPart
@@ -108,14 +117,4 @@ export const isMortised = (end: RailEnd | null): end is RailEnd =>
 // than make one up.
 export function haunchDepth(end: RailEnd): number | null {
   return end.params.haunch_depth ?? grooveOf(end.stile)?.depth ?? null
-}
-
-// The mortises in the stile, as one: how wide, how deep, or through. From the first rail into the
-// stiles that has a tenon of any kind (tenon, double or loose); null when none does. Through is
-// the whole door's.
-export function mortiseSpec(model: Model, door: Door): { width: number; depth: number; through: boolean } | null {
-  const intoStile = (r: DoorRail): boolean => model.joints.find((j) => j.id === r.joints[0]?.left)?.a === door.stileL
-  const rail = door.groups.find((r) => (r.kind === 'mt' || r.kind === 'twin' || r.kind === 'loose') && intoStile(r))
-  const end = rail && railEnd(model, door, rail)
-  return end ? { width: end.lay.tenonThk, depth: end.lay.depth, through: doorThrough(door) } : null
 }

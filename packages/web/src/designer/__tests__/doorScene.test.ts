@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { hardwareBox, makeEmptyModel, seqIds, setSectionFill, SHOP_DEFAULTS, worldOBB } from '@tenon/core'
+import {
+  frameBlock, hardwareBox, jointLayout, makeEmptyModel, removeSplit, seqIds, setSectionFill, SHOP_DEFAULTS, splitSection, worldOBB,
+} from '@tenon/core'
 import type { HardwarePlacement, Model, Vec3 } from '@tenon/core'
 import { readDoor } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
@@ -337,6 +339,75 @@ describe('drawDoor: pulled apart (digest §2.7)', () => {
   it('moves nothing on the slab door', () => {
     const slab = starter('Slab door')
     closeBox(shapeBox(draw(slab, { apart: true }).shapes[0]), doorOf(slab).parts[0].box)
+  })
+})
+
+// Final review R64 and R67: each end of a rail is drawn from its own joint. Layout A on the pocket door
+// (its middle rails taken out, one mullion), then a rail in one column: the rail goes from a stile (the
+// door's 3″ tenon) into the mullion (the split's 2 3/8″ divider tenon). The lengths are core's.
+describe('drawDoor: each end of a rail from its own joint (R64, R67)', () => {
+  const BLOCK = 'blk_three_panel_1'
+  const ids = seqIds('r67')
+  const leftColumn = (m: Model): string => must(must(frameBlock(m)).root.split).sections[0].id
+  const layoutA = (shop = SHOP_DEFAULTS): Model => {
+    const one = change(three, removeSplit(three, BLOCK, MID))
+    const mulled = change(one, splitSection(one, BLOCK, MID, 'mullions', 1, shop, ids))
+    return change(mulled, splitSection(mulled, BLOCK, leftColumn(mulled), 'rails', 1, shop, ids))
+  }
+  const groupIds = (m: Model, key: string): string[] => must(doorOf(m).groups.find((g) => g.key === key)).ids
+  // Core's layout of the joint where `b`'s end goes into `a`.
+  const layOf = (m: Model, a: string, b: string) => {
+    const board = (id: string) => must(m.boards.find((x) => x.id === id))
+    const joint = must(m.joints.find((j) => j.a === a && j.b === b))
+    if (joint.type !== 'mortise_tenon') throw new Error('not a mortise and tenon')
+    return must(jointLayout(board(a), board(b), joint.params))
+  }
+  const ends = (m: Model) => {
+    const [rail] = groupIds(m, leftColumn(m))
+    const [mullion] = groupIds(m, MID)
+    return { rail, atStile: layOf(m, must(doorOf(m).stileL), rail), atMullion: layOf(m, mullion, rail) }
+  }
+  const tenonsOf = (d: DoorDrawing, rail: string): Box[] =>
+    d.shapes.filter((s) => s.id.startsWith(`${rail}:`)).map(shapeBox).sort((a, b) => a.min[0] - b.min[0] || a.min[1] - b.min[1])
+
+  it('pulled apart, the rail shows the 3″ tenon at the stile end and the 2 3/8″ one at the mullion end', () => {
+    const m = layoutA()
+    const { rail, atStile, atMullion } = ends(m)
+    expect([atStile.depth, atMullion.depth]).toEqual([3, 2.375])
+    const d = draw(m, { apart: true })
+    const drawn = shapeBox(shapeOf(d, rail))
+    const tenons = tenonsOf(d, rail)
+    expect(tenons).toHaveLength(2) // a divider rail has no haunch
+    expect([tenons[0].min[0], tenons[0].max[0]]).toEqual([drawn.min[0] - atStile.depth, drawn.min[0]])
+    expect([tenons[1].min[0], tenons[1].max[0]]).toEqual([drawn.max[0], drawn.max[0] + atMullion.depth])
+    expect([tenons[0].min[1], tenons[0].max[1]]).toEqual(atStile.tenonBands[0])
+    expect([tenons[1].min[1], tenons[1].max[1]]).toEqual(atMullion.tenonBands[0])
+  })
+
+  it('a wide rail is doubled only at the stile end: two tenons there, one at the mullion end', () => {
+    const m = layoutA({ ...SHOP_DEFAULTS, joints: { ...SHOP_DEFAULTS.joints, double_tenon_over: 4 } })
+    const { rail, atStile, atMullion } = ends(m)
+    expect([atStile.tenonBands.length, atMullion.tenonBands.length]).toEqual([2, 1])
+    const d = draw(m, { apart: true })
+    const drawn = shapeBox(shapeOf(d, rail))
+    const tenons = tenonsOf(d, rail)
+    const left = tenons.filter((b) => b.max[0] <= drawn.min[0])
+    const right = tenons.filter((b) => b.min[0] >= drawn.max[0])
+    expect([left.length, right.length]).toEqual([2, 1])
+    expect(left.map((b) => [b.min[1], b.max[1]])).toEqual(atStile.tenonBands)
+    expect(right.map((b) => [b.min[1], b.max[1]])).toEqual(atMullion.tenonBands)
+    expect(left.map((b) => b.max[0] - b.min[0])).toEqual([atStile.depth, atStile.depth])
+    expect(right[0].max[0] - right[0].min[0]).toBeCloseTo(atMullion.depth, 9)
+  })
+
+  it('picked, its hidden tenons reach 3″ into the stile and 2 3/8″ into the mullion', () => {
+    const m = layoutA()
+    const { rail, atStile, atMullion } = ends(m)
+    const d = draw(m, { pick: { part: rail } })
+    const drawn = shapeBox(shapeOf(d, rail))
+    const span = boundsOf(d.hidden.flat())
+    expect(span.min[0]).toBeCloseTo(drawn.min[0] - atStile.depth, 9)
+    expect(span.max[0]).toBeCloseTo(drawn.max[0] + atMullion.depth, 9)
   })
 })
 

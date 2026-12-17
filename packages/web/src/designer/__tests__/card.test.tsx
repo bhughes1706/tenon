@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { fitPanel, makeEmptyModel, seqIds, SHOP_DEFAULTS } from '@tenon/core'
+import { fitPanel, frameBlock, makeEmptyModel, removeSplit, seqIds, SHOP_DEFAULTS, splitSection } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
 import { readDoor } from '../model/door.js'
+import type { JointKind } from '../model/door.js'
+import { jointAdds } from '../ui/RailCard.js'
 import { jointKindOps, midRailsOps, panelOps, shapeNoteOps, speciesOps, throughOps } from '../model/doorOps.js'
 import { parseIn, r32 } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
@@ -306,6 +308,59 @@ describe('a rail', () => {
     await api.serverEdit(midRailsOps(doc, 1, SHOP_DEFAULTS, seqIds('t'))) // takes the second rail away
     expect(screenState().pick).toBeNull()
     expect(title()).toBe('Pocket door')
+  })
+})
+
+// Final review R64 and R67: what a joint adds is said for each end from the joint the engine lays out
+// there, in the cut list's words: "at each end" only when the two ends are alike. Layout A on the
+// pocket door (its middle rails taken out, one mullion), then a rail in each column: each rail goes
+// from a stile (the door's 3″ tenon) into the mullion (the split's 2 3/8″ divider tenon).
+describe('what a joint adds, end by end (R64, R67)', () => {
+  const BLOCK = 'blk_three_panel_1'
+  const columns = (m: Model): string[] => frameBlock(m)!.root.split!.sections.map((s) => s.id)
+  const layoutA = (m: Model): Model => {
+    const ids = seqIds('r67')
+    const one = change(m, removeSplit(m, BLOCK, MID))
+    const mulled = change(one, splitSection(one, BLOCK, MID, 'mullions', 1, SHOP_DEFAULTS, ids))
+    const left = change(mulled, splitSection(mulled, BLOCK, columns(mulled)[0], 'rails', 1, SHOP_DEFAULTS, ids))
+    return change(left, splitSection(left, BLOCK, columns(left)[1], 'rails', 1, SHOP_DEFAULTS, ids))
+  }
+  const nested = layoutA(pocket())
+  const d = readDoor(nested)!
+  const group = (key: string) => d.groups.find((g) => g.key === key)!
+  const [leftKey, rightKey] = columns(nested)
+  const adds = (m: Model, key: string, kind: JointKind) => jointAdds(m, readDoor(m)!, kind, readDoor(m)!.groups.find((g) => g.key === key)!)
+
+  it('a rail from a stile into the mullion says each end, named by the part it goes into, at core’s lengths', () => {
+    expect(jointAdds(nested, d, 'mt', group(leftKey))).toBe('At the stile end, adds 3″; at the mullion end, adds 2 3/8″')
+    expect(jointAdds(nested, d, 'twin', group(leftKey))).toBe('At the stile end, adds 3″; at the mullion end, adds 2 3/8″')
+    expect(jointAdds(nested, d, 'mt', group(rightKey))).toBe('At the mullion end, adds 2 3/8″; at the stile end, adds 3″')
+    // the other kinds say what they said
+    expect(jointAdds(nested, d, 'loose', group(leftKey))).toBe('Adds nothing; a separate tenon')
+    expect(jointAdds(nested, d, 'butt', group(leftKey))).toBe('Adds nothing; needs screws or dowels')
+  })
+
+  it('through goes through the stile only: the mullion end stays blind', () => {
+    const through = change(nested, throughOps(nested, readDoor(nested)!, true))
+    expect(adds(through, leftKey, 'mt')).toBe('At the stile end, through: adds 5″; at the mullion end, adds 2 3/8″')
+    expect(adds(through, 'top', 'mt')).toBe('Through: adds 5″ at each end')
+  })
+
+  it('a plain rail, both ends into the stiles, keeps "at each end"; so does the mullion, both ends into rails', () => {
+    expect(jointAdds(nested, d, 'mt', group('top'))).toBe('Adds 3″ at each end')
+    expect(jointAdds(nested, d, 'twin', group('bottom'))).toBe('Adds 3″ at each end')
+    expect(jointAdds(nested, d, 'mt', group(MID))).toBe('Adds 2 3/8″ at each end')
+    const plain = pocket()
+    expect(adds(plain, 'top', 'mt')).toBe('Adds 3″ at each end')
+    expect(adds(plain, MID, 'mt')).toBe('Adds 3″ at each end')
+  })
+
+  it('the divider card shows it: the left column’s rail', async () => {
+    await open(nested)
+    await pick(group(leftKey).ids[0])
+    expect(jointGrid()[0]).toBe('Tenon At the stile end, adds 3″; at the mullion end, adds 2 3/8″')
+    expect(jointGrid()[2]).toBe('Stub tenon Adds 1/2″, the groove depth')
+    noNaN()
   })
 })
 
