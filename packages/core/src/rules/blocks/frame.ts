@@ -400,8 +400,9 @@ export function sectionWords(block: FrameBlock, sectionId: string): string {
   return p.words.join(', ')
 }
 
-// The block with its section `id` replaced by `next` (the block as it was when it has none).
-export function replaceSection(block: FrameBlock, id: string, next: Section): FrameBlock {
+// The block, a frame or a case, with its section `id` replaced by `next` (the block as it was when it
+// has none).
+export function replaceSection<B extends FrameBlock | CaseBlock>(block: B, id: string, next: Section): B {
   const swap = (s: Section): Section =>
     s.id === id ? next : s.split ? { ...s, split: { ...s.split, sections: s.split.sections.map(swap) } } : s
   return { ...block, root: swap(block.root) }

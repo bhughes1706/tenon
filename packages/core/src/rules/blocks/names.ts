@@ -258,9 +258,10 @@ export const positionLabel = (name: string, dir: 'rails' | 'mullions'): string =
 
 // The label each number a split owns takes from where it is, by its key (the number its block's
 // scope finds):
-//   - a divider width, "Mullion width" or "Middle rail width", and a divider tenon length, "Divider
-//     tenon length", with the words the sections of the splits that use it share: "Mullion width,
-//     top section"; a width every row's mullions share has none;
+//   - a divider width, "Mullion width" or "Middle rail width" (a case's "Partition thickness" or
+//     "Shelf thickness"), and a divider tenon length, "Divider tenon length", with the words the
+//     sections of the splits that use it share: "Mullion width, top section"; a width every row's
+//     mullions share has none;
 //   - a set position, the name its divider has once the names follow (partNames; a locked part
 //     keeps its own), and the edge it is measured from: "Lock rail, centre from the bottom",
 //     "Mullion, centre from the left".
@@ -280,12 +281,13 @@ function splitLabels(model: Model, boxOf: BoxOf = boxesOf(model)): Map<string, s
     users.set(key, u)
   }
   for (const block of model.blocks ?? []) {
-    if (block.type !== 'frame') continue
+    if (block.type === 'slab') continue
     const names = partNames(model, block, boxOf)
+    const widths = block.type === 'case' ? ['Shelf thickness', 'Partition thickness'] : ['Middle rail width', 'Mullion width']
     for (const { section, words } of sectionPlaces(block)) {
       const split = section.split
       if (!split) continue
-      use(block.id, split.width, split.dir === 'mullions' ? 'Mullion width' : 'Middle rail width', words)
+      use(block.id, split.width, widths[split.dir === 'mullions' ? 1 : 0], words)
       if (split.tenon) use(block.id, split.tenon, 'Divider tenon length', words)
       const at = split.spacing.kind === 'set' && SPLIT_OWNED.test(split.spacing.at) ? keyIn(block.id, split.spacing.at) : null
       if (at !== null) {

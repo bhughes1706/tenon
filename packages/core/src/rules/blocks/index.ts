@@ -44,6 +44,7 @@ export {
 } from './frame.js'
 export { partNames, nameOps, labelOps, withNames, SPLIT_OWNED } from './names.js'
 export { splitSection, setSplitCount, removeSplit, splitTenonOps } from './split.js'
+export { setShelves, setOpeningSize, registerFill, kitOf, openBlock, type Laid, type FillHooks, type SectionKit } from './kits.js'
 export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, siblingsToMatch } from './arrange.js'
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'

@@ -19,7 +19,8 @@ import type { AxisRule, Spacing } from '../schema.js'
 import { face, nestsIn, randomIds, replaceSection, rowOf, type IdMaker, type SectionPlace } from './frame.js'
 import { positionLabel, withNames } from './names.js'
 import type { Section, Split } from './schema.js'
-import { acrossBounds, dropUnused, freeK, keptNames, numberValue, openDoor, ownedNumbers, splitOps, type Door, type Num } from './split.js'
+import { openBlock, type Laid } from './kits.js'
+import { acrossBounds, dropUnused, freeK, keptNames, numberValue, ownedNumbers, splitOps, type Num } from './split.js'
 import { findNumber } from '../scope.js'
 
 type Dir = Split['dir']
@@ -34,25 +35,26 @@ const canon = (v: unknown): string =>
 const same = (a: unknown, b: unknown): boolean => canon(a) === canon(b)
 
 // The split section holding divider `id`.
-const holding = (door: Door, id: string): SectionPlace | undefined => door.places.find((p) => p.section.split?.dividers.includes(id))
+const holding = (door: Laid, id: string): SectionPlace | undefined => door.places.find((p) => p.section.split?.dividers.includes(id))
 
 // Divider `id` placed across its split by `rule` (its length along the split stays as it is); no op
 // when it is there already.
-function placeAcross(door: Door, id: string, dir: Dir, rule: AxisRule): Op[] {
+function placeAcross(door: Laid, id: string, dir: Dir, rule: AxisRule): Op[] {
   const p = door.boards.get(id)?.place
   if (p?.kind !== 'axes') return []
   const next = dir === 'rails' ? { ...p, y: rule } : { ...p, x: rule }
   return same(next, p) ? [] : [{ op: 'set_placement', id, place: next }]
 }
 
-// Part `index` of `count`, evenly spaced between the faces of `lo` and `hi` that face each other.
-const evenly = (index: number, count: number, lo: string, hi: string): AxisRule => ({
+// Part `index` of `count`, spaced `spacing` (evenly, unless given) between the faces of `lo` and `hi`
+// that face each other.
+const evenly = (index: number, count: number, lo: string, hi: string, spacing: Spacing = EVEN): AxisRule => ({
   rule: 'divide',
   index,
   count,
   from: face(lo, 'max'),
   to: face(hi, 'min'),
-  spacing: EVEN,
+  spacing,
 })
 
 // How a divider is joined, as its split's joint choice reads (tenon, double, stub, loose, butt…):
@@ -66,17 +68,17 @@ function jointKind(model: Model, id: string): string {
 
 // ── Set positions ────────────────────────────────────────────────────────────
 
-// Divider `dividerId` → centred `centre` from the door's bottom edge (rails) or left edge
+// Divider `dividerId` → centred `centre` from the block's bottom edge (rails) or left edge
 // (mullions), one batch:
 //   - at a set position already: its number changes, nothing else;
 //   - otherwise a new number, pos_<k> (freeK), labelled "<its name>, centre from the bottom" (or
-//     "… from the left") in the Frame group, holds the centre; the divider is placed `at` it from
-//     the block's box, its offset linked to it; its split becomes a split of one at that set
-//     position, keeping its section id, width and tenon numbers. The dividers below or left of it
-//     become an even split nested in its first section, those above or right an even split in its
-//     second, each told its new place and the faces it is spaced between; a side with none holds
-//     its one section as it was. Every section keeps its bounds, so its opening, its fill and any
-//     split inside it stay as they are, and so does every joint;
+//     "… from the left") in the Frame group (a case's in the Case group), holds the centre; the
+//     divider is placed `at` it from the block's box, its offset linked to it; its split becomes a
+//     split of one at that set position, keeping its section id, width and tenon numbers. The
+//     dividers below or left of it become an even split nested in its first section, those above or
+//     right an even split in its second, each told its new place and the faces it is spaced between;
+//     a side with none holds its one section as it was. Every section keeps its bounds, so its
+//     opening, its fill and any split inside it stay as they are, and so does every joint;
 //   - then the names and number labels that follow (withNames).
 export function setDividerPosition(
   model: Model,
@@ -86,7 +88,21 @@ export function setDividerPosition(
   shop: ShopDefaults,
   ids: IdMaker = randomIds,
 ): Op[] {
-  const door = openDoor(model, blockId, shop, ids)
+  return positionDivider(model, blockId, dividerId, centre, shop, ids, false)
+}
+
+// setDividerPosition, the sides either side of the divider spaced evenly, or with `keep` as the split
+// had them (keptSpacing: setOpeningSize, so the rest of a drawer bank stays graduated).
+export function positionDivider(
+  model: Model,
+  blockId: string,
+  dividerId: string,
+  centre: number,
+  shop: ShopDefaults,
+  ids: IdMaker,
+  keep: boolean,
+): Op[] {
+  const door = openBlock(model, blockId, shop, ids)
   const place = door && holding(door, dividerId)
   const split = place?.section.split
   const board = door?.boards.get(dividerId)
@@ -104,24 +120,41 @@ export function setDividerPosition(
   const i = split.dividers.indexOf(dividerId)
   const [low, high] = [split.dividers.slice(0, i), split.dividers.slice(i + 1)]
   const [lo, hi] = acrossBounds(place.bounds, dir)
+  const n = split.dividers.length
+  const [lowSpacing, highSpacing] = keep ? [keptSpacing(split.spacing, n, 0, i), keptSpacing(split.spacing, n, i + 1, n)] : [EVEN, EVEN]
+  const group = door.block.type === 'case' ? 'Case' : 'Frame'
   const ops: Op[] = [
-    { op: 'set_number', name: pos, value: centre, label: positionLabel(board.name, dir), group: 'Frame', block: blockId, source: 'piece' },
+    { op: 'set_number', name: pos, value: centre, label: positionLabel(board.name, dir), group, block: blockId, source: 'piece' },
     ...placeAcross(door, dividerId, dir, { rule: 'at', mine: 'mid', to: face(blockId, 'min'), offset: centre }),
     { op: 'set_links', target: dividerId, links: { [`place.${axisOf(dir)}.offset`]: pos } },
-    ...low.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, low.length, lo, dividerId))),
-    ...high.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, high.length, dividerId, hi))),
+    ...low.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, low.length, lo, dividerId, lowSpacing))),
+    ...high.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, high.length, dividerId, hi, highSpacing))),
   ]
 
-  const side = (dividers: string[], sections: Section[]): Section =>
-    dividers.length === 0 ? sections[0] : { id: ids('sec_'), split: { ...split, dividers, spacing: EVEN, sections }, fill: null }
+  const side = (dividers: string[], sections: Section[], spacing: Spacing): Section =>
+    dividers.length === 0 ? sections[0] : { id: ids('sec_'), split: { ...split, dividers, spacing, sections }, fill: null }
   const next: Split = {
     ...split,
     dividers: [dividerId],
     spacing: { kind: 'set', at: pos },
-    sections: [side(low, split.sections.slice(0, i + 1)), side(high, split.sections.slice(i + 1))],
+    sections: [side(low, split.sections.slice(0, i + 1), lowSpacing), side(high, split.sections.slice(i + 1), highSpacing)],
   }
   ops.push({ op: 'set_block', block: replaceSection(door.block, place.section.id, { ...place.section, split: next }) })
   return withNames(model, ops)
+}
+
+// The spacing a side of a divider set at a position keeps, the side holding the split's sections
+// `first` to `last` (of its `n` dividers' n + 1, low first): even or graduated as the split was; set
+// openings, the sizes its own sections had, from the same end, the one farthest from it taking what
+// is left.
+function keptSpacing(spacing: Exclude<Spacing, { kind: 'set' }>, n: number, first: number, last: number): Spacing {
+  if (spacing.kind !== 'openings') return spacing
+  const { sizes, from } = spacing
+  const own =
+    from === 'max'
+      ? Array.from({ length: last - first }, (_, j) => sizes[n - (last - j)])
+      : Array.from({ length: last - first }, (_, j) => sizes[first + j])
+  return { ...spacing, sizes: own }
 }
 
 // A divider at a set position → evenly spaced again, one batch. A side of it that is an even split
@@ -137,7 +170,7 @@ export function setDividerPosition(
 // offset is unlinked, every divider told its place and the faces it is spaced between, and the
 // position number goes when nothing else reads it; then the names and labels.
 export function spaceEvenly(model: Model, blockId: string, dividerId: string): Op[] {
-  const door = openDoor(model, blockId, SHOP_DEFAULTS, randomIds)
+  const door = openBlock(model, blockId, SHOP_DEFAULTS, randomIds)
   const place = door && holding(door, dividerId)
   const split = place?.section.split
   if (!door || !place || split?.spacing.kind !== 'set') return []
@@ -200,7 +233,7 @@ export function spaceEvenly(model: Model, blockId: string, dividerId: string): O
 // (spaceEvenly). Build 1's screen offers only even; graduated and set openings are for drawer
 // banks in build 2.
 export function setSplitSpacing(model: Model, blockId: string, sectionId: string, spacing: Spacing): Op[] {
-  const door = openDoor(model, blockId, SHOP_DEFAULTS, randomIds)
+  const door = openBlock(model, blockId, SHOP_DEFAULTS, randomIds)
   const place = door?.places.find((p) => p.section.id === sectionId)
   const split = place?.section.split
   if (!door || !place || !split || split.spacing.kind === 'set' || same(split.spacing, spacing)) return []
@@ -220,7 +253,7 @@ export function setSplitSpacing(model: Model, blockId: string, sectionId: string
 
 // The section that section `sectionId` stands for in its row: itself, or, for a split nested in
 // its parent's row (nestsIn), the section that row's split divides, up through every such nesting.
-function standing(door: Door, sectionId: string): SectionPlace | undefined {
+export function standing(door: Laid, sectionId: string): SectionPlace | undefined {
   const placeOf = (s: Section): SectionPlace => door.places.find((p) => p.section === s)!
   let place = door.places.find((p) => p.section.id === sectionId)
   while (place?.parent && nestsIn(place.section, place.parent.split!)) place = placeOf(place.parent)
@@ -231,7 +264,7 @@ function standing(door: Door, sectionId: string): SectionPlace | undefined {
 // split's dividers make, through the splits nested in that row (rowOf), so the rows either side of
 // a set rail are one row. Low first; none for the root, a split nested in the root's row, or a
 // section the block lacks.
-function rowmates(door: Door, place: SectionPlace): SectionPlace[] {
+function rowmates(door: Laid, place: SectionPlace): SectionPlace[] {
   if (!place.parent) return []
   const row = new Set(rowOf(standing(door, place.parent.id)!.section))
   return door.places.filter((p) => row.has(p.section) && p !== place)
@@ -240,7 +273,7 @@ function rowmates(door: Door, place: SectionPlace): SectionPlace[] {
 // The sections "Do the same in the other N panels" would split: the others of the section's row
 // that are still filled (a panel or glass), low first.
 export function siblingsToMatch(model: Model, blockId: string, sectionId: string): string[] {
-  const door = openDoor(model, blockId, SHOP_DEFAULTS, randomIds)
+  const door = openBlock(model, blockId, SHOP_DEFAULTS, randomIds)
   const place = door && standing(door, sectionId)
   return door && place ? rowmates(door, place).flatMap((p) => (p.section.fill ? [p.section.id] : [])) : []
 }
@@ -259,7 +292,7 @@ export function sameInSiblings(
   shop: ShopDefaults,
   ids: IdMaker = randomIds,
 ): Op[] {
-  const door = openDoor(model, blockId, shop, ids)
+  const door = openBlock(model, blockId, shop, ids)
   const place = door && standing(door, sectionId)
   const split = place?.section.split
   if (!door || !place || !split) return []

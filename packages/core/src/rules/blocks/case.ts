@@ -66,7 +66,7 @@ export type CabinetSpec = {
 }
 
 type Cases = ShopDefaults['cases']
-type FaceFrameJoint = Cases['ff_joint']
+export type FaceFrameJoint = Cases['ff_joint']
 type NumberDef = [name: string, label: string, group: string, value: (c: Cases) => number]
 
 // The case's numbers (D5), in the order the numbers column shows them. The back's thickness is How I
@@ -101,7 +101,7 @@ const TENON_NUMBERS: [name: string, label: string, rule: (shop: ShopDefaults) =>
 ]
 const tenonNumbers = (shop: ShopDefaults, block: string): Op[] =>
   TENON_NUMBERS.map(([name, label, rule]): Op => ({ op: 'set_number', name, rule: rule(shop), label, group: 'Joints', block, source: 'how_i_build' }))
-const isTenoned = (joint: FaceFrameJoint): boolean => joint === 'mt' || joint === 'loose'
+export const isTenoned = (joint: FaceFrameJoint): boolean => joint === 'mt' || joint === 'loose'
 
 // ── Rules ────────────────────────────────────────────────────────────────────
 
@@ -118,8 +118,8 @@ const faceFrameUp = (caseBlk: string, base: CaseChoices['base']): BoxAxis => box
 // A case part lying flat with its length across the case and its width front to back (a bottom, a
 // stretcher, a top), and one standing with its length up and its width front to back (a side), or
 // its length front to back and its width up (a base rail).
-const LAID: [number, number, number] = [90, 0, 0]
-const STANDING: [number, number, number] = [0, 90, 90]
+export const LAID: [number, number, number] = [90, 0, 0]
+export const STANDING: [number, number, number] = [0, 90, 90]
 const END_ON: [number, number, number] = [0, 90, 0]
 
 // ── The parts each choice makes ──────────────────────────────────────────────
@@ -169,7 +169,7 @@ const butt = (id: string, a: string, b: string, fastener: ButtParams['fastener']
 //   - rabbet: a rabbet at a side's end, as deep as half the side is thick; a housing elsewhere;
 //   - screws, dowels, pocket screws: a butt joint with that fastener;
 //   - dovetails: through dovetails at a side's end, the side the pin board; a housing elsewhere.
-function caseJoint(choice: CaseJoint, a: string, b: string, atEnd: boolean, dadoD: number, id: string, enabled = true): JointInput {
+export function caseJoint(choice: CaseJoint, a: string, b: string, atEnd: boolean, dadoD: number, id: string, enabled = true): JointInput {
   switch (choice) {
     case 'screws':
       return butt(id, a, b, 'screw', enabled)
@@ -197,7 +197,7 @@ function caseJoint(choice: CaseJoint, a: string, b: string, atEnd: boolean, dado
 // A face frame joint, as the face frame's joint choice makes it (§5.3): pocket screws or dowels, a
 // butt joint; a mortise and tenon, or a loose tenon, its length following `depth` (tenon_len, or a
 // divider's short tenon) and its thickness tenon_t, both the face frame's.
-function faceFrameJoint(choice: FaceFrameJoint, a: string, b: string, depth: string, id: string, enabled = true): JointInput {
+export function faceFrameJoint(choice: FaceFrameJoint, a: string, b: string, depth: string, id: string, enabled = true): JointInput {
   if (!isTenoned(choice)) return butt(id, a, b, choice === 'dowels' ? 'dowel' : 'pocket_screw', enabled)
   return {
     ...joint(id, a, b, enabled),
@@ -205,6 +205,18 @@ function faceFrameJoint(choice: FaceFrameJoint, a: string, b: string, depth: str
     links: { 'params.depth': depth, 'params.thickness': 'tenon_t' },
     params: MortiseTenonParamsSchema.parse(choice === 'loose' ? { loose: true } : {}),
   }
+}
+
+// The face frame's joint choice, as its joints show it: the joint of a stile and a rail (a mortise and
+// tenon, a loose tenon, dowels; pocket screws otherwise, and for a face frame with none).
+export function faceFrameJointOf(model: Model, ff: FrameBlock): FaceFrameJoint {
+  const stiles = [ff.parts.stile_l, ff.parts.stile_r]
+  const rails = [ff.parts.rail_top, ff.parts.rail_bottom]
+  const j = model.joints.find(
+    (x) => !x.generated && ((stiles.includes(x.a) && rails.includes(x.b)) || (stiles.includes(x.b) && rails.includes(x.a))),
+  )
+  if (j?.type === 'mortise_tenon') return j.params.loose ? 'loose' : 'mt'
+  return j?.type === 'butt' && j.params.fastener === 'dowel' ? 'dowels' : 'pocket_screws'
 }
 
 // Whether a joint is already the kind `want` is (its params as they are: a stopped dado stays one):

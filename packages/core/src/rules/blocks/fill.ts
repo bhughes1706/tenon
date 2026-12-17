@@ -33,19 +33,9 @@ import {
 } from './frame.js'
 import { withNames } from './names.js'
 import type { Fill } from './schema.js'
-import {
-  GLASS_NUMBERS,
-  clearOps,
-  dropUnused,
-  keptNames,
-  newSection,
-  numberValue,
-  openDoor,
-  openingSize,
-  ownedNumbers,
-  panelTemplate,
-  type Door,
-} from './split.js'
+import { onFrame, openBlock, type FrameLaid } from './kits.js'
+import { GLASS_NUMBERS, clearOps, dropUnused, fillSection, keptNames, numberValue, openingSize, ownedNumbers } from './split.js'
+import { isFaceFrame } from './tree.js'
 
 export type GlassHeld = Extract<Fill, { kind: 'glass' }>['held']
 export type FillChoice = { kind: 'panel' } | { kind: 'glass'; held: GlassHeld }
@@ -81,7 +71,7 @@ const READS: Record<GlassHeld, readonly GlassNumber[]> = {
 // The glass numbers a way reads that the door lacks (in its block's scope), made door-wide (owned by
 // the block), and the value each number will have (NaN where the rules won't take it: validateOps
 // refuses that batch).
-function glassNumbers(door: Door, held: GlassHeld): { ops: Op[]; value: (name: GlassNumber) => number } {
+function glassNumbers(door: FrameLaid, held: GlassHeld): { ops: Op[]; value: (name: GlassNumber) => number } {
   const blk = door.block.id
   const numbers: NamedNumber[] = [...(door.model.piece?.numbers ?? [])]
   const scratch: Model = { ...door.model, piece: door.model.piece && { ...door.model.piece, numbers } }
@@ -114,7 +104,7 @@ function glassOpening(id: string, bounds: SectionBounds, held: GlassHeld) {
 // as thick as the glass number. In a rabbet its front face is the rabbet's front wall (the glass
 // rabbet width from the back face); in the groove it is in the middle of the door's thickness.
 // Glass, in the door's species (the cut list lists it as glass), its long side along its length.
-function glassBoard(door: Door, id: string, bounds: SectionBounds, held: GlassHeld, value: (name: GlassNumber) => number): BoardInput {
+function glassBoard(door: FrameLaid, id: string, bounds: SectionBounds, held: GlassHeld, value: (name: GlassNumber) => number): BoardInput {
   const { x, y } = openingSize(door, bounds)
   const [across, up] = [x[1] - x[0], y[1] - y[0]]
   const seat = orZero(value('glass_seat'))
@@ -147,7 +137,7 @@ function glassBoard(door: Door, id: string, bounds: SectionBounds, held: GlassHe
 // face. Each lies against the opening's edge and runs out into the rabbet of the part on that side.
 // The top and bottom run on into the rabbet at both ends; the sides fit between them. Their corners
 // are mitred in the shop and drawn square.
-function stopBoards(door: Door, ids: string[], b: SectionBounds, value: (name: GlassNumber) => number): BoardInput[] {
+function stopBoards(door: FrameLaid, ids: string[], b: SectionBounds, value: (name: GlassNumber) => number): BoardInput[] {
   const { x, y } = openingSize(door, b)
   const [across, up] = [x[1] - x[0], y[1] - y[0]]
   const depth = orZero(numberValue(door.model, door.block.id, 'groove_d'))
@@ -182,13 +172,14 @@ function stopBoards(door: Door, ids: string[], b: SectionBounds, value: (name: G
 
 // A filled section → filled with `fill`, one batch:
 //   1. the old fill out: its panel, or its glass and stops, then its opening;
-//   2. a panel: a new opening and a panel, as a new split makes them (split.ts newSection);
+//   2. a panel: a new opening and a panel, as a new split makes them (split.ts fillSection);
 //      glass: the glass numbers the way reads that the door lacks, the opening with its rabbet, the
 //      pane, and with a rabbet the four stops;
 //   3. the block, the section keeping its id; the glass numbers no fill reads any more go;
 //   4. the names, number labels and stepped shoulders that follow (withNames): the joints at the
 //      corners of rabbet-first glass step, those that no longer are stop.
-// [] for a section that is split (a split's sections hold the fills), or that holds `fill` already.
+// [] for a section that is split (a split's sections hold the fills), or that holds `fill` already,
+// or a block that isn't a door's frame (a face frame's openings hold doors and drawers: Task 11).
 export function setSectionFill(
   model: Model,
   blockId: string,
@@ -197,19 +188,20 @@ export function setSectionFill(
   shop: ShopDefaults,
   ids: IdMaker = randomIds,
 ): Op[] {
-  const door = openDoor(model, blockId, shop, ids)
+  const laid = openBlock(model, blockId, shop, ids)
+  const door = laid && onFrame(laid) && !isFaceFrame(laid.block) ? laid : null
   const place = door?.places.find((p) => p.section.id === sectionId)
   const old = place?.section.fill
   if (!door || !place || !old || place.section.split) return []
   if (old.kind === fill.kind && (fill.kind === 'panel' || (old.kind === 'glass' && old.held === fill.held))) return []
 
   const { bounds } = place
-  const ops: Op[] = clearOps(place.section)
+  const ops: Op[] = clearOps(door, place.section)
   const removedAt = ops.length
   let next: Fill
   if (fill.kind === 'panel') {
     const { x, y } = openingSize(door, bounds)
-    const made = newSection(door, panelTemplate(door, place.section), bounds, [x[1] - x[0], y[1] - y[0]], sectionId)
+    const made = fillSection(door, place.section, [], [[x[1] - x[0], y[1] - y[0]]], 0, bounds, sectionId)
     ops.push(...made.ops)
     next = made.section.fill!
   } else {

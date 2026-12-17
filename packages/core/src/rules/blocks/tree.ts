@@ -1,12 +1,12 @@
 // What a block holds (build 2a, Tasks 2 and 3; cabinets design §7.2): the boards its record names,
 // and the block each board belongs to; the blocks it holds, and the section that holds a block; the
-// places of a frame's sections and the words that say where each is. A board no block names is the
-// piece's own (a free board). The number scopes (rules/scope.ts) read a board's numbers through the
-// block that names it. Only types are imported here: scope.ts reads this file while the schemas
-// are still loading.
+// places of a frame's or a case's sections and the words that say where each is. A board no block
+// names is the piece's own (a free board). The number scopes (rules/scope.ts) read a board's numbers
+// through the block that names it. Only types are imported here: scope.ts reads this file while the
+// schemas are still loading.
 
 import type { Model } from '../../model.js'
-import type { Block, Fill, FrameBlock, Section, SlabBlock, Split } from './schema.js'
+import type { Block, CaseBlock, Fill, FrameBlock, Section, SlabBlock, Split } from './schema.js'
 
 // ── Doors and face frames ────────────────────────────────────────────────────
 
@@ -145,11 +145,24 @@ export function blockWords(model: Model, id: string): string {
   return [block.name, ...words.map((w) => w.replace(/ section$/, ''))].join(', ')
 }
 
-// ── A frame's sections ───────────────────────────────────────────────────────
+// ── A frame's or a case's sections ───────────────────────────────────────────
 
 // The four parts whose faces bound a section (board ids): left and right along x, bottom and top
 // along y.
 export type SectionBounds = { left: string; right: string; bottom: string; top: string }
+
+// The four parts that bound a block's root section, which each block's kit gives (kits.ts): a frame's
+// stiles and its top and bottom rails; a case's sides, its bottom, and its top or front stretcher (the
+// part its interior's opening meets, case.ts). A case with neither has no top bound (an empty id),
+// and the edits can't find their way around it (kits.ts openBlock).
+export function rootBounds(block: FrameBlock | CaseBlock): SectionBounds {
+  if (block.type === 'frame') {
+    const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
+    return { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }
+  }
+  const p = block.parts
+  return { left: p.side_l, right: p.side_r, bottom: p.bottom, top: p.top ?? p.stretchers?.[0] ?? '' }
+}
 
 // One section of a frame's tree: the split section that holds it (null for the root) and where
 // it is among that split's sections (0 for the root), its bounds, and the words that say where it
@@ -195,11 +208,10 @@ export function rowOf(section: Section): Section[] {
   return split.sections.flatMap((child) => (nestsIn(child, split) ? rowOf(child) : [child]))
 }
 
-// Every section of a frame, parents before the sections they hold, each split's from the low
-// coordinate. A section's words place it in its row (rowOf): a split nested in its parent's row
-// adds none, and the sections in it are told among that row's.
-export function sectionPlaces(block: FrameBlock): SectionPlace[] {
-  const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
+// Every section of a frame or a case, parents before the sections they hold, each split's from the
+// low coordinate, the root bounded by rootBounds. A section's words place it in its row (rowOf): a
+// split nested in its parent's row adds none, and the sections in it are told among that row's.
+export function sectionPlaces(block: FrameBlock | CaseBlock): SectionPlace[] {
   const out: SectionPlace[] = []
   const visit = (section: Section, parent: Section | null, index: number, bounds: SectionBounds, words: string[], row: Section[] | null): void => {
     out.push({ section, parent, index, bounds, words })
@@ -212,6 +224,6 @@ export function sectionPlaces(block: FrameBlock): SectionPlace[] {
       visit(child, section, k, childBounds(bounds, split, k), said, nested ? sections : null)
     })
   }
-  visit(block.root, null, 0, { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }, [], null)
+  visit(block.root, null, 0, rootBounds(block), [], null)
   return out
 }
