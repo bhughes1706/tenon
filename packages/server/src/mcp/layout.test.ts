@@ -537,6 +537,29 @@ describe('naming parts', () => {
     expect(now.blocks[0].renamed).toEqual([stile])
   })
 
+  it('rename_part on a set divider relabels its position number in the same batch (R66 minor 1)', async () => {
+    // A set divider's position is labelled with the divider's name; the screen's rename relabels it
+    // (core withNames), and so does the connector's.
+    const id = newDoor()
+    const root = await rootOf(id)
+    expect((await edit(id, 'split_section', { section_id: root.section_id, dir: 'mullions', count: 1 })).body.ok).toBe(true)
+    const [divider] = (await rootOf(id)).split!.dividers
+    expect((await edit(id, 'set_divider_position', { divider_id: divider.divider_id, centre_in: 6 })).body.ok).toBe(true)
+    const position = () => {
+      const block = loadModel(id)!.blocks[0]
+      const at = block.type === 'frame' && block.root.split?.spacing.kind === 'set' ? block.root.split.spacing.at : ''
+      return loadModel(id)!.piece!.numbers.find((n) => n.name === at)!
+    }
+    expect(position().label).toBe('Mullion, centre from the left')
+    const before = position().value
+
+    const renamed = await edit(id, 'rename_part', { board_id: divider.divider_id, name: 'Centre stile' })
+    expect(renamed.body).toMatchObject({ ok: true })
+    expect(position().label).toBe('Centre stile, centre from the left')
+    expect(position().value).toBe(before)
+    expect(loadModel(id)!.boards.find((b) => b.id === divider.divider_id)!.name).toBe('Centre stile')
+  })
+
   it('without rename_part a hand-typed name is put back by the next layout edit', async () => {
     // The reason rename_part adds the board to `renamed`: the contrast case.
     const id = newDoor()

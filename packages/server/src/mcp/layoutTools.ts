@@ -10,6 +10,7 @@ import type pino from 'pino'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import {
   SpacingSchema, removeSplit, sameInSiblings, setDividerPosition, setSectionFill, setSplitCount, setSplitSpacing, spaceEvenly, splitSection,
+  withNames,
 } from '@tenon/core'
 import type { FrameBlock, IdMaker, Model, Op, ShopDefaults } from '@tenon/core'
 import { blockNaming, frameWithDivider, frameWithSection, getDoorLayout } from '../lib/doorLayout.js'
@@ -228,7 +229,8 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
       'divider_id, a panel\'s or pane\'s board_id, and the stiles and top and bottom rails under parts). The board ' +
       'is renamed and kept in the door\'s list of renamed parts, in one step, so every later layout edit leaves the ' +
       'name alone, though it renames the parts that are not on that list to fit the layout ("Mullion", "Panel, ' +
-      'upper section"). A board that no door names is just renamed. Calling it again changes the name again.',
+      'upper section"). A divider placed by set_divider_position has its position number relabelled with the new ' +
+      'name in the same step. A board that no door names is just renamed. Calling it again changes the name again.',
     inputSchema: { ...model, board_id: z.string().describe('A board id (brd_…)'), name: z.string().trim().min(1) },
   }, async (args) => run('rename_part', args, (m) => {
     const board = m.boards.find((b) => b.id === args.board_id)
@@ -241,7 +243,9 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
     if (block && !block.renamed.includes(args.board_id)) {
       ops.push({ op: 'set_block', block: { ...block, renamed: [...block.renamed, args.board_id] } })
     }
-    return ops
+    // Then what the new name brings, in the same batch, as the screen's rename does (core withNames):
+    // a set divider's position is labelled with its divider's name ("Centre stile, centre from the left").
+    return ops.length > 0 && m.blocks.length > 0 ? withNames(m, ops) : ops
   }))
 
   // ── get_how_i_build ───────────────────────────────────────────────────────
