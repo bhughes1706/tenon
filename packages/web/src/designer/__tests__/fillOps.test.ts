@@ -8,7 +8,19 @@ import { change, starter } from './fixtures.js'
 // Filling an empty piece from a door on the Doors shelf: the batches that make the piece the
 // door, through the engine's own path (validated, then applied), as the server takes them.
 
-const STARTERS = ['Three-panel door', 'Shaker cabinet door', 'Slab door'] as const
+// All nine starters: a door with a rail set at a place is anchored to its block, so it has to be made
+// with a block that is already there.
+const STARTERS = [
+  'Three-panel door',
+  'Shaker cabinet door',
+  'Two panels side by side',
+  'Four-panel door',
+  'Five-panel door',
+  'Six-panel door',
+  'Two over one',
+  'Glass over panel',
+  'Slab door',
+] as const
 const libId = (name: string) => `lib_${name.toLowerCase().replace(/[^a-z]+/g, '_')}`
 const itemOf = (name: (typeof STARTERS)[number]) => ({ id: libId(name), name, doc: starter(name) })
 
@@ -21,6 +33,7 @@ const parts = (m: Model) => ({
   openings: byId(m.openings),
   hardware: byId(m.hardware),
   groups: byId(m.groups),
+  blocks: byId(m.blocks),
 })
 
 // The empty piece filled: the piece batch (when there is one), then the build batch.
@@ -77,6 +90,7 @@ describe('fillOps: an empty piece made into a door from the shelf', () => {
       expect(undone.openings).toEqual([])
       expect(undone.hardware).toEqual([])
       expect(undone.groups).toEqual([])
+      expect(undone.blocks).toEqual([])
       expect(undone.piece?.numbers).toEqual([])
       expect(undone.piece?.from).toBeNull()
       expect(undone.name).toBe('Untitled')

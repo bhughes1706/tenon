@@ -33,6 +33,10 @@ export function fillOps(model: Model, item: ShelfDoor): { piece: Op[]; build: Op
       build.push({ op: 'set_number', name, value, label, ...(group !== undefined ? { group } : {}), rule, follows, block, source })
     }
   }
+  // The block record before the boards: a divider set at a place is anchored to its block, and a
+  // board can only be placed against a block that is already there. What the record names is
+  // checked when the batch ends, so it may name boards that are added below.
+  for (const block of doc.blocks ?? []) build.push({ op: 'set_block', block: clone(block) })
   // The copies the rules made (of a repeat, or of a joint to one) are left out: the rules make
   // them again, and add_board / add_joint refuse a generated one.
   const boards = doc.boards.filter((b) => !b.generated)
@@ -47,8 +51,6 @@ export function fillOps(model: Model, item: ShelfDoor): { piece: Op[]; build: Op
   for (const group of doc.groups) {
     build.push({ op: 'group', id: group.id, name: group.name, member_ids: [...group.members] })
   }
-  // The block record last: it names the boards above.
-  for (const block of doc.blocks ?? []) build.push({ op: 'set_block', block: clone(block) })
   if (model.name === BLANK_NAME && item.name !== model.name) build.push({ op: 'set_model_meta', patch: { name: item.name } })
   return { piece, build }
 }
