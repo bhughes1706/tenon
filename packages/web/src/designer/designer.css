@@ -123,7 +123,12 @@
 .dz .eq{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 4px}
 .dz .tok{display:flex;flex-direction:column;align-items:center;gap:3px}
 .dz .tok small{font-size:11px;color:var(--dz-muted);max-width:84px;text-align:center;line-height:1.15}
+.dz .chip .approx{margin-right:3px;font-weight:500;opacity:.7}
 .dz .op{font-size:16px;line-height:26px;color:var(--dz-muted);font-weight:500}
+.dz .rulenote{margin-top:10px;padding-top:8px;border-top:1px solid var(--dz-ring);font-size:12.5px;max-width:380px}
+.dz .rulenote p{margin:0 0 2px}
+.dz .rulenote .rulehead{font-weight:600}
+.dz .rulenote .rulefrom{color:var(--dz-muted)}
 .dz .whyfoot{margin-top:10px;font-size:12px;color:var(--dz-muted);max-width:380px}
 .dz .refuse{position:absolute;top:60px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 28px));background:var(--dz-white);border-radius:10px;box-shadow:0 0 0 2px var(--dz-orange),0 12px 30px rgba(var(--dz-shade),.16);padding:12px 14px;display:flex;gap:12px;align-items:flex-start;z-index:7}
 .dz .rmsg{flex:1 1 auto;font-size:13.5px}
@@ -155,6 +160,7 @@
 .dz .ok{margin-top:10px;font-size:13px;color:var(--dz-ok)}
 .dz .warn{margin-top:10px;font-size:13px;color:var(--dz-orange-text);background:var(--dz-orange-wash);border-radius:8px;padding:8px 10px}
 .dz .noteline{margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.dz .renameline{margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
 .dz .noteline .mk{width:16px;height:16px;border-radius:50%;background:linear-gradient(90deg,var(--dz-ink) 50%,var(--dz-white) 50%);box-shadow:0 0 0 1.5px var(--dz-ink);flex:0 0 auto}
 .dz .notein{flex:1 1 180px;height:34px;border-radius:7px;border:1px solid var(--dz-follows);padding:0 8px;font:inherit;font-size:13.5px}
 .dz .cut{padding:16px 18px 22px}

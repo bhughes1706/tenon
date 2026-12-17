@@ -74,6 +74,22 @@ export function groupWord(group: Pick<DoorRail, 'which' | 'dir'>): string {
   return group.dir === 'rails' ? 'Middle rail' : 'Mullion'
 }
 
+// What a part is called in a sentence about a joint it makes: the last word of its name before any
+// section words, in lower case, with a number left off. "Left stile" and "Hinge stile" are a
+// "stile", "Mullion, top section" a "mullion". It comes from the board's own name, so the close-up
+// says what the drawing says and follows a rename.
+export function partNoun(name: string): string {
+  const words = (name.split(',')[0] ?? '').toLowerCase().split(/\s+/).filter((w) => w !== '' && !/^\d+$/.test(w))
+  return words[words.length - 1] ?? 'part'
+}
+
+// The part a group's low end goes into: a stile or a mullion for a rail (its left end), a rail for a
+// mullion (its bottom end). Undefined when the group's first joint isn't on the model.
+export function enteredPart(model: Model, door: Door, group: DoorRail): DoorPart | undefined {
+  const joint = model.joints.find((j) => j.id === group.joints[0]?.left)
+  return joint ? door.partById[joint.a] : undefined
+}
+
 // The group whose joint the close-up shows: a rail running across the door into the part at its
 // left end (the top and bottom rails, and every split of rails). Null for any other key.
 export function closeUpRail(door: Door, key: string): DoorRail | null {

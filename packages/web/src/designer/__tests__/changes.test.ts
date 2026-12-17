@@ -56,7 +56,7 @@ describe('describeChanges: the door the screen changes', () => {
     // The new panel's opening is the kept panels' size, so it is made like them, their grain and
     // strips (R41b): the four panels are one row.
     expect(changes(base, withMids(base, 3))).toEqual([
-      'Intermediate rail 3 / Intermediate rail 2 / Intermediate rail 1: 3 now (was 2)',
+      'Intermediate rail 1 / Intermediate rail 2 / Intermediate rail 3: 3 now (was 2)',
       'Panel: 4 now (was 3), 13 5/16″ wide (was 19 1/32″)',
     ])
   })

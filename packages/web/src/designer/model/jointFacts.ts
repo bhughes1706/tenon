@@ -1,12 +1,13 @@
 // The close-up's "What you see" facts (digest §3.8) for one rail's joint: what the tenon is, what
 // is left of the stile (or whatever the rail goes into) around it, and how the panel beside the
-// rail sits in its grooves. Every number is the engine's: jointLayout for the joint, fitPanel for
-// the panel, the boards the engine placed for the rest. This module only chooses the order and
-// the words. Pure: no React.
+// rail sits in its grooves. The part the rail goes into is said by its own name ("stile",
+// "mullion"), never taken to be a stile. Every number is the engine's: jointLayout for the joint,
+// fitPanel for the panel, the boards the engine placed for the rest. This module only chooses the
+// order and the words. Pure: no React.
 
 import { fitPanel, generateCutlist } from '@tenon/core'
 import type { CutlistSpecies, Model } from '@tenon/core'
-import { closeUpRail, panelBeside } from './door.js'
+import { closeUpRail, panelBeside, partNoun } from './door.js'
 import type { Door } from './door.js'
 import { inT } from './inches.js'
 import { bandWidth, grooveOf, haunchDepth, isLooseRow, MIN_BEARING, railEnd } from './joinery.js'
@@ -29,11 +30,12 @@ export function jointFacts(
 ): Fact[] {
   const rail = closeUpRail(door, key)
   const leftEnd = rail && model.joints.find((j) => j.id === rail.joints[0]?.left)
-  const stile = leftEnd ? door.partById[leftEnd.a] : undefined // the part its left end goes into
-  if (!rail || !stile) return []
+  const entered = leftEnd ? door.partById[leftEnd.a] : undefined // the part its left end goes into
+  if (!rail || !entered) return []
   const { which } = rail
+  const into = partNoun(entered.name) // "stile", or "mullion" for a rail between mullions
   const end = railEnd(model, door, rail)
-  const groove = grooveOf(stile.board)
+  const groove = grooveOf(entered.board)
   const T = door.size[2]
 
   const facts: Fact[] = []
@@ -45,13 +47,13 @@ export function jointFacts(
   const endOfStile = (lead: string): void => {
     if (!end || which === 'divider') return
     const bands = end.lay.tenonBands
-    const far = which === 'top' ? stile.box.max[1] - bands[bands.length - 1][1] : bands[0][0] - stile.box.min[1]
-    add('End of the stile', `${inT(far)} of stile beyond the mortise${lead}`)
+    const far = which === 'top' ? entered.box.max[1] - bands[bands.length - 1][1] : bands[0][0] - entered.box.min[1]
+    add(`End of the ${into}`, `${inT(far)} of ${into} beyond the mortise${lead}`)
   }
 
   if (end && (rail.kind === 'mt' || rail.kind === 'twin')) {
     const { lay } = end
-    const sw = stile.box.max[0] - stile.box.min[0] // the stile's width across the door, as the engine sees it
+    const sw = entered.box.max[0] - entered.box.min[0] // its width across the door, as the engine sees it
     const depth = haunchDepth(end)
     const long = depth === null ? '' : `, ${inT(depth)} long` // the model may not say how long: then it is left out
     add(
@@ -59,14 +61,14 @@ export function jointFacts(
       `${inT(bandWidth(lay.tenonBands[0]))} wide, ${inT(lay.depth)} long, ${inT(lay.tenonThk)} thick`,
     )
     add(
-      'Into the stile',
+      `Into the ${into}`,
       lay.through
-        ? `All the way through the ${inT(sw)} stile; the end shows on its outer edge`
+        ? `All the way through the ${inT(sw)} ${into}; the end shows on its outer edge`
         : `${inT(lay.depth)} of the ${inT(sw)} width, leaving ${inT(sw - lay.depth)} behind it`,
     )
     if (lay.haunchBand) {
       const own = rail.haunchLen !== null ? '(yours)' : '(a quarter of the rail)'
-      add('Haunch', `${inT(bandWidth(lay.haunchBand))} wide${long}: it fills the groove to the end of the stile ${own}`)
+      add('Haunch', `${inT(bandWidth(lay.haunchBand))} wide${long}: it fills the groove to the end of the ${into} ${own}`)
     }
     // The middle third of double tenons is a groove-deep stub only where there is a haunch (the engine's rule).
     if (lay.haunchBand && lay.gapBand) add('Between the tenons', `A stub ${inT(bandWidth(lay.gapBand))} wide${long && `${long},`} fills the groove`)
@@ -78,31 +80,31 @@ export function jointFacts(
     if (length !== null) {
       add(
         'Loose tenon',
-        `${inT(bandWidth(end.lay.tenonBands[0]))} wide, ${inT(length)} long, ${inT(end.lay.tenonThk)} thick, in ${inT(end.lay.depth)} mortises in the stile and the rail; 1/16″ short so it can’t bottom out`,
+        `${inT(bandWidth(end.lay.tenonBands[0]))} wide, ${inT(length)} long, ${inT(end.lay.tenonThk)} thick, in ${inT(end.lay.depth)} mortises in the ${into} and the rail; 1/16″ short so it can’t bottom out`,
       )
     }
     endOfStile('; the groove shows at the end unless you stop it or plug it')
   } else if (rail.kind === 'butt') {
-    add('Butt joint', `No tenon: it needs screws or dowels to hold${which === 'divider' ? '' : ', and the groove shows at the end of the stile'}`, true)
+    add('Butt joint', `No tenon: it needs screws or dowels to hold${which === 'divider' ? '' : `, and the groove shows at the end of the ${into}`}`, true)
   }
 
-  if (end && (rail.kind === 'mt' || rail.kind === 'twin' || rail.kind === 'loose')) tenonCheeks(end, T, groove?.width ?? null, add)
+  if (end && (rail.kind === 'mt' || rail.kind === 'twin' || rail.kind === 'loose')) tenonCheeks(end, T, groove?.width ?? null, into, add)
 
   if (groove) add('Walls beside the groove', `${inT((T - groove.width) / 2)} each side`)
-  panelFacts(door, rail.ids[0], groove?.width ?? null, species, swing, add)
+  panelFacts(door, rail.ids[0], groove?.width ?? null, species, swing, into, add)
   return facts
 }
 
 // The wood either side of the tenon, and the two things that go wrong with it: too thin for the
 // stock, and a haunch that doesn't match the groove it fills.
-function tenonCheeks(end: RailEnd, T: number, grooveWidth: number | null, add: (k: string, v: string, bad?: boolean) => void): void {
+function tenonCheeks(end: RailEnd, T: number, grooveWidth: number | null, into: string, add: (k: string, v: string, bad?: boolean) => void): void {
   const tt = end.lay.tenonThk
   add('Cheeks beside the tenon', `${inT((T - tt) / 2)} each side`)
   if (tt < T / 4 - 1e-9) {
     add('Tenon thickness', `Thin for ${inT(T)} stock: about a third (${inT(Math.round((T / 3) * 16) / 16)}) is usual`, true)
   }
   if (end.lay.haunchBand && grooveWidth !== null && Math.abs(tt - grooveWidth) > 1e-9) {
-    add('Haunch and groove', `The haunch is ${inT(tt)} thick in a ${inT(grooveWidth)} groove, so its slot shows at the end of the stile`, true)
+    add('Haunch and groove', `The haunch is ${inT(tt)} thick in a ${inT(grooveWidth)} groove, so its slot shows at the end of the ${into}`, true)
   }
 }
 
@@ -114,6 +116,7 @@ function panelFacts(
   grooveWidth: number | null,
   species: Record<string, CutlistSpecies>,
   swing: number,
+  into: string,
   add: (k: string, v: string, bad?: boolean) => void,
 ): void {
   const panel = panelBeside(door, railId)?.board
@@ -138,9 +141,9 @@ function panelFacts(
       `It can drop and leave ${fit.bearingUnpinned > 0 ? inT(fit.bearingUnpinned) : 'nothing'} in the top groove`,
       fit.bearingUnpinned < MIN_BEARING - SHORT,
     )
-    add('Panel into the stile grooves', full)
+    add(`Panel into the ${into} grooves`, full)
   } else {
-    add('Panel into the stile grooves', `${inT(fit.bearing)} at its driest${short ? '; it needs at least 1/4″' : ''}`, short)
+    add(`Panel into the ${into} grooves`, `${inT(fit.bearing)} at its driest${short ? '; it needs at least 1/4″' : ''}`, short)
     add('Panel into the rail grooves', full)
   }
 }

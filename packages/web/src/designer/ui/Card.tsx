@@ -24,6 +24,7 @@ import { JointCard } from './JointCard.js'
 import { NoteEditor } from './NoteEditor.js'
 import { PanelCard, Strips } from './PanelCard.js'
 import { RailCard } from './RailCard.js'
+import { RenamePart } from './RenamePart.js'
 import { unpick } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
 import { useDesignerData, woodOf } from './useDesignerData.js'
@@ -38,6 +39,7 @@ const PLACES = {
   top: 'Runs between the stiles, at the top of the door.',
   bottom: 'Runs between the stiles, at the bottom of the door.',
   panel: 'Fills the space between the rails and sits in the grooves.',
+  stop: 'Holds the glass in its rabbet.',
   slab: 'One glued-up board the size of the whole door.',
 } as const
 
@@ -94,11 +96,12 @@ function placeOf(door: Door, part: DoorPart): string {
     }
     case 'panel':
       return PLACES.panel
-    case 'glass':
-    case 'stop': {
+    case 'glass': {
       const glass = glassOf(door, part)
       return glass ? GLASS_PLACE[glass.held] : ''
     }
+    case 'stop':
+      return PLACES.stop // a stop holds the pane in its rabbet; how the pane is held is the pane's to say
     case 'slab':
       return PLACES.slab
     default:
@@ -118,6 +121,7 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
   return (
     <section className="card">
       <Head title={part.name} link={WHOLE_DOOR} />
+      {!readOnly && <RenamePart key={part.id} part={part} />}
       <p className="sub">{sub}</p>
       {place && <p className="place">{place}</p>}
       {!readOnly && (

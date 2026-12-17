@@ -345,8 +345,8 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
             viewBox={`0 0 ${stage.w} ${stage.h}`}
             role="img"
             aria-label={
-              closeRail
-                ? `Close-up of the ${closeUpTitle(closeRail.which).toLowerCase()}. Drag to turn it.`
+              closeRail && door
+                ? `Close-up of the ${closeUpTitle(model, door, closeRail).toLowerCase()}. Drag to turn it.`
                 : `Drawing of the ${model.name.toLowerCase()}. Drag to turn it; click a part to pick it.`
             }
             onPointerDown={onDown}

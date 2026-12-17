@@ -6,7 +6,7 @@ import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
 import { readDoor, railOf } from '../model/door.js'
 import { jointKindOps, throughOps } from '../model/doorOps.js'
-import { railLengthWhy } from '../model/why.js'
+import { railLengthWhy, whyForAxis } from '../model/why.js'
 import type { Why } from '../model/why.js'
 import { useScreenStore } from '../screenStore.js'
 import { change, cutOf, SPECIES, starter, SWING } from './fixtures.js'
@@ -411,7 +411,25 @@ describe('the why popover', () => {
     await open()
     act(() => screenState().set({ why: { x: 760, y: 600, stack: [topRailWhy()] } }))
     const pop = dialog('Top rail length')
-    expect([pop.style.left, pop.style.top]).toEqual(['322px', '410px'])
+    // 600 − 190, and a further 90 for the tenon length's rule note under the equation (T18).
+    expect([pop.style.left, pop.style.top]).toEqual(['322px', '320px'])
+  })
+
+  it('a size off the 1/32″ grid reads ≈, so the arithmetic shown never claims to add up exactly (R57)', async () => {
+    await open()
+    // the lower panel's height: the lock rail's bottom edge, 28 1/3″, less the bottom rail: 18 1/3″
+    const result = evaluateRules(model())
+    const why = whyForAxis(result.model, result.explain, readDoor(result.model)!, 'brd_three_panel_8', 'y', 'Panel height')!
+    act(() => screenState().set({ why: { x: 300, y: 200, stack: [why] } }))
+    const pop = dialog('Panel height')
+    expect(within(pop).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Close',
+      'value, about 18 11/32″',
+      'Lock rail bottom edge, about 28 11/32″',
+      'bottom rail, 10″. Click to change.',
+    ])
+    // the mark is in the chip, in front of the number: the two off the grid have it, the 10″ has not
+    expect([...pop.querySelectorAll('.chip')].map((c) => c.querySelector('.approx')?.textContent ?? '')).toEqual(['≈', '≈', ''])
   })
 
   it('a white number with its own why opens it; Back goes back', async () => {

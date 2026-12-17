@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateRules, fitPanel, makeEmptyModel, removeSplit, seqIds, SHOP_DEFAULTS } from '@tenon/core'
-import type { Board, CutlistSpecies, Model } from '@tenon/core'
+import { divideLayout, evaluateRules, fitPanel, makeEmptyModel, removeSplit, seqIds, setSectionFill, setSplitSpacing, SHOP_DEFAULTS } from '@tenon/core'
+import type { Board, CutlistSpecies, Model, Spacing } from '@tenon/core'
 import { readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import { jointKindOps, midRailsOps, numberOps, throughOps } from '../model/doorOps.js'
 import { r32 } from '../model/inches.js'
-import { bearingWhy, haunchWhy, railLengthWhy, whyForAxis } from '../model/why.js'
+import { bearingWhy, haunchWhy, railLengthWhy, ruleNotes, sourceLine, whyForAxis } from '../model/why.js'
 import type { Tok, Why } from '../model/why.js'
 import { change, starter } from './fixtures.js'
 
@@ -459,5 +459,192 @@ describe('whyForAxis on a model that is not a door', () => {
     const divider = must(whyForAxis(model, explain, null, 'brd_divider', 'y', 'Divider length'))
     expect(divider.result).toBe(19.25)
     expect(brief(divider.tokens)).toEqual([Y(30, 'door height', 'size.1'), '−', F(10.75, 'Shelf top edge')])
+  })
+})
+
+// ── What a pane runs past, a block's real edge, how a split is spaced (R57) ──────────────────────
+
+describe('whyForAxis: a span that runs past its anchors (M2.7)', () => {
+  const shaker = starter('Shaker cabinet door') // 15 × 30, stiles 2 1/4, rails 2 1/4 and 2 3/4
+  const glassDoor = change(shaker, setSectionFill(shaker, 'blk_shaker_1', 'sec_shaker_1', { kind: 'glass', held: 'in_groove' }, SHOP_DEFAULTS, seqIds('g')))
+  const pane = (r: ReturnType<typeof read>): Board => must(r.door.parts.find((p) => p.role === 'glass')).board
+  const SEAT = Y(0.3125, 'glass seat', 'glass_seat')
+
+  it('a pane is the opening and the glass seat past it at each end, so the terms add up to its size', () => {
+    const r = read(glassDoor)
+    const w = must(whyForAxis(r.model, r.explain, r.door, pane(r).id, 'x', 'Glass width'))
+    expect(w.result).toBeCloseTo(11.125, 12)
+    expect(brief(w.tokens)).toEqual([Y(15, 'door width', 'size.0'), '−', Y(2.25, 'stile', 'stile_w'), '−', Y(2.25, 'stile', 'stile_w'), '+', SEAT, '+', SEAT])
+    expect(evaluate(w.tokens)).toBeCloseTo(w.result, 12)
+    const h = must(whyForAxis(r.model, r.explain, r.door, pane(r).id, 'y', 'Glass height'))
+    expect(h.result).toBeCloseTo(25.625, 12)
+    expect(brief(h.tokens)).toEqual([Y(30, 'door height', 'size.1'), '−', Y(2.25, 'top rail', 'top_rail_w'), '−', Y(2.75, 'bottom rail', 'bottom_rail_w'), '+', SEAT, '+', SEAT])
+    expect(evaluate(h.tokens)).toBeCloseTo(h.result, 12)
+  })
+
+  it('an extend that follows no number is a plain term; one that runs short is taken away', () => {
+    const r0 = read(glassDoor)
+    const id = pane(r0).id
+    const own = change(glassDoor, [
+      { op: 'set_links', target: id, links: { 'place.x.extend.0': null, 'place.x.extend.1': null } },
+      { op: 'set_placement', id, place: { ...pane(r0).place, x: { ...(pane(r0).place as { x: object }).x, extend: [0.5, -0.25] } } },
+    ])
+    const r = read(own)
+    const w = must(whyForAxis(r.model, r.explain, r.door, id, 'x', 'Glass width'))
+    expect(w.result).toBeCloseTo(10.5 + 0.5 - 0.25, 12)
+    expect(brief(w.tokens)).toEqual([
+      Y(15, 'door width', 'size.0'), '−', Y(2.25, 'stile', 'stile_w'), '−', Y(2.25, 'stile', 'stile_w'),
+      '+', C(0.5, 'past the left end', 'in'), '−', C(0.25, 'short of the right end', 'in'),
+    ])
+    expect(evaluate(w.tokens)).toBeCloseTo(w.result, 12)
+  })
+})
+
+describe('whyForAxis: an edge placed from a block reads the block’s real size (M3.4)', () => {
+  const marks = (): Model => {
+    const shaker = starter('Shaker cabinet door')
+    const oak = { species: 'spc_white_oak', transform: { pos: [0, 0, 0], rot: [0, 0, 0] } }
+    const at = (to: object): object => ({ kind: 'axes', x: { rule: 'at', mine: 'min', to }, y: { rule: 'at', mine: 'min', to: { of: 'piece', at: 'min' } }, z: { rule: 'at', mine: 'min', to: { of: 'piece', at: 'min' } } })
+    return change(shaker, [
+      { op: 'add_board', board: { ...oak, id: 'brd_mark_1', name: 'Marker one', dims: { l: 2, w: 1, t: 1 }, place: at({ of: 'blk_shaker_1', at: 'max' }) } },
+      { op: 'add_board', board: { ...oak, id: 'brd_mark_2', name: 'Marker two', dims: { l: 1, w: 1, t: 1 }, place: at({ of: 'brd_mark_1', at: 'max' }) } },
+      { op: 'add_board', board: { ...oak, id: 'brd_mark_4', name: 'Marker four', dims: { l: 4, w: 1, t: 1 }, place: { ...(at({ of: 'blk_shaker_1', at: 'mid' }) as object), x: { rule: 'at', mine: 'mid', to: { of: 'blk_shaker_1', at: 'mid' }, offset: 0 } } } },
+      { op: 'add_board', board: { ...oak, id: 'brd_mark_3', name: 'Marker three', dims: { l: 1, w: 1, t: 1 }, place: at({ of: 'brd_mark_4', at: 'mid' }) } },
+    ])
+  }
+
+  it('a block’s max edge is the piece’s size, not 0', () => {
+    const r = read(marks())
+    expect(r.explain['brd_mark_2'].x?.value).toBe(17) // 15 for the block's right edge, and Marker one's 2
+    const w = must(whyForAxis(r.model, r.explain, r.door, 'brd_mark_2', 'x', 'Marker two position'))
+    expect(w.result).toBe(17)
+    expect(brief(w.tokens)).toEqual([Y(15, 'door width', 'size.0'), '+', F(2, 'Marker one')])
+    expect(evaluate(w.tokens)).toBe(17)
+  })
+
+  it('a block’s middle is half the piece’s size', () => {
+    const r = read(marks())
+    // Marker four is centred on the block, 15 wide, so its middle is 7 1/2; Marker three stands on it.
+    expect(r.explain['brd_mark_3'].x?.value).toBe(7.5)
+    const w = must(whyForAxis(r.model, r.explain, r.door, 'brd_mark_3', 'x', 'Marker three position'))
+    expect(w.result).toBe(7.5)
+    expect(evaluate(w.tokens)).toBe(7.5)
+    expect(brief(w.tokens)).toEqual([F(7.5, 'door middle')])
+  })
+})
+
+describe('whyForAxis: a split that is not spaced evenly (M2.7)', () => {
+  const pocket = starter('Three-panel door') // 80″ tall, rails 5 and 10, two 5″ middle rails
+  const spaced = (spacing: Spacing) => read(change(pocket, setSplitSpacing(pocket, 'blk_three_panel_1', MID, spacing)))
+  const LOWER = 'brd_three_panel_6'
+  const UPPER = 'brd_three_panel_7'
+  const openings = (spacing: Spacing): number[] => {
+    const lay = divideLayout(10, 75, 2, 5, spacing) // the room between the bottom and top rails
+    if ('problem' in lay) throw new Error('no room')
+    return lay.openings
+  }
+  const opening = (r: ReturnType<typeof read>, id: string): Why => must(whyForAxis(r.model, r.explain, r.door, id, 'y', 'Opening height'))
+
+  it('graduated by a step: the even share, and the steps this opening is from the middle one', () => {
+    const spacing: Spacing = { kind: 'graduated', step: 2, from: 'min' }
+    const r = spaced(spacing)
+    const [below, above] = [opening(r, LOWER), opening(r, UPPER)]
+    expect([below.result, above.result].map((x) => Math.round(x * 1e6))).toEqual(openings(spacing).slice(0, 2).map((x) => Math.round(x * 1e6)))
+    expect(below.result).toBeCloseTo(55 / 3 - 2, 12) // not the even share
+    expect(near(brief(below.tokens))).toEqual(near([F(55 / 3, 'even share'), '−', C(2, 'step', 'in'), '×', C(1, 'steps from the middle opening')]))
+    expect(evaluate(below.tokens)).toBeCloseTo(below.result, 12)
+    expect(near(brief(above.tokens))).toEqual(near([F(55 / 3, 'even share')])) // the middle opening is the even share
+    expect(drill(below, 0).title).toBe('Even share of the room')
+    expect(evaluate(drill(below, 0).tokens)).toBeCloseTo(55 / 3, 12)
+  })
+
+  it('graduated from the far end counts its steps from there', () => {
+    const spacing: Spacing = { kind: 'graduated', step: 2, from: 'max' }
+    const r = spaced(spacing)
+    const below = opening(r, LOWER)
+    expect(below.result).toBeCloseTo(openings(spacing)[0], 12)
+    expect(below.result).toBeCloseTo(55 / 3 + 2, 12)
+    expect(near(brief(below.tokens))).toEqual(near([F(55 / 3, 'even share'), '+', C(2, 'step', 'in'), '×', C(1, 'steps from the middle opening')]))
+  })
+
+  it('graduated by a ratio: what the openings share, by this one’s part of the ratios added', () => {
+    const spacing: Spacing = { kind: 'graduated', ratio: 2, from: 'min' }
+    const r = spaced(spacing)
+    const upper = opening(r, UPPER)
+    expect(upper.result).toBeCloseTo(openings(spacing)[1], 12)
+    expect(upper.result).toBeCloseTo((55 * 2) / 7, 12)
+    expect(evaluate(upper.tokens)).toBeCloseTo(upper.result, 12)
+    const labels = upper.tokens.filter((t): t is Extract<Tok, { t: 'num' }> => t.t === 'num').map((t) => t.label)
+    expect(labels.slice(-2)).toEqual(['ratio over 1 step', 'all the ratios added'])
+  })
+
+  it('opening sizes: the size you set, and what is left for the last opening', () => {
+    const set = spaced({ kind: 'openings', sizes: [20, 15], from: 'min' })
+    expect(brief(opening(set, LOWER).tokens)).toEqual([C(20, 'opening you set', 'in')])
+    expect(opening(set, LOWER).result).toBe(20)
+    expect(opening(set, UPPER).result).toBe(15)
+    // counted from the top, the opening under the lower rail is the one that is left
+    const far = spaced({ kind: 'openings', sizes: [20, 15], from: 'max' })
+    const left = opening(far, LOWER)
+    expect(left.result).toBeCloseTo(20, 12)
+    expect(evaluate(left.tokens)).toBeCloseTo(20, 12)
+    expect(brief(left.tokens).slice(-4)).toEqual(['−', C(20, 'opening you set', 'in'), '−', C(15, 'opening you set', 'in')])
+  })
+
+  it('an even split is as it was', () => {
+    const r = read(pocket)
+    expect(opening(r, LOWER).title).toBe('Opening height')
+    expect(brief(opening(r, LOWER).tokens)).toContainEqual(F(10, '2 middle rails'))
+  })
+})
+
+// ── The rule a number follows, in the why popover (R57) ──────────────────────────────────────────
+
+describe('ruleNotes: a number with a rule, where it is in a why', () => {
+  const m = starter('Three-panel door')
+  const { model, explain, door } = read(m)
+  const top = railLengthWhy(model, explain, door, 'brd_three_panel_3')
+  const typed = change(m, [{ op: 'set_number', name: 'tenon_len', value: 2.5 }])
+
+  it('the tenon length follows How I build’s rule: its words, its value and where it started', () => {
+    expect(ruleNotes(model, top)).toEqual([
+      {
+        key: 'tenon_len',
+        label: 'Tenon length',
+        value: 3,
+        following: true,
+        rule: '0.6 × stile width, rounded down to 1/16″',
+        wouldGive: null,
+        source: 'how_i_build',
+      },
+    ])
+  })
+
+  it('a number you typed over keeps its rule and says what it would give', () => {
+    const r = read(typed)
+    const notes = ruleNotes(r.model, railLengthWhy(r.model, r.explain, r.door, 'brd_three_panel_3'))
+    expect(notes).toEqual([
+      {
+        key: 'tenon_len',
+        label: 'Tenon length',
+        value: 2.5,
+        following: false,
+        rule: '0.6 × stile width, rounded down to 1/16″',
+        wouldGive: 3,
+        source: 'how_i_build',
+      },
+    ])
+  })
+
+  it('where a number started: How I build, this door, the block, or nowhere', () => {
+    expect(sourceLine('how_i_build')).toBe('From How I build.')
+    expect(sourceLine('piece')).toBe("From this door's own numbers.")
+    expect(sourceLine('block')).toBe("The door's built-in starting value.")
+    expect(sourceLine(null)).toBeNull()
+  })
+
+  it('a number without a rule has no note, and a why with none has none', () => {
+    expect(ruleNotes(model, drill(top, 0))).toEqual([]) // between the stiles: the door width and the stile width
+    expect(ruleNotes(null, top)).toEqual([])
   })
 })

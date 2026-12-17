@@ -189,7 +189,7 @@ describe('the count: − and +', () => {
   it('− warns first when it would take a divided section with it', async () => {
     const { user } = await open(layoutB(), 'Pocket door')
     await pick(INTER)
-    expect(lines()).toContain('− also removes the split in the middle section panel.')
+    expect(lines()).toContain('− also removes the split in the middle panel.')
     await user.click(button('One fewer middle rail here'))
     // the middle row (with its mullion) went, and the top row moved down
     expect(door().groups.filter((g) => g.dir === 'mullions')).toHaveLength(2)
@@ -338,9 +338,9 @@ describe('the same in the other panels', () => {
     const next = change(base, splitSection(base, POCKET_BLOCK, row.sections[1].id, 'rails', 1, SHOP_DEFAULTS, ids('b')))
     await open(next, 'Pocket door')
     await pick(readDoor(model())!.groups.find((g) => g.dir === 'mullions')!.ids[0])
-    expect(button('Remove these 2 mullions and the split in the top section, middle section panel')).toBeTruthy()
+    expect(button("Remove these 2 mullions and the split in the top section's middle panel")).toBeTruthy()
     // two mullions: − takes the middle section, and the split in it, away
-    expect(lines()).toContain('− also removes the split in the top section, middle section panel.')
+    expect(lines()).toContain("− also removes the split in the top section's middle panel.")
   })
 
   it('on the pocket door with the lock rail set, the words are dropped, never doubled', async () => {
@@ -368,7 +368,7 @@ describe('what the words say', () => {
     if (block.type !== 'frame') throw new Error('not a frame')
     const [bottom, middle, top] = block.root.split!.sections
     expect(splitsInside(block, [])).toBeNull()
-    expect(splitsInside(block, [middle])).toBe('the split in the middle section panel')
+    expect(splitsInside(block, [middle])).toBe('the split in the middle panel')
     expect(splitsInside(block, [bottom, top])).toBe('the splits inside')
   })
 
@@ -961,7 +961,8 @@ describe('the numbers column: Middle rails steps only one plain even row', () =>
     held()
     expect(row().querySelector('.chip')!.textContent).toBe('2')
     expect(within(row()).queryByRole('button', { name: 'Space evenly again' })).toBeNull() // no set rail to space
-    expect(noteLines()).toContain(ROW_NOTE)
+    expect(noteLines()).toContain('Spaced in separate groups. Change each one on its card.')
+    expect(ROW_NOTE).toBe('Spaced in separate groups. Change each one on its card.') // mullions read the same: it names no kind of divider
   })
 
   it('midRailsOps gives nothing for such a row, so − and + never build a dead or refused edit', () => {

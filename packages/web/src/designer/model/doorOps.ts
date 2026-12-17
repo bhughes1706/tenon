@@ -16,6 +16,7 @@ import {
   jointLayout,
   localAxisAlong,
   makeJointId,
+  partNames,
   rowOf,
   setSplitCount,
   spaceEvenly,
@@ -323,6 +324,25 @@ export function shapeNoteOps(door: Door, partId: string, note: string | null): O
   const text = note?.trim() || null
   if ((source.board.shape_note ?? null) === text) return []
   return [{ op: 'update_board', id: source.id, patch: { shape_note: text } }]
+}
+
+// A part named by hand (R28): its board's name, and its id in the block's `renamed`, so the layout
+// edits that rename the door's parts (core's names) leave Brian's name alone. A copy's name is its
+// source's to give; a mirror (the right stile) has a name of its own, like any part. Both in one
+// batch, so it is one undo step. The name is trimmed; [] for none, or the one the part has, or a
+// part no board of the door has; the block is only told of a part it names itself.
+export function renameOps(model: Model, door: Door, partId: string, name: string): Op[] {
+  const part = door.partById[partId]
+  const id = part?.copyOf ?? part?.id
+  const text = name.trim()
+  const board = id ? model.boards.find((b) => b.id === id) : undefined
+  if (!board || !text || board.name === text) return []
+  const ops: Op[] = [{ op: 'update_board', id: board.id, patch: { name: text } }]
+  const { block } = door
+  if (board.id in partNames(model, block) && !block.renamed.includes(board.id)) {
+    ops.push({ op: 'set_block', block: { ...block, renamed: [...block.renamed, board.id] } })
+  }
+  return ops
 }
 
 // ── Middle rails ────────────────────────────────────────────────────────────

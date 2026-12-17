@@ -211,12 +211,31 @@ const GROUP_KEY: Record<string, string> = { top: 'railTop', bottom: 'railBottom'
 const groupRowKey = (g: DoorRail): string => GROUP_KEY[g.key] ?? `split:${g.key}`
 const EDGES: Record<RailWhich, string> = { top: 'the bottom edge', bottom: 'the top edge', divider: 'both edges' }
 
+// Names that differ only in a number ("Intermediate rail 3", "Intermediate rail 1") read in that
+// number's order, wherever the boards stand; the rest keep their place. The number is the first one
+// in the name, so "Middle rail 2, left section" sorts with the others of its section.
+function inNumberOrder(names: string[]): string[] {
+  const shape = (n: string): string => n.replace(/\d+/, '#')
+  const number = (n: string): number => Number(/\d+/.exec(n)?.[0] ?? NaN)
+  const same = new Map<string, string[]>()
+  for (const n of names) if (Number.isFinite(number(n))) same.set(shape(n), [...(same.get(shape(n)) ?? []), n])
+  const sorted = new Map([...same].map(([k, list]) => [k, [...list].sort((a, b) => number(a) - number(b))]))
+  const taken = new Map<string, number>()
+  return names.map((n) => {
+    const list = sorted.get(shape(n))
+    if (!list || !Number.isFinite(number(n))) return n
+    const at = taken.get(shape(n)) ?? 0
+    taken.set(shape(n), at + 1)
+    return list[at]
+  })
+}
+
 // A row's name from its parts' names: a name they share, once (the count says how many); names
 // that differ only in their section words, the text before the first comma ("Panel, bottom
 // section" and "Panel, top section" are "Panel"), as that; else each name, joined with " / " (a
 // name can hold a comma).
 export function rowNameOf(names: string[]): string {
-  const distinct = [...new Set(names)]
+  const distinct = inNumberOrder([...new Set(names)])
   if (distinct.length <= 1) return distinct[0] ?? ''
   const bases = new Set(distinct.map((n) => n.split(',')[0]))
   return bases.size === 1 ? [...bases][0] : distinct.join(' / ')

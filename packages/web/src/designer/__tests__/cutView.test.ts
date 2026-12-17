@@ -375,6 +375,17 @@ describe('cutView: row names, from the parts’ names', () => {
     expect(rowOf(view, 'stiles').name).toBe('Left stile / Right stile')
     expect(rowOf(view, MIDS).name).toBe('Lock rail / Intermediate rail')
   })
+
+  it('numbered names read in number order, whatever order the boards are in (R56e)', () => {
+    expect(rowNameOf(['Intermediate rail 3', 'Intermediate rail 2', 'Intermediate rail 1'])).toBe(
+      'Intermediate rail 1 / Intermediate rail 2 / Intermediate rail 3',
+    )
+    expect(rowNameOf(['Middle rail 2, left section', 'Middle rail 1, left section'])).toBe('Middle rail 1, left section / Middle rail 2, left section')
+    expect(rowNameOf(['Lock rail', 'Intermediate rail 2', 'Intermediate rail 10', 'Intermediate rail 1'])).toBe(
+      'Lock rail / Intermediate rail 1 / Intermediate rail 2 / Intermediate rail 10', // by number, not by letter; the other names keep their place
+    )
+    expect(rowNameOf(['Right stile', 'Left stile'])).toBe('Right stile / Left stile') // nothing numbered: the order it came in
+  })
 })
 
 describe('cutView: the slab door', () => {

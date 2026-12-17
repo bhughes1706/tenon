@@ -40,7 +40,7 @@ export function setDividerIn(split: Split): string | null {
 export type RowHeld = CountHeld | 'row'
 
 // The line that says why, for 'row'.
-export const ROW_NOTE = 'Spaced by more than one split: use each rail’s card'
+export const ROW_NOTE = 'Spaced in separate groups. Change each one on its card.'
 
 export function rowHeld(root: Section): RowHeld | null {
   const split = root.split
@@ -75,15 +75,21 @@ export function splitsLost(model: Model, block: FrameBlock, section: Section, co
   return split.sections.filter((s) => s.split && !findSection(next, s.id))
 }
 
-// Where a section is, as a panel: "the top section panel", or "that panel" when it has no words of
-// its own (a split nested in its row says its parent's, which is nothing under the root).
+// Where a section is, as a panel: "the top panel" one level in, "the top section's middle panel" two
+// (each section outside the last is "the top section's"), "the panel in row 2 from the top" when
+// its place is a row or column; "that panel" when it has no words of its own (a split nested in its
+// row says its parent's, which is nothing under the root).
 const panelWords = (block: FrameBlock, sectionId: string): string => {
-  const words = sectionWords(block, sectionId)
-  return words ? `the ${words} panel` : 'that panel'
+  const said = sectionWords(block, sectionId)
+  if (!said) return 'that panel'
+  const words = said.split(', ')
+  const last = words.pop()!
+  const place = /^(.+) section$/.exec(last)
+  return ['the', ...words.map((w) => `${w}'s`), place ? `${place[1]} panel` : `panel in ${last}`].join(' ')
 }
 
-// The splits in `lost` in words, to follow "also removes" or "and": "the split in the top section
-// panel", "the splits inside" when there are several; null when there are none.
+// The splits in `lost` in words, to follow "also removes" or "and": "the split in the top panel",
+// "the splits inside" when there are several; null when there are none.
 export function splitsInside(block: FrameBlock, lost: Section[]): string | null {
   if (lost.length === 0) return null
   return lost.length === 1 ? `the split in ${panelWords(block, lost[0].id)}` : 'the splits inside'

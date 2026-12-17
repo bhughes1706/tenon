@@ -2,10 +2,11 @@
 // built from the engine's explain. A violet number is yours: clicking it types it. A white one
 // with a why of its own drills into that why. A white one without (or every white one, with
 // `inertFollows`), a constant and the result are inert. Each chip has its caption under it;
-// operators are plain grey text. Inches to 1/32″ with ″; other numbers to 3 decimals, a percent
-// with %.
+// operators are plain grey text. Inches to 1/32″ with ″, and "≈" in front of one that is not on
+// that grid (a third of an inch), so the arithmetic that is shown never claims to add up better than
+// it does; other numbers to 3 decimals, a percent with %.
 
-import { inT } from '../model/inches.js'
+import { inT, onGrid32 } from '../model/inches.js'
 import type { NumTok, Why } from '../model/why.js'
 import { Inches } from './Inches.js'
 
@@ -18,7 +19,8 @@ function plain(tok: NumTok): string {
 // One number and its caption. Inert without `onClick`.
 export function NumToken({ tok, onClick }: { tok: NumTok; onClick?: () => void }) {
   const inches = tok.unit === 'in'
-  const shown = inches ? inT(tok.v) : plain(tok)
+  const about = inches && !onGrid32(tok.v)
+  const shown = (about ? 'about ' : '') + (inches ? inT(tok.v) : plain(tok))
   const says = !onClick ? '' : tok.kind === 'yours' ? '. Click to change.' : '. Click to see where it comes from.'
   return (
     <div className="tok">
@@ -28,6 +30,7 @@ export function NumToken({ tok, onClick }: { tok: NumTok; onClick?: () => void }
         disabled={!onClick}
         aria-label={`${tok.label || 'value'}, ${shown}${says}`}
       >
+        {about && <span className="approx">≈</span>}
         {inches ? <Inches v={tok.v} mark /> : <span>{shown}</span>}
       </button>
       <small>{tok.label}</small>

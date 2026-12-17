@@ -19,7 +19,7 @@
 
 import { fitPanel, hardwareBox, localAxisAlong, worldAABB } from '@tenon/core'
 import type { Board, CutlistSpecies, Explain, ExplainTerm, Model, Op, Vec3 } from '@tenon/core'
-import { closeUpRail, groupOf, groupWord, panelBeside } from '../model/door.js'
+import { closeUpRail, groupOf, groupWord, panelBeside, partNoun } from '../model/door.js'
 import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { frac, r32 } from '../model/inches.js'
 import { haunchDepth, railEnd } from '../model/joinery.js'
@@ -220,7 +220,8 @@ function railDims(model: Model, explain: Explain, door: Door, part: DoorPart, bo
   if (ends.lo.label) out.push(dimOf('tenon-a', [x0, ye, zf], [lo, ye, zf], off, 0, ends.lo.label, { outside: 'a' }))
   if (ends.hi.label) out.push(dimOf('tenon-b', [hi, ye, zf], [x1, ye, zf], off, 0, ends.hi.label, { outside: 'b' }))
   const between = toks[0]
-  const span = follows(between?.v ?? hi - lo, 'Between the stiles', between?.why ?? null)
+  // "Between the stiles", or the mullion a rail between mullions goes into: the why's own words
+  const span = follows(between?.v ?? hi - lo, between?.why?.title ?? 'Between the stiles', between?.why ?? null)
   out.push(dimOf('between', [lo, ye, zf], [hi, ye, zf], off, 0, span))
   if (ends.lo.label || ends.hi.label) {
     out.push(dimOf('rail-length', [x0, ye, zf], [x1, ye, zf], off, 1, follows(why.result, `${part.name} length`, why)))
@@ -364,6 +365,7 @@ export function jointDims(
   const railPart = rail ? door.partById[rail.ids[0]] : undefined
   if (door.kind !== 'frame' || !rail || !stile || !railPart) return []
   const { which } = rail
+  const into = partNoun(stile.name) // what the rail goes into, from its name: "stile", or "mullion"
 
   const m = scene.meta
   const S = stile.box
@@ -402,7 +404,7 @@ export function jointDims(
         // a through tenon goes the stile's width, so it follows the number that width does (the
         // tree why.ts gives a through end)
         const width = linked(model, sourceOf(model, stile.board).links, `dims.${DIM_KEYS[localAxisAlong(stile.board, 0)]}`)
-        const tok = (key: string): NumTok => ({ t: 'num', v: L, label: 'stile width', kind: 'yours', unit: 'in', key })
+        const tok = (key: string): NumTok => ({ t: 'num', v: L, label: `${into} width`, kind: 'yours', unit: 'in', key })
         const why: Why | null = width ? { title: 'Through tenon length', result: L, unit: 'in', tokens: [tok(width)] } : null
         len = follows(L, 'Through tenon length', why)
       } else {
@@ -435,7 +437,7 @@ export function jointDims(
     out.push(dimOf('groove-depth', [m.sIn - sg.depth, m.sy1, zq], [m.sIn, m.sy1, zq], [0, 1, 0], 0, d, step(d, STEPPER.grooveD)))
   }
   const sx0 = S.min[0] + m.sx
-  const stileW = ownSize(model, stile.board, 0, 'Stile width')
+  const stileW = ownSize(model, stile.board, 0, `${into.charAt(0).toUpperCase()}${into.slice(1)} width`)
   out.push(dimOf('stile-width', [sx0, m.sy1, S.min[2]], [m.sIn, m.sy1, S.min[2]], [0, 1, 0], 1, stileW))
 
   const panel = panelBeside(door, railPart.id) // the one jointScene draws

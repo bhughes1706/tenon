@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { removeSplit } from '@tenon/core'
+import { removeSplit, seqIds, SHOP_DEFAULTS, splitSection } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { readDoor } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
@@ -101,6 +101,48 @@ describe('storyStick: other doors', () => {
   })
 
   it('a slab door has no stile to lay out', () => {
-    expect(stickOf(starter('Slab door'))).toEqual({ note: '', rows: [] })
+    expect(stickOf(starter('Slab door'))).toEqual({ note: '', rows: [], rails: [] })
+  })
+})
+
+describe('storyStick: the mullions along their rails (Task 18)', () => {
+  // The three-panel door's top panel split by one mullion, 5″ wide, centred between the stiles.
+  const pocket = starter('Three-panel door')
+  const mulled = change(pocket, splitSection(pocket, 'blk_three_panel_1', 'sec_three_panel_4', 'mullions', 1, SHOP_DEFAULTS, seqIds('a')))
+
+  it('a door with no mullion has none', () => {
+    expect(stickOf(pocket).rails).toEqual([])
+  })
+
+  it('each rail the mullion goes into has a stick, from the bottom up, measured from the left edge of the door', () => {
+    const { rails } = stickOf(mulled)
+    expect(rails.map((r) => r.rail)).toEqual(['Intermediate rail', 'Top rail'])
+    for (const r of rails) {
+      expect(r.rows).toHaveLength(1)
+      expect(r.rows[0].name).toBe('Mullion')
+      expect(r.rows[0].edges[0]).toBeCloseTo(18.5, 6)
+      expect(r.rows[0].edges[1]).toBeCloseTo(23.5, 6)
+      expect(r.rows[0].mortises).toHaveLength(1)
+      expect(r.rows[0].mortises[0][0]).toBeCloseTo(19, 6)
+      expect(r.rows[0].mortises[0][1]).toBeCloseTo(23, 6)
+    }
+    expect(rails[0].note).toBe('Inches along from the left edge of the door. Mortises 1/2″ wide, 2 3/8″ deep, centred on the edge the mullions meet.')
+  })
+
+  it('the stile’s stick does not change', () => {
+    expect(stickOf(mulled).rows).toEqual(stickOf(pocket).rows)
+    expect(stickOf(mulled).note).toBe(stickOf(pocket).note)
+  })
+
+  it('a stub tenon leaves no mortise, and the note is only the measure', () => {
+    const stub = withKind(mulled, 'sec_three_panel_4', 'stub')
+    for (const r of stickOf(stub).rails) expect(r.rows[0].mortises).toEqual([])
+    expect(stickOf(stub).rails[0].note).toBe('Inches along from the left edge of the door.')
+  })
+
+  it('a mullion is listed by its name: a rename shows on the stick', () => {
+    const id = must(doorOf(mulled).groups.find((g) => g.dir === 'mullions')).ids[0]
+    const named = change(mulled, [{ op: 'update_board', id, patch: { name: 'Centre post' } }])
+    expect(stickOf(named).rails.map((r) => r.rows[0].name)).toEqual(['Centre post', 'Centre post'])
   })
 })

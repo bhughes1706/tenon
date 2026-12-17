@@ -11,6 +11,12 @@ export function r32(x: number): number {
   return Math.round(x * 32) / 32
 }
 
+// Whether a length is exactly on the 1/32″ grid the screen writes lengths to (float dust aside), so
+// what is written is the length and not just near it. A third of an inch is not.
+export function onGrid32(x: number): boolean {
+  return Number.isFinite(x) && Math.abs(x * 32 - Math.round(x * 32)) < 1e-6
+}
+
 // A length up to the next 1/16″, forgiving the float dust a sum leaves (a panel's movement).
 export function up16(x: number): number {
   return Math.ceil(x * 16 - 1e-9) / 16

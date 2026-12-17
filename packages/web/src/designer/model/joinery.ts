@@ -38,7 +38,14 @@ export interface RailEnd {
 // joint out.
 export function railEnd(model: Model, door: Door, rail: DoorRail, boardId: string = rail.ids[0]): RailEnd | null {
   const at = rail.ids.indexOf(boardId)
-  const joint = model.joints.find((j) => j.id === rail.joints[at < 0 ? 0 : at]?.left)
+  return jointEnd(model, door, rail.joints[at < 0 ? 0 : at]?.left, boardId)
+}
+
+// The layout of the joint `jointId` at one end of `boardId` (the joint's board b): a mullion's top
+// end as well as its bottom. Null for a butt joint, a joint the model lacks, or when the engine
+// can't lay the joint out.
+export function jointEnd(model: Model, door: Door, jointId: string | undefined, boardId: string): RailEnd | null {
+  const joint = model.joints.find((j) => j.id === jointId)
   if (!joint || joint.type !== 'mortise_tenon') return null
   const stile = door.partById[joint.a]?.board
   const board = door.partById[boardId]?.board

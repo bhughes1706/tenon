@@ -11,9 +11,9 @@
 // stile's left edge is "door width − stile", the top rail's bottom edge "door height − top
 // rail". Only on a door: on any other model an anchor is one token, "{board} {edge}".
 
-import { alignedExtent, jointLayout, localAxisAlong } from '@tenon/core'
-import type { Anchor, AxisExplain, AxisRule, Board, Explain, ExplainTerm, FittedPanel, Model } from '@tenon/core'
-import { groupOf, groupWord, railOf } from './door.js'
+import { alignedExtent, divideLayout, evalNumberRule, isFollowing, jointLayout, localAxisAlong, ruleText } from '@tenon/core'
+import type { Anchor, AxisExplain, AxisRule, Board, Explain, ExplainTerm, FittedPanel, Model, NumberSource } from '@tenon/core'
+import { groupOf, groupWord, partNoun, railOf } from './door.js'
 import type { Door, RailWhich } from './door.js'
 import { haunchDefault } from './doorOps.js'
 
@@ -163,14 +163,15 @@ function placeRule(b: Board, axis: AxisKey): AxisRule | undefined {
 
 // ── Anchors ─────────────────────────────────────────────────────────────────
 
-// An anchor's coordinate as signed tokens. The piece's min is nothing and its max its size.
+// An anchor's coordinate as signed tokens. The piece's min is nothing and its max its size; a
+// block's box is the piece's, so a block's edge reads the same way (the engine's own: rules/anchors.ts).
 // On a door, a board's edge is worked out from that board's own explain on the axis:
 //   at     — its mine edge is its anchor plus its offset, the other edge that ± its size;
 //   mirror — the piece's size less the source's opposite edge (on the mirror's axis; on any
 //            other axis it sits where its source does);
 // anything else (span, repeat, fills, a middle, a board left as it was) is one follows token.
 function edgeExpr(ctx: Ctx, of: string, at: At, i: Axis, depth = 0): Signed[] {
-  if (of === 'piece') {
+  if (of === 'piece' || (ctx.model.blocks ?? []).some((b) => b.id === of)) {
     if (at === 'min') return []
     const size = pieceSize(ctx, i)
     return [plus(at === 'max' ? size : follows(size.v / 2, `door ${EDGE_WORDS[AXES[i]].mid}`))]
@@ -279,20 +280,50 @@ function engagementTerms(ctx: Ctx, ax: AxisExplain): Signed[] {
     )
     if (twin) end.n = twin.n
   }
-  return ends.map(({ e, n }) => plus(engagementTok(ctx, e, n)))
+  return ends.map(({ e, n }) => plus(engagementTok(ctx, e, n, anchorAt(e.end))))
 }
 
-function engagementTok(ctx: Ctx, e: Term<'engagement'>, n: Term<'number'> | null): NumTok {
+// `into` is the part the end goes into: a through tenon is as wide as it, whatever it is called.
+function engagementTok(ctx: Ctx, e: Term<'engagement'>, n: Term<'number'> | null, into: Board | undefined): NumTok {
   const kind = endKind(ctx, e.joint)
-  const label = END_WORDS[kind]
+  const width = `${into ? partNoun(into.name) : 'part'} width`
+  const label = kind === 'through' ? `through tenon, the ${width}` : END_WORDS[kind]
   if (!n && Math.abs(e.value) < 1e-12) return konst(e.value, label, 'in') // a square end
   if (kind === 'through') {
     const why: Why | null = n
-      ? { title: 'Through tenon length', result: e.value, unit: 'in', tokens: [yours(e.value, 'stile width', n.name)] }
+      ? { title: 'Through tenon length', result: e.value, unit: 'in', tokens: [yours(e.value, width, n.name)] }
       : null
     return follows(e.value, label, why)
   }
   return n ? yours(e.value, label, n.name) : follows(e.value, label)
+}
+
+// What a span runs past its anchors at each end that does (short of them, when negative): the number
+// it follows, when it follows one, else its own, said by the side it is on. Read from the explain's
+// extend terms, which come after the engagements.
+const END_SIDES: Record<AxisKey, [string, string]> = { x: ['left', 'right'], y: ['bottom', 'top'], z: ['back', 'front'] }
+function extendTerms(ctx: Ctx, ax: AxisExplain, i: Axis): Signed[] {
+  const out: Signed[] = []
+  ax.terms.forEach((t, k) => {
+    if (t.kind !== 'extend') return
+    const next = ax.terms[k + 1]
+    if (next?.kind === 'number') {
+      out.push(plus(yours(t.value, numberLabel(ctx, next.name), next.name)))
+      return
+    }
+    const side = END_SIDES[AXES[i]][t.end === 'lo' ? 0 : 1]
+    out.push(plus(konst(t.value, `${t.value < 0 ? 'short of' : 'past'} the ${side} end`, 'in')))
+  })
+  return out
+}
+
+// What a rail's span is between, by the names of the parts at its ends: "the stiles", or "the stile
+// and the mullion" for a rail between a stile and a mullion.
+function betweenWords(ctx: Ctx, lo: ExplainTerm | undefined, hi: ExplainTerm | undefined): string {
+  const noun = (t: ExplainTerm | undefined): string =>
+    t?.kind === 'anchor' ? partNoun(ctx.byId.get(t.board)?.name ?? '') : t?.kind === 'piece' ? 'edge' : 'part'
+  const [a, b] = [noun(lo), noun(hi)]
+  return a === b ? `the ${a}s` : `the ${a} and the ${b}`
 }
 
 // ── Repeats ─────────────────────────────────────────────────────────────────
@@ -307,9 +338,10 @@ function repeatedBoard(ctx: Ctx, b: Board): Board | undefined {
   return o?.kind === 'repeat_gaps' ? ctx.byId.get(o.of) : undefined
 }
 
-// (to − from − copies) ÷ gaps. On a door's middle rails: "2 middle rails", which drills to
-// "Middle rails together", and "panels", which drills to "Panels".
-function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
+// The room the copies (or dividers) leave, "(to − from − copies)", and the gaps it is shared among.
+// On a door's middle rails: "2 middle rails", which drills to "Middle rails together", and "panels",
+// which drills to "Panels".
+function sharedRoom(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): { room: Tok[]; copies: NumTok; gaps: NumTok } {
   const [lo, hi, copies, division] = ax.terms as [ExplainTerm, ExplainTerm, Term<'gap'>, Term<'gap'>]
   const rb = repeatedBoard(ctx, b)
   const part = rb && ctx.door?.partById[rb.id]
@@ -334,7 +366,51 @@ function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
     copiesTok = follows(copies.value, `${copies.count} × ${rb?.name ?? b.name}`)
     gapsTok = follows(division.count, 'gaps', null, 'n')
   }
-  return [op('('), ...sumTokens([...clearTerms(ctx, lo, hi, i), minus(copiesTok)]), op(')'), op('÷'), gapsTok]
+  return { room: [op('('), ...sumTokens([...clearTerms(ctx, lo, hi, i), minus(copiesTok)]), op(')')], copies: copiesTok, gaps: gapsTok }
+}
+
+// (to − from − copies) ÷ gaps.
+function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
+  const { room, gaps } = sharedRoom(ctx, ax, b, i)
+  return [...room, op('÷'), gaps]
+}
+
+// The opening just below a divider whose split is spaced other than evenly, as what the spacing is,
+// not as the even share it isn't: the dividers' own `divide` rule says how, and the engine's layout
+// (divideLayout) gives the size. The even share is always the middle opening of a graduated step,
+// so that opening reads as it.
+//   step     — the even share, and the step for each opening this one is from the middle one;
+//   ratio    — what the openings share, this opening's power of the ratio over all of them added;
+//   openings — the size set for it, or, for the one left over, what the sizes set leave.
+// `from` says which end the spacing counts from; `j` is this opening's place counted from there.
+function spacedOpening(ctx: Ctx, ax: AxisExplain, b: Board, rule: Extract<AxisRule, { rule: 'divide' }>, i: Axis): { result: number; tokens: Tok[] } | null {
+  const spacing = rule.spacing
+  if (spacing.kind === 'even') return null
+  const [lo, hi] = ax.terms
+  if (!lo || !hi) return null
+  const size = b.dims[DIM_KEYS[localAxisAlong(b, i)]]
+  const lay = divideLayout(lo.value, hi.value, rule.count, size, spacing)
+  if ('problem' in lay) return null
+  const result = lay.openings[rule.index]
+  const { room, gaps } = sharedRoom(ctx, ax, b, i)
+  const j = spacing.from === 'max' ? rule.count - rule.index : rule.index
+  const sizeTok = (v: number): NumTok => konst(v, 'opening you set', 'in')
+  if (spacing.kind === 'openings') {
+    if (j < spacing.sizes.length) return { result, tokens: [sizeTok(spacing.sizes[j])] }
+    return { result, tokens: [...room, ...spacing.sizes.flatMap((v) => [op('−'), sizeTok(v)])] }
+  }
+  if (spacing.ratio !== undefined) {
+    const powers = Array.from({ length: rule.count + 1 }, (_, p) => spacing.ratio! ** p)
+    const power = konst(powers[j], j === 0 ? 'ratio, the first opening' : `ratio over ${j} step${j === 1 ? '' : 's'}`)
+    return { result, tokens: [...room, op('×'), power, op('÷'), konst(powers.reduce((a, c) => a + c, 0), 'all the ratios added')] }
+  }
+  const evenShare = ax.terms[3]?.value ?? 0 // each opening, if the room were shared out evenly
+  const even: Why = { title: 'Even share of the room', result: evenShare, unit: 'in', tokens: [...room, op('÷'), gaps] }
+  const share = follows(evenShare, 'even share', even)
+  const steps = j - rule.count / 2 // from the middle opening, which is the even share
+  const step = spacing.step ?? 0
+  if (steps === 0 || step === 0) return { result, tokens: [share] }
+  return { result, tokens: [share, op(steps > 0 ? '+' : '−'), konst(step, 'step', 'in'), op('×'), konst(Math.abs(steps), 'steps from the middle opening')] }
 }
 
 // ── Trees ───────────────────────────────────────────────────────────────────
@@ -366,13 +442,17 @@ export function whyForAxis(
   const i = AXES.indexOf(axis) as Axis
   const [first, second, third, fourth] = ax.terms
   // A divide is explained as a repeat is (the room between its anchors shared out), so its result
-  // is that share, not the position its own value gives (Task 18 explains the spacing itself).
-  const result = ax.rule === 'divide' && fourth?.kind === 'gap' ? fourth.value : ax.value
+  // is that share, not the position its own value gives; spaced other than evenly, it is the opening
+  // just below the divider that the spacing gives it.
+  const rule = placeRule(b, axis)
+  const spaced = ax.rule === 'divide' && rule?.rule === 'divide' ? spacedOpening(ctx, ax, b, rule, i) : null
+  const result = spaced ? spaced.result : ax.rule === 'divide' && fourth?.kind === 'gap' ? fourth.value : ax.value
   const why = (tokens: Tok[]): Why => ({ title, result, unit: 'in', tokens })
+  if (spaced) return why(spaced.tokens)
 
   switch (ax.rule) {
     case 'span':
-      return why(sumTokens([...clearTerms(ctx, first, second, i), ...engagementTerms(ctx, ax)]))
+      return why(sumTokens([...clearTerms(ctx, first, second, i), ...engagementTerms(ctx, ax), ...extendTerms(ctx, ax, i)]))
     case 'repeat':
     case 'divide':
     case 'fills':
@@ -380,7 +460,6 @@ export function whyForAxis(
     case 'mirror':
       return why(sumTokens(nonZero([plus(pieceSize(ctx, i)), ...negate(termExpr(ctx, first, i))])))
     case 'at': {
-      const rule = placeRule(b, axis)
       const terms = nonZero([...termExpr(ctx, first, i), ...(rule?.rule === 'at' ? offsetTerms(ctx, rule, ax) : [])])
       if (terms.length > 0) return why(sumTokens(terms))
       // at the piece's min: the edge itself, at 0
@@ -402,8 +481,9 @@ export function railLengthWhy(model: Model, explain: Explain, door: Door, railId
   const ax = ctx.explain[railId]?.x
   if (!ax || ax.rule !== 'span') return { title, result: b?.dims.l ?? 0, unit: 'in', tokens: [] }
   const [lo, hi] = ax.terms
+  const into = betweenWords(ctx, lo, hi) // "the stiles", or the mullion a rail between mullions goes into
   const between: Why = {
-    title: 'Between the stiles',
+    title: `Between ${into}`,
     result: (hi?.value ?? 0) - (lo?.value ?? 0),
     unit: 'in',
     tokens: sumTokens(clearTerms(ctx, lo, hi, 0)),
@@ -412,7 +492,7 @@ export function railLengthWhy(model: Model, explain: Explain, door: Door, railId
     title,
     result: ax.value,
     unit: 'in',
-    tokens: sumTokens([plus(follows(between.result, 'between the stiles', between)), ...engagementTerms(ctx, ax)]),
+    tokens: sumTokens([plus(follows(between.result, `between ${into}`, between)), ...engagementTerms(ctx, ax), ...extendTerms(ctx, ax, 0)]),
   }
 }
 
@@ -488,4 +568,57 @@ export function bearingWhy(
       konst(2),
     ],
   }
+}
+
+// ── Numbers with rules ──────────────────────────────────────────────────────
+
+// Where a number's starting value came from (furniture design §5.5), as a line; null says nothing.
+export function sourceLine(source: NumberSource | null): string | null {
+  switch (source) {
+    case 'how_i_build':
+      return 'From How I build.'
+    case 'piece':
+      return "From this door's own numbers."
+    case 'block':
+      return "The door's built-in starting value."
+    default:
+      return null
+  }
+}
+
+// A number of a why that has a rule (rules/numberRules.ts): the rule in words, whether it still
+// follows it, what it started from. The popover says it; the number itself stays a violet token.
+export interface RuleNote {
+  key: string // the number's name
+  label: string
+  value: number
+  following: boolean // false once typed over: it keeps the rule, so it can follow it again
+  rule: string // "0.6 × stile width, rounded down to 1/16″"
+  wouldGive: number | null // for one typed over, what its rule gives now; null when it gives nothing
+  source: NumberSource | null // where its starting value came from
+}
+
+// The numbers in `why`'s own tokens that have a rule, in the order they stand, each once: the
+// engine's words for the rule (ruleText) and its value for it (evalNumberRule).
+export function ruleNotes(model: Model | null, why: Why): RuleNote[] {
+  const numbers = model?.piece?.numbers ?? []
+  const labelOf = (name: string): string => numbers.find((n) => n.name === name)?.label ?? name
+  const out: RuleNote[] = []
+  for (const t of why.tokens) {
+    if (!model || t.t !== 'num' || t.kind !== 'yours' || !t.key || out.some((o) => o.key === t.key)) continue
+    const n = numbers.find((x) => x.name === t.key)
+    if (!n?.rule) continue
+    const following = isFollowing(n)
+    const gives = following ? null : evalNumberRule(n.rule, model)
+    out.push({
+      key: n.name,
+      label: n.label,
+      value: n.value,
+      following,
+      rule: ruleText(n.rule, labelOf),
+      wouldGive: typeof gives === 'number' && Number.isFinite(gives) ? gives : null,
+      source: n.source,
+    })
+  }
+  return out
 }

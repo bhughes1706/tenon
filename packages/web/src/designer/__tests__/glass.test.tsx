@@ -223,6 +223,7 @@ describe('Holds: a panel or glass', () => {
     const { user } = await open(withGlass('rout_after'))
     await pick(stops()[0].id)
     expect(title()).toBe('Glass stop')
+    expect(lines()).toEqual(['Holds the glass in its rabbet.']) // a stop's own words, not the pane's (R56c)
     expect(heads()).toEqual(['Holds', 'Held by'])
     await user.click(heldBy('In the groove'))
     expect(stops()).toHaveLength(0)

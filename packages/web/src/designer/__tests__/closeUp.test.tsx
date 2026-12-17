@@ -494,7 +494,7 @@ describe('the next joint (digest §3.10)', () => {
     await user.click(barButton('Next: middle rail'))
     expect(screenState().joint?.key).toBe(MID)
     expect(title()).toBe('Middle rail into the left stile')
-    expect(sub()).toBe('White oak, 1 3/4″ stock. Every middle rail meets the stiles the same way.')
+    expect(sub()).toBe('White oak, 1 3/4″ stock. Every middle rail here is joined the same way at both ends.')
     expect(heads()[0]).toBe('Every middle rail, both ends')
     expect(stepper('Haunch width')).toBeUndefined()
     expect(labels().some((l) => l!.startsWith('Haunch width'))).toBe(false)

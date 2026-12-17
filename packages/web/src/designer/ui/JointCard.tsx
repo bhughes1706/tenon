@@ -8,8 +8,8 @@
 
 import type { Model } from '@tenon/core'
 import { sentence } from '../model/cutView.js'
-import { closeUpRail } from '../model/door.js'
-import type { Door, RailWhich } from '../model/door.js'
+import { closeUpRail, enteredPart } from '../model/door.js'
+import type { Door, DoorRail, RailWhich } from '../model/door.js'
 import { doorThrough, haunchDefault, haunchOps, throughOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { jointFacts } from '../model/jointFacts.js'
@@ -27,8 +27,12 @@ const ENDS: Record<RailWhich, string> = {
   divider: 'Every middle rail, both ends',
 }
 
-// "Top rail into the left stile": the card's title, and what the drawing is a close-up of.
-export const closeUpTitle = (which: RailWhich): string => `${RAIL_NAMES[which]} into the left stile`
+// "Top rail into the left stile": the card's title, and what the drawing is a close-up of. The part
+// it goes into is the board's own name: a rail between mullions says "into the mullion".
+export const closeUpTitle = (model: Model, door: Door, rail: DoorRail): string => {
+  const into = enteredPart(model, door, rail)
+  return `${RAIL_NAMES[rail.which]} into the ${into ? into.name.toLowerCase() : 'part beside it'}`
+}
 
 // `group`: the key of the joint group up close (door.ts closeUpRail).
 export function JointCard({ data, model, door, group, readOnly }: {
@@ -47,13 +51,13 @@ export function JointCard({ data, model, door, group, readOnly }: {
   const tenons = rail.kind === 'mt' || rail.kind === 'twin'
   const through = doorThrough(door)
   const own = which !== 'divider' && tenons && rail.haunchLen !== null ? which : null
-  const ends = which === 'divider' ? 'Every middle rail meets the stiles the same way.' : 'The right end is the same, mirrored.'
+  const ends = which === 'divider' ? 'Every middle rail here is joined the same way at both ends.' : 'The right end is the same, mirrored.'
   const setThrough = (on: boolean) => edit((m, d) => throughOps(m, d, on), { key: 'tenon_len' })
 
   return (
     <section className="card">
       <div className="cardhead">
-        <h2>{closeUpTitle(which)}</h2>
+        <h2>{closeUpTitle(model, door, rail)}</h2>
         <button className="lnk" onClick={leaveCloseUp}>
           Back to the whole door
         </button>

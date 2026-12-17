@@ -4,7 +4,7 @@
 // screen's part when the piece changes any other way: undo, redo (§2.8), or another writer.
 
 import { useCallback, useEffect, useRef } from 'react'
-import { nameOps } from '@tenon/core'
+import { withNames } from '@tenon/core'
 import type { Model, Op } from '@tenon/core'
 import { EXTERNAL_TOAST, RECONNECTED_TOAST, useModelStore } from '../../lib/modelStore.js'
 import { describeChanges } from '../model/changes.js'
@@ -44,14 +44,16 @@ function changedKeys(oldRows: CutRowView[], newRows: CutRowView[]): string[] {
   return newRows.filter((r) => old.get(r.key) !== sig(r)).map((r) => r.key)
 }
 
-// `ops` on a model with a block record (a door), then the renames its layout calls for (core's
-// nameOps: a door made shorter loses its lock rail, a hinge makes a hinge stile). A layout edit's
-// batch already ends with its own, so it brings none again; one that doesn't (a joint, a size, a
-// hinge) does, in the same batch, so it is still one undo step. [] more when the engine would refuse
-// the batch: its refusal is the batch's alone.
+// `ops` on a model with a block record (a door), then the renames its layout calls for and the
+// relabels that follow from them (core's withNames: a door made shorter loses its lock rail, a hinge
+// makes a hinge stile, and a set divider's "Lock rail, centre from the bottom" says what the rail is
+// now called, whoever named it). A layout edit's batch already ends with its own, so it brings none
+// again; one that doesn't (a joint, a size, a hinge, a rename by hand) does, in the same batch, so it
+// is still one undo step. Nothing more when the engine would refuse the batch: its refusal is the
+// batch's alone.
 function withPartNames(model: Model | null, ops: Op[]): Op[] {
   if (!model?.blocks?.length) return ops
-  return [...ops, ...nameOps(model, ops)]
+  return withNames(model, ops)
 }
 
 // Commits `ops` as one undo step. `key` is the number (or row) the edit is about: a refusal is
