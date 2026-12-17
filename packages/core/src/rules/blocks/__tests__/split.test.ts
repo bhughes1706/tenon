@@ -6,11 +6,13 @@ import {
   fitPanel,
   frameBlock,
   generateCutlist,
+  oldStarters,
   makeFrameDoorOps,
   removeSplit,
   setSplitCount,
   seqIds,
   splitSection,
+  upgradeDoc,
   validateOps,
   worldAABB,
 } from '../../../index.js'
@@ -411,6 +413,58 @@ describe('splitSection', () => {
     // Typed longer, the two would meet: the check is live.
     const long = validateOps([{ op: 'set_number', name: 'div_tenon_1', value: 1.125 }], narrow)
     expect(long.rule_errors.map((e) => e.code)).toContain('RULE_TENONS_MEET')
+  })
+
+  // R66 minor 3: a door saved before the layouts can have lost its groove numbers (the old connector
+  // could unlink the grooves and remove groove_d and groove_w), and it still converts. A divider put
+  // in it is grooved as the door is, its stiles' groove, and follows no number the door doesn't have:
+  // the edit is taken, not refused in words about links.
+  describe('a converted door without its groove numbers', () => {
+    const must = <T,>(v: T | null | undefined): T => {
+      if (v == null) throw new Error('expected a value')
+      return v
+    }
+    const grooveless = (name: 'Three-panel door' | 'Shaker cabinet door'): Model => {
+      const old = must(oldStarters().find((s) => s.name === name)).doc
+      const unlink = (target: string, links: Record<string, string>) => {
+        const gone = Object.entries(links).filter(([, n]) => n === 'groove_d' || n === 'groove_w')
+        return gone.length > 0 ? [{ op: 'set_links', target, links: Object.fromEntries(gone.map(([path]) => [path, null])) }] : []
+      }
+      const ops = [
+        ...old.boards.flatMap((b) => unlink(b.id, b.links)),
+        ...old.joints.flatMap((j) => unlink(j.id, j.links ?? {})),
+        { op: 'remove_number', name: 'groove_d' },
+        { op: 'remove_number', name: 'groove_w' },
+      ]
+      const up = upgradeDoc({ ...change(old, ops), doc_version: 2 })
+      expect(up.converted).toBe('frame')
+      expect(numberNames(up.doc)).not.toContain('groove_d')
+      return up.doc
+    }
+
+    for (const name of ['Three-panel door', 'Shaker cabinet door'] as const) {
+      it(`${name}: a mullion and a rail are taken, grooved as the stiles are, linked to no groove number`, () => {
+        let d = grooveless(name)
+        const blk = blockOf(d).id
+        const stile = board(d, blockOf(d).parts.stile_l).edge_grooves[0]
+        const ids = seqIds('g')
+        for (const dir of ['mullions', 'rails'] as const) {
+          // the first section not split yet (a panel)
+          const leaf = (x: Section): Section => (x.split ? leaf(x.split.sections[0].split ? x.split.sections[1] : x.split.sections[0]) : x)
+          const section = leaf(blockOf(d).root)
+          const before = d
+          d = edit(d, splitSection(d, blk, section.id, dir, 1, shop, ids))
+          const [divider] = d.boards.filter((b) => b.kind !== 'panel' && !before.boards.some((x) => x.id === b.id))
+          expect(divider.edge_grooves.map((g) => [g.edge, g.depth, g.width])).toEqual([
+            ['top', stile.depth, stile.width],
+            ['bottom', stile.depth, stile.width],
+          ])
+          expect(Object.values(divider.links)).not.toContain('groove_d')
+          expect(Object.values(divider.links)).not.toContain('groove_w')
+        }
+        expect(evaluateRules(d).errors).toEqual([])
+      })
+    }
   })
 })
 

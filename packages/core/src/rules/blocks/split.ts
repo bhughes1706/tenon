@@ -196,6 +196,30 @@ function splitTenon(door: Door, ends: End[], template: Joint | null, k: number, 
 
 // ── Parts ────────────────────────────────────────────────────────────────────
 
+// The door's panel groove, as a new part is grooved: its depth and its width each the door's number,
+// followed (linked), where the door has it; else as the left stile's groove is cut, followed by no
+// number. A door saved before the layouts may have lost groove_d and groove_w (the old connector could
+// remove them) and still converts: a part put in it is grooved as the door is, rather than linked to
+// numbers it doesn't have (R66). Null when the door has neither: a door with no groove.
+type DoorGroove = { depth: number; width: number; links: { depth: string | null; width: string | null } }
+function doorGroove(door: Door): DoorGroove | null {
+  const cut = door.boards.get(door.block.parts.stile_l)?.edge_grooves[0]
+  const size = (name: string, own: number | undefined): [number, string | null] =>
+    hasNumber(door.model, name) ? [numberValue(door.model, name), name] : [own ?? NaN, null]
+  const [depth, d] = size('groove_d', cut?.depth)
+  const [width, w] = size('groove_w', cut?.width)
+  return Number.isFinite(depth) && Number.isFinite(width) ? { depth, width, links: { depth: d, width: w } } : null
+}
+
+// The links a groove's (or a panel fit's) depth and width take from the door's groove: `paths` names
+// the two fields; a size the door has no number for follows none.
+function grooveLinks(g: DoorGroove | null, paths: { depth: string; width: string }): Record<string, string> {
+  const links: Record<string, string> = {}
+  if (g?.links.depth) links[paths.depth] = g.links.depth
+  if (g?.links.width) links[paths.width] = g.links.width
+  return links
+}
+
 // Divider k of `count`: the door's species, its grain along its length; as wide as the split's
 // width number, spanning the section along its length and spaced between its other two bounds;
 // through the door's thickness, grooved on both long edges for the panels either side.
@@ -206,8 +230,8 @@ function dividerBoard(door: Door, id: string, dir: Dir, bounds: SectionBounds, k
   const along = span(face(lo, 'max'), face(hi, 'min'))
   const across: AxisRule = { rule: 'divide', index: k, count, from: face(from, 'max'), to: face(to, 'min'), spacing }
   const stile = door.boards.get(door.block.parts.stile_l)!
-  const [gd, gw] = [numberValue(door.model, 'groove_d'), numberValue(door.model, 'groove_w')]
-  const grooveLinks = (i: number) => ({ [`edge_grooves.${i}.depth`]: 'groove_d', [`edge_grooves.${i}.width`]: 'groove_w' })
+  const g = doorGroove(door)
+  const edge = (i: number) => grooveLinks(g, { depth: `edge_grooves.${i}.depth`, width: `edge_grooves.${i}.width` })
   return boardInput({
     id,
     name: rails ? 'Middle rail' : 'Mullion',
@@ -215,9 +239,9 @@ function dividerBoard(door: Door, id: string, dir: Dir, bounds: SectionBounds, k
     grain: stile.grain,
     dims: { l: 1, w: startSize(width.value), t: startSize(door.model.piece?.size[2] ?? NaN) },
     transform: { pos: [0, 0, 0], rot: rails ? FLAT : UPRIGHT },
-    edge_grooves: [groove(door.ids('egv_'), 'top', gd, gw), groove(door.ids('egv_'), 'bottom', gd, gw)],
+    edge_grooves: g ? [groove(door.ids('egv_'), 'top', g.depth, g.width), groove(door.ids('egv_'), 'bottom', g.depth, g.width)] : [],
     place: { kind: 'axes', x: rails ? along : across, y: rails ? across : along, z: THROUGH },
-    links: { 'dims.w': width.name, ...grooveLinks(0), ...grooveLinks(1) },
+    links: { 'dims.w': width.name, ...(g ? { ...edge(0), ...edge(1) } : {}) },
   })
 }
 
@@ -247,6 +271,7 @@ function panelBoard(
   const upright = like ? Math.abs(like.transform.rot[2]) % 180 === 90 : up >= across
   const n = (name: string) => startSize(numberValue(door.model, name))
   const stile = door.boards.get(door.block.parts.stile_l)!
+  const g = doorGroove(door) // for a panel that copies none
   const own = template && {
     kind: template.kind,
     species: template.species,
@@ -264,10 +289,10 @@ function panelBoard(
     ...(like ? { grain: like.grain } : {}),
     dims: { l: startSize(upright ? up : across), w: startSize(upright ? across : up), t: own?.t ?? n('panel_t') },
     transform: { pos: [0, 0, 0], rot: like ? [...like.transform.rot] : upright ? UPRIGHT : FLAT },
-    panel_fit: own ? own.panel_fit : { groove_depth: n('groove_d'), cut_at: door.shop.doors.panel_cut_at, groove_width: n('groove_w') },
+    panel_fit: own ? own.panel_fit : g && { groove_depth: startSize(g.depth), cut_at: door.shop.doors.panel_cut_at, groove_width: startSize(g.width) },
     glue_up: like ? like.glue_up && { ...like.glue_up } : glueUp(Math.min(across, up)),
     place: { kind: 'fills', opening, fit: 'groove' },
-    links: own?.links ?? { 'dims.t': 'panel_t', 'panel_fit.groove_depth': 'groove_d', 'panel_fit.groove_width': 'groove_w' },
+    links: own?.links ?? { 'dims.t': 'panel_t', ...grooveLinks(g, { depth: 'panel_fit.groove_depth', width: 'panel_fit.groove_width' }) },
   })
 }
 
