@@ -11,7 +11,10 @@
 //     database as it was and the next start does it all again;
 //   - no row lost, and no row stopped by another: a row that can't be read (bad JSON, not a model)
 //     or can't be converted is left exactly as it is, said in the log by table and id, and counted
-//     apart. Every other row still converts, in the same transaction.
+//     apart. Every other row still converts, in the same transaction. A library item the rules
+//     refuse once converted (shelvedDoc) is not a fault of the row: it stays as it was until it
+//     is fixed and saved again, so it is tried at every start, and all of them are said in one
+//     line rather than a line each (R66).
 // A second start finds every document at the current version and does nothing at all.
 //
 // What each table gets:
@@ -26,7 +29,7 @@ import path from 'path'
 import type Database from 'better-sqlite3'
 import { CURRENT_DOC_VERSION, upgradeDoc } from '@tenon/core'
 import type { Model } from '@tenon/core'
-import { shelvedDoc } from './shelvedDoc.js'
+import { RulesRefuseShelving, shelvedDoc } from './shelvedDoc.js'
 
 // How many rows of each table were converted, and how many were left as they were.
 export type ConvertCounts = { models: number; snapshots: number; library: number; failed: number }
@@ -44,6 +47,8 @@ export function convertDocs(db: Database.Database, dataDir: string, log: Convert
   const now = new Date().toISOString()
   const counts: ConvertCounts = { models: 0, snapshots: 0, library: 0, failed: 0 }
   const writes: Write[] = []
+  const refused: string[] = [] // library items the rules refuse once converted, said together below
+  const n = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
   // A row left as it is, and said.
   const leave = (label: string, why: string): null => {
@@ -64,6 +69,11 @@ export function convertDocs(db: Database.Database, dataDir: string, log: Convert
     try {
       return finish(upgradeDoc(stored).doc)
     } catch (e) {
+      if (e instanceof RulesRefuseShelving) {
+        counts.failed++
+        refused.push(`${label.replace(/^library_items /, '')} "${e.piece}" (${e.rules.join(' ')})`)
+        return null
+      }
       return leave(label, e instanceof Error ? e.message : String(e))
     }
   }
@@ -81,6 +91,14 @@ export function convertDocs(db: Database.Database, dataDir: string, log: Convert
   for (const r of db.prepare("SELECT id, doc FROM library_items WHERE shelf != 'hardware'").iterate() as Iterable<{ id: string; doc: string }>) {
     const doc = converted(r.doc, `library_items ${r.id}`, (m) => shelvedDoc(m, now))
     if (doc) writes.push({ counts: 'library', sql: 'UPDATE library_items SET doc = ? WHERE id = ?', params: [JSON.stringify(doc), r.id] })
+  }
+  if (refused.length > 0) {
+    const many = refused.length > 1
+    log.error(
+      `convertDocs: left ${n(refused.length, 'library item')} as ${many ? 'they were' : 'it was'}, because the rules refuse ` +
+        `${many ? 'them' : 'it'} once converted; open each, fix it and save it again (until then this is said at every ` +
+        `start): ${refused.join('; ')}`,
+    )
   }
   if (writes.length === 0) return counts
 
@@ -102,7 +120,6 @@ export function convertDocs(db: Database.Database, dataDir: string, log: Convert
     }
   })()
 
-  const n = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
   log.info(
     `convertDocs: converted ${n(counts.models, 'model')}, ${n(counts.snapshots, 'snapshot')}, ` +
       `${n(counts.library, 'library item')} to the current document version; the database before it is ${backup}` +

@@ -6,6 +6,14 @@ import { ModelSchema, evaluateRules } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { LibraryError } from './libraryError.js'
 
+// shelvedDoc's refusal when the rules are refusing the piece: its name and the rules' own words, so
+// the conversion at start can say every such piece in one line (convertDocs.ts).
+export class RulesRefuseShelving extends LibraryError {
+  constructor(message: string, readonly piece: string, readonly rules: string[]) {
+    super(message)
+  }
+}
+
 export const issuesOf = (error: { issues: Array<{ path: Array<string | number>; message: string }> }, root: string): string =>
   error.issues.map((i) => `${[root, ...i.path].join('.')}: ${i.message}`).join('; ')
 
@@ -30,9 +38,12 @@ export function shelvedDoc(model: Model, now: string): Model {
   }
   const { errors } = evaluateRules(parsed.data)
   if (errors.length > 0) {
-    throw new LibraryError(
+    const rules = errors.map((e) => e.msg)
+    throw new RulesRefuseShelving(
       `The piece "${model.name}" can't go on the shelf while the rules are refusing it: ` +
-        `${errors.map((e) => e.msg).join(' ')} Fix that (or undo the change that caused it), then save again.`,
+        `${rules.join(' ')} Fix that (or undo the change that caused it), then save again.`,
+      model.name,
+      rules,
     )
   }
   return parsed.data

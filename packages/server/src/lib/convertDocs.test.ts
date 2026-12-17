@@ -327,6 +327,48 @@ describe('convertDocs', () => {
     expect(fs.existsSync(nowhere)).toBe(false)
   })
 
+  it('library items the rules refuse once converted are said in one line, not one each (R66 minor 7)', () => {
+    // A shelved piece the rules refuse once converted can't be stored in the new form (shelvedDoc),
+    // so it stays as it was and is tried again at every start: one line says them all.
+    const { data, db } = open()
+    const refused = (id: string, name: string) => ModelSchema.parse({
+      id,
+      rev: 0,
+      name,
+      units: 'in',
+      boards: [{
+        id: 'brd_top', name: 'Top', species: 'spc_white_oak', dims: { l: 30, w: 12, t: 0.75 },
+        transform: { pos: [0, 0, 0], rot: [0, 0, 0] }, links: { 'dims.l': 'top_len' },
+      }],
+      joints: [],
+      groups: [],
+      meta: { notes: '', created_at: T0, updated_at: T0 },
+    })
+    putItem(db, 'lib_REFUSED0001', 'parts', 'Bench top', { ...refused('mdl_R1', 'Bench top'), doc_version: 2 }, T0, T0)
+    putItem(db, 'lib_REFUSED0002', 'parts', 'Shelf', { ...refused('mdl_R2', 'Shelf'), doc_version: 2 }, T0, T0)
+    putItem(db, 'lib_BROKEN0001', 'doors', 'Broken door', '{"id": ', T0, T0)
+    putItem(db, 'lib_GOOD000001', 'doors', 'Good door', oldShelvedDoor('mdl_SHELF00001'), T0, T0)
+    const before = everything(db).library.filter((r) => r.id !== 'lib_GOOD000001')
+
+    const { lines, log } = logOf()
+    expect(convertDocs(db, data, log)).toEqual({ models: 0, snapshots: 0, library: 1, failed: 3 })
+    expect(everything(db).library.filter((r) => r.id !== 'lib_GOOD000001')).toEqual(before)
+    // The broken row is a fault of its own, said by itself; the two the rules refuse share one line.
+    expect(lines.error).toHaveLength(2)
+    expect(lines.error[0]).toContain('library_items lib_BROKEN0001')
+    const said = lines.error[1]
+    expect(said).toMatch(/^convertDocs: left 2 library items as they were, because the rules refuse them once converted/)
+    expect(said).toContain('lib_REFUSED0001 "Bench top"')
+    expect(said).toContain('lib_REFUSED0002 "Shelf"')
+    expect(said).toContain('top_len')
+    expect(lines.info.join('\n')).toContain('3 rows left as they were')
+
+    // The next start says it again, in the same one line.
+    const again = logOf()
+    expect(convertDocs(db, data, again.log)).toEqual({ models: 0, snapshots: 0, library: 0, failed: 3 })
+    expect(again.lines.error).toHaveLength(2)
+  })
+
   it('rows it cannot convert make no backup and no change', () => {
     const { data, db } = open()
     putModel(db, 'mdl_BROKEN0001', 4, '{"id": ')
