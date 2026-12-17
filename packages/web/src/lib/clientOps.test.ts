@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model, Op } from '@tenon/core'
 import {
   BoardSchema,
+  HardwareTypeSchema,
   JointSchema,
   NamedNumberSchema,
   OpSchema,
@@ -549,19 +550,21 @@ describe('undo round-trips each rule op', () => {
   describe('add_hardware, update_hardware and remove_hardware', () => {
     const pull = {
       id: 'hwp_pull',
-      type: { name: 'Flush pull', kind: 'flush_pull' as const, size: [2, 2, 0.125] as [number, number, number], unit_cost: 12, supplier: 'Rockler' },
+      type: HardwareTypeSchema.parse({ name: 'Flush pull', kind: 'flush_pull', size: [2, 2, 0.125], unit_cost: 12, supplier: 'Rockler' }),
       on: 'brd_stile_l',
       face: 'front' as const,
       u: { from: 'min' as const, dist: 1.5 },
       v: { from: 'min' as const, dist: 36 },
+      placed_by: null,
     }
     const hinge = {
       id: 'hwp_hinge',
-      type: { name: 'Butt hinge', kind: 'butt_hinge' as const, size: [1.5, 3, 0.25] as [number, number, number], unit_cost: null, supplier: null },
+      type: HardwareTypeSchema.parse({ name: 'Butt hinge', kind: 'butt_hinge', size: [1.5, 3, 0.25], unit_cost: null, supplier: null }),
       on: 'brd_stile_r',
       face: 'back' as const,
       u: { from: 'max' as const, dist: 1 },
       v: { from: 'max' as const, dist: 10 },
+      placed_by: null,
     }
     const withPulls: Model = { ...m, hardware: [pull, hinge] }
 
@@ -594,7 +597,7 @@ describe('undo round-trips each rule op', () => {
         {
           op: 'update_hardware',
           id: 'hwp_pull',
-          patch: { on: 'brd_rail_top', type: { name: 'Knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null } },
+          patch: { on: 'brd_rail_top', type: HardwareTypeSchema.parse({ name: 'Knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null }) },
         },
       ])
       expect(after.hardware[0]).toMatchObject({ on: 'brd_rail_top', type: { name: 'Knob' } })

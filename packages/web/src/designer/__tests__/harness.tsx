@@ -141,8 +141,9 @@ function starterItems(): LibraryItem[] {
   const doors = buildStarterPieces().map(({ shelf, name, doc }) => ({
     id: `lib_${slug(name)}`, shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP,
   }))
+  // By key: the two concealed hinges share a kind.
   const hardware = STARTER_HARDWARE.map((type) => ({
-    id: `lib_hw_${type.kind}`, shelf: 'hardware', name: type.name, doc: type, thumbnail: null, created_at: STAMP, updated_at: STAMP,
+    id: `lib_hw_${type.key ?? type.kind}`, shelf: 'hardware', name: type.name, doc: type, thumbnail: null, created_at: STAMP, updated_at: STAMP,
   }))
   return [...doors, ...hardware]
 }

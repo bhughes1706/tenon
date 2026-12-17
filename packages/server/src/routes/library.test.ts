@@ -48,7 +48,7 @@ describe('/api/library', () => {
     expect(doors.status).toBe(200)
     expect(doors.body.map((i: { name: string }) => i.name)).toEqual(['Three-panel door', 'Shaker cabinet door', 'Two panels side by side', 'Four-panel door', 'Five-panel door', 'Six-panel door', 'Two over one', 'Glass over panel', 'Slab door'])
     expect(doors.body[0].doc).toBeUndefined()
-    expect((await call('GET', '/library')).body).toHaveLength(15)
+    expect((await call('GET', '/library')).body).toHaveLength(19)
     expect((await call('GET', '/library?shelf=hardware')).body[0].hardware_type.kind).toBe('pocket_hanger')
   })
 
@@ -101,7 +101,7 @@ describe('/api/library', () => {
     expect((await call('POST', '/library', { shelf: 'doors', name: 'x' })).status).toBe(400)
     expect((await call('POST', '/library', { name: 'x', model_id: 'mdl_x' })).body.error).toContain('shelf must be one of')
     expect((await call('POST', '/library', { shelf: 'doors', name: 'x', model_id: 7 })).body.error).toContain('model_id must be a string')
-    const bad = await call('POST', '/library', { shelf: 'hardware', name: 'x', hardware_type: { name: 'x', kind: 'sprocket', size: [1, 1, 1] } })
+    const bad = await call('POST', '/library', { shelf: 'hardware', name: 'x', hardware_type: { name: 'x', kind: 'Sprocket', size: [1, 1, 1] } })
     expect(bad.status).toBe(400)
     expect(bad.body.error).toContain('hardware_type.kind')
     expect((await call('POST', '/library', { shelf: 'doors', name: 'x', model_id: 'mdl_ZZZZZZZZZZ' })).status).toBe(404)

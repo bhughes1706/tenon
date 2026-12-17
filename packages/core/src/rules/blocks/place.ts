@@ -8,7 +8,8 @@
 //   extractDoor  — a block and everything it names as a door on its own: its box the piece's, and
 //                  the piece the size its box was.
 // What a door holds is its block and what the record names: its boards, the openings its fills
-// name, the joints between its boards and the hardware on them, never the copies the rules make.
+// name, the joints between its boards and the hardware Brian placed on them (not what a fill placed),
+// never the copies the rules make.
 // A part placed against anything else can't come with it: both throw, naming it (a door the edits
 // made never has one).
 
@@ -60,7 +61,9 @@ function placeReads(p: Placement | null): string[] {
 const openingReads = (o: Opening): string[] => (o.kind === 'rect' ? [...o.lo, ...o.hi].map((a) => a.of) : [o.of])
 
 // The door block `block` holds in `model`, as copies. Throws when one of its parts or openings is set
-// against something that isn't the door's (the piece and its own block are).
+// against something that isn't the door's (the piece and its own block are). Its hardware is what is
+// on its boards that Brian placed: a hinge a fill placed (`placed_by`) belongs to the fill, which makes
+// it again as the door changes, so it is neither copied with the door nor taken out with it.
 function doorOf(model: Model, block: DoorBlock): Door {
   const boards = new Set(blockBoards(block))
   const openings = new Set(blockOpenings(block))
@@ -69,7 +72,7 @@ function doorOf(model: Model, block: DoorBlock): Door {
     boards: model.boards.filter((b) => !b.generated && boards.has(b.id)),
     openings: model.openings.filter((o) => openings.has(o.id)),
     joints: model.joints.filter((j) => !j.generated && boards.has(j.a) && boards.has(j.b)),
-    hardware: (model.hardware ?? []).filter((h) => boards.has(h.on)),
+    hardware: (model.hardware ?? []).filter((h) => boards.has(h.on) && !h.placed_by),
   })
   const own = new Set(['piece', block.id, ...door.boards.map((b) => b.id), ...door.openings.map((o) => o.id)])
   const words = (id: string): string =>

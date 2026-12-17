@@ -242,15 +242,101 @@ export const JointGeneratedInputSchema = JointGeneratedSchema.default(null).refi
 
 // ── Hardware ─────────────────────────────────────────────────────────────────
 
-export const HardwareTypeSchema = z
+// A hardware type is a record Brian can change (build 2a, Task 6; cabinets design §10): what it is
+// (`what`), how it mounts (`mount`), the clearances a slide or a hinge needs, the holes it takes, and
+// the stable key a starter entry keeps through renames. `kind` stays as the icon, an open word: the
+// six it was (butt_hinge, knob, bar_pull, pocket_hanger, flush_pull, edge_pull) are still valid.
+
+const WORD = /^[a-z][a-z0-9_]*$/
+const WORD_MESSAGE = 'must be a lowercase word: letters, digits and underscores, starting with a letter'
+const hardwareWord = z.string().regex(WORD, WORD_MESSAGE)
+const clearance = z.number().finite().min(0)
+
+// A drawer slide: the room it takes (each side of the drawer box, above it, below it, behind it), the
+// lengths it comes in (ascending; none: any length), and the recess the drawer bottom needs.
+export const SlideSpecSchema = z
   .object({
-    name: z.string(),
-    kind: z.enum(['butt_hinge', 'knob', 'bar_pull', 'pocket_hanger', 'flush_pull', 'edge_pull']),
-    size: z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]), // [u, v, out]
-    unit_cost: z.number().nonnegative().nullable().default(null),
-    supplier: z.string().nullable().default(null),
+    side_clear: clearance,
+    top_clear: clearance,
+    bottom_clear: clearance,
+    back_clear: clearance,
+    lengths: z
+      .array(z.number().finite().positive())
+      .refine((ls) => ls.every((l, i) => i === 0 || l > ls[i - 1]), { message: 'slide lengths go in ascending order, each longer than the one before' }),
+    bottom_recess: clearance.nullable().default(null),
   })
   .strict()
+export type SlideSpec = z.infer<typeof SlideSpecSchema>
+
+// A concealed hinge: the overlays it comes in (0 is an inset hinge), the gap it leaves, how many to
+// fit by the door's height (`counts` ascend by `up_to`, the last, with a null `up_to`, taking any
+// taller), and where it sits: from the door's ends, and how far the cup is from the door's edge.
+const HingeCountSchema = z.object({ up_to: z.number().finite().positive().nullable(), count: z.number().int().min(1) }).strict()
+export const HingeSpecSchema = z
+  .object({
+    overlays: z.array(clearance),
+    gap: clearance,
+    counts: z.array(HingeCountSchema).superRefine((cs, ctx) => {
+      const issue = (i: number, message: string): void => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [i, 'up_to'] })
+      if (cs.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'a hinge needs at least one count, the last for any height' })
+      cs.forEach((c, i) => {
+        const last = i === cs.length - 1
+        if (last && c.up_to !== null) issue(i, 'the last count takes any height: its up_to is null')
+        if (!last && c.up_to === null) issue(i, 'only the last count takes any height (up_to null)')
+        const before = i > 0 ? cs[i - 1].up_to : null
+        if (c.up_to !== null && before !== null && c.up_to <= before) issue(i, 'counts go in ascending order of height')
+      })
+    }),
+    from_ends: clearance,
+    cup_from_edge: clearance,
+  })
+  .strict()
+export type HingeSpec = z.infer<typeof HingeSpecSchema>
+
+// A hole the item takes in the part it is fitted to: what it is for, its diameter and depth, and a note.
+export const HoleSchema = z
+  .object({ what: z.string(), dia: z.number().finite().positive(), depth: z.number().finite().positive(), note: z.string() })
+  .strict()
+export type Hole = z.infer<typeof HoleSchema>
+
+// What a stored type (before `what` and `mount`) was: from its kind.
+const FROM_KIND: Record<string, { what: string; mount: 'face' | 'edge' }> = {
+  butt_hinge: { what: 'hinge', mount: 'edge' },
+  knob: { what: 'knob', mount: 'face' },
+  bar_pull: { what: 'pull', mount: 'face' },
+  flush_pull: { what: 'pull', mount: 'face' },
+  edge_pull: { what: 'pull', mount: 'face' },
+  pocket_hanger: { what: 'hanger', mount: 'edge' },
+}
+
+// A type stored before `what` and `mount` reads as it did: they come from its kind, wherever it
+// leaves one out. A kind the six don't know is left to the schema, which asks for them.
+function fillFromKind(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return input
+  const t = input as Record<string, unknown>
+  const from = typeof t.kind === 'string' && Object.hasOwn(FROM_KIND, t.kind) ? FROM_KIND[t.kind] : undefined
+  if (!from || (t.what !== undefined && t.mount !== undefined)) return input
+  return { ...t, what: t.what ?? from.what, mount: t.mount ?? from.mount }
+}
+
+export const HardwareTypeSchema = z.preprocess(
+  fillFromKind,
+  z
+    .object({
+      name: z.string(),
+      kind: hardwareWord, // the icon
+      what: hardwareWord, // hinge, slide, pull, knob, hanger, runners
+      mount: z.enum(['face', 'edge', 'between']),
+      size: z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]), // [u, v, out]
+      unit_cost: z.number().nonnegative().nullable().default(null),
+      supplier: z.string().nullable().default(null),
+      slide: SlideSpecSchema.nullable().default(null),
+      hinge: HingeSpecSchema.nullable().default(null),
+      holes: z.array(HoleSchema).default([]),
+      key: z.string().nullable().default(null),
+    })
+    .strict(),
+)
 export type HardwareType = z.infer<typeof HardwareTypeSchema>
 
 // A distance from one edge of the face, along one of its two directions.
@@ -268,6 +354,9 @@ export const HardwarePlacementSchema = z
     // Measured from the door's edges (Task 9).
     u: HardwareOffsetSchema,
     v: HardwareOffsetSchema,
+    // The block whose fill placed it (a door's hinges: the fill reconciles them as the door changes),
+    // or null for one Brian placed. A door's own hardware is the latter: it goes with the door.
+    placed_by: idSchema('blk_').nullable().default(null),
   })
   .strict()
 export type HardwarePlacement = z.infer<typeof HardwarePlacementSchema>

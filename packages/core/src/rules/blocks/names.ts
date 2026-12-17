@@ -16,6 +16,7 @@ import { nestsIn, sectionPlaces, shoulderOps } from './frame.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
+import { isHinge } from '../hardware.js'
 import type { Box3 } from '../boxRules.js'
 
 // A door taller than this (its block's box) is a passage door, whose middle rails are a lock rail
@@ -25,8 +26,8 @@ const LOCK_RAIL: [number, number] = [30, 42]
 const EPS = 1e-9
 
 // Each board the block names, by id, with its name. A board in `renamed` keeps its own; the rest:
-//   - stiles: "Left stile" and "Right stile"; with butt hinges on one of them, it is the "Hinge
-//     stile" and the other the "Lock stile";
+//   - stiles: "Left stile" and "Right stile"; with hinges (of any kind: butt or concealed) on one of
+//     them, it is the "Hinge stile" and the other the "Lock stile";
 //   - rails: "Top rail" and "Bottom rail";
 //   - rail dividers: on a door taller than 60″ (its block's box, which is the piece's for a door on
 //     its own), "Lock rail" when centred 30″–42″ from the door's bottom,
@@ -65,7 +66,7 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
 
-  const hinged = [stile_l, stile_r].filter((id) => (model.hardware ?? []).some((h) => h.on === id && h.type.kind === 'butt_hinge'))
+  const hinged = [stile_l, stile_r].filter((id) => (model.hardware ?? []).some((h) => h.on === id && isHinge(h.type)))
   const stileName = (id: string, side: string): string =>
     hinged.length === 1 ? (hinged[0] === id ? 'Hinge stile' : 'Lock stile') : `${side} stile`
   names[stile_l] = stileName(stile_l, 'Left')

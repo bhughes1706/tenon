@@ -126,8 +126,10 @@ function checkHardwareType(input: unknown): HardwareType {
   if (!parsed.success) {
     throw new LibraryError(
       `hardware_type is not a hardware type — ${issuesOf(parsed.error, 'hardware_type')}. ` +
-        `A hardware type is { name, kind: ${HardwareTypeSchema.shape.kind.options.join('|')}, ` +
-        `size: [u, v, out] in inches (all above 0), unit_cost?, supplier? }.`,
+        `A hardware type is { name, kind (a lowercase word, the icon: knob, bar_pull, butt_hinge, …), ` +
+        `what? (hinge, slide, pull, knob, hanger, …), mount? (face|edge|between), ` +
+        `size: [u, v, out] in inches (all above 0), unit_cost?, supplier? }. ` +
+        `A kind this app doesn't know needs its what and mount.`,
     )
   }
   return parsed.data

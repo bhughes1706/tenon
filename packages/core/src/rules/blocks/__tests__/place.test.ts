@@ -334,6 +334,40 @@ describe('taking a door out', () => {
     expect(validateOps([], door).rule_errors).toEqual([])
   })
 
+  it('hardware a fill placed (placed_by) belongs to the fill, not the door', () => {
+    // A concealed hinge a fill of the cabinet placed on the door's left stile, beside its own pull.
+    const hinge = (m: Model, block: string): Model =>
+      change(m, [
+        {
+          op: 'add_hardware',
+          placement: {
+            id: 'hwp_hinge',
+            type: { name: 'Concealed hinge', kind: 'concealed_hinge', what: 'hinge', mount: 'face', size: [1.375, 1.375, 0.5] },
+            on: (blockById(m, block) as FrameBlock).parts.stile_l,
+            face: 'front',
+            u: { from: 'min', dist: 0.875 },
+            v: { from: 'min', dist: 3 },
+            placed_by: 'blk_fill',
+          },
+        },
+      ])
+    const { m, block } = placed()
+    const hinged = hinge(m, block)
+    expect(hinged.hardware.map((h) => h.placed_by)).toEqual([null, 'blk_fill'])
+
+    // Taking the door out leaves the hinge with the cabinet: only its own pull goes with it.
+    const door = extractDoor(hinged, block, 'mdl_my_door', 'My cherry door')
+    expect(door.hardware).toHaveLength(1)
+    expect(door.hardware[0]).toMatchObject({ placed_by: null, type: { kind: 'knob' } })
+
+    // Placing a door whose stile carries one copies the pull alone.
+    const onStile = hinge(withPull(SHAKER), SHAKER.blocks[0].id)
+    expect(onStile.hardware).toHaveLength(2)
+    const into2 = place(piece(), onStile, into(inPiece([2, 2, 0], [15, 30, 0.75])), seqIds('r'))
+    expect(into2.m.hardware).toHaveLength(1)
+    expect(into2.m.hardware[0]).toMatchObject({ placed_by: null, type: { kind: 'knob' } })
+  })
+
   it('out and in again keeps the parts', () => {
     const { m, block } = placed()
     const door = extractDoor(m, block, 'mdl_my_door', 'My cherry door')

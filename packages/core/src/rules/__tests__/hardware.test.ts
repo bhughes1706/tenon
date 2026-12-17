@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  HardwareTypeSchema,
   OpSchema,
   applyOps,
   evaluateRules,
@@ -15,9 +16,9 @@ import { board, door, get, joint, setJoint } from './fixtures.js'
 // Hardware on parts (Task 9): where an item sits (measured from the door's edges), the box it
 // fills, the warning over a tenon, and the ops that place, move and remove it.
 
-const FLUSH_PULL: HardwareType = { name: 'Flush pull', kind: 'flush_pull', size: [2, 2, 0.125], unit_cost: 12, supplier: 'Rockler' }
-const POCKET_HANGER: HardwareType = { name: 'Pocket hanger', kind: 'pocket_hanger', size: [3, 1.5, 0.5], unit_cost: null, supplier: null }
-const EDGE_PULL: HardwareType = { name: 'Edge pull', kind: 'edge_pull', size: [1, 3, 0.5], unit_cost: null, supplier: null }
+const FLUSH_PULL: HardwareType = HardwareTypeSchema.parse({ name: 'Flush pull', kind: 'flush_pull', size: [2, 2, 0.125], unit_cost: 12, supplier: 'Rockler' })
+const POCKET_HANGER: HardwareType = HardwareTypeSchema.parse({ name: 'Pocket hanger', kind: 'pocket_hanger', size: [3, 1.5, 0.5], unit_cost: null, supplier: null })
+const EDGE_PULL: HardwareType = HardwareTypeSchema.parse({ name: 'Edge pull', kind: 'edge_pull', size: [1, 3, 0.5], unit_cost: null, supplier: null })
 
 const hw = (over: Partial<HardwarePlacement> = {}): HardwarePlacement => ({
   id: 'hwp_pull',
@@ -26,6 +27,7 @@ const hw = (over: Partial<HardwarePlacement> = {}): HardwarePlacement => ({
   face: 'front',
   u: { from: 'min', dist: 1.5 },
   v: { from: 'min', dist: 36 },
+  placed_by: null,
   ...over,
 })
 
@@ -269,7 +271,7 @@ const stored = (): Model => {
 }
 const apply = (m: Model, ops: unknown[]) => applyOps(m, ops.map((o) => OpSchema.parse(o) as Op))
 const add = (placement: Record<string, unknown>) => ({ op: 'add_hardware', placement })
-const PULL = { id: 'hwp_pull', type: FLUSH_PULL, on: 'brd_stile_l', face: 'front', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 36 } }
+const PULL = { id: 'hwp_pull', type: FLUSH_PULL, on: 'brd_stile_l', face: 'front', u: { from: 'min', dist: 1.5 }, v: { from: 'min', dist: 36 }, placed_by: null }
 
 describe('hardware ops', () => {
   it('add_hardware, update_hardware and remove_hardware', () => {

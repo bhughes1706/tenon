@@ -56,6 +56,7 @@ describe('placeFromHit (digest §2.12)', () => {
       face: 'front',
       u: { from: 'min', dist: 2.5 },
       v: { from: 'min', dist: 36 },
+      placed_by: null,
     })
     const after = evaluateRules(change(m, [{ op: 'add_hardware', placement: p }])).model
     const box = hardwareBox(after, after.hardware[0])

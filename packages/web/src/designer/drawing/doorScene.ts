@@ -36,7 +36,7 @@ const APART_GAP = 2.5 // in — between parts pulled apart
 const GLASS_FILL = 'var(--dz-glass)' // designer.css: #cfe0e6, a pale blue-grey
 const GLASS_OPACITY = 0.6
 const GLASS_RGB: RGB = [207, 224, 230] // #cfe0e6 again: the base its outline is shaded from
-const ROUND = new Set(['flush_pull', 'knob']) // hardware drawn as a 20-sided prism
+const ROUND = new Set(['flush_pull', 'knob']) // hardware drawn as a 20-sided prism; any other kind (a slide, a concealed hinge) as a box
 
 // How the stage draws `hidden` (digest §7.3): never violet.
 export const HIDDEN_LINE = { stroke: '#56606B', width: 1.4, dash: '5 4' } as const

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   CURRENT_DOC_VERSION,
+  HardwareTypeSchema,
   SHOP_DEFAULTS,
   blockRefusals,
   evaluateRules,
@@ -81,8 +82,8 @@ const REMOVE_MIDDLE_RAIL = [
 ]
 
 // Hardware measured from the door's left and bottom edges: u across, v up.
-const HINGE: HardwareType = { name: 'Butt hinge, 4″', kind: 'butt_hinge', size: [1, 4, 0.125], unit_cost: null, supplier: null }
-const PULL: HardwareType = { name: 'Flush pull', kind: 'flush_pull', size: [2, 2, 0.125], unit_cost: null, supplier: null }
+const HINGE: HardwareType = HardwareTypeSchema.parse({ name: 'Butt hinge, 4″', kind: 'butt_hinge', size: [1, 4, 0.125], unit_cost: null, supplier: null })
+const PULL: HardwareType = HardwareTypeSchema.parse({ name: 'Flush pull', kind: 'flush_pull', size: [2, 2, 0.125], unit_cost: null, supplier: null })
 const hardware = (id: string, on: string, type: HardwareType, [u, v]: [number, number]): HardwarePlacement => ({
   id,
   type,
@@ -90,6 +91,7 @@ const hardware = (id: string, on: string, type: HardwareType, [u, v]: [number, n
   face: 'front',
   u: { from: 'min', dist: u },
   v: { from: 'min', dist: v },
+  placed_by: null,
 })
 
 describe('upgradeDoc', () => {

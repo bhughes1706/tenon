@@ -62,8 +62,12 @@ const FACE_WORDS: Record<Axis, Record<1 | -1, string>> = {
 }
 
 // The tray's note for an item whose name says nothing after a comma: where it goes on a door.
-const PLACE_NOTES: Partial<Record<HardwareType['kind'], string>> = { pocket_hanger: 'Top edge', edge_pull: 'Leading edge' }
-const ROUND = new Set<HardwareType['kind']>(['flush_pull', 'knob'])
+// `kind` is an open word: one that isn't here has no note of its own and is drawn as a box.
+const PLACE_NOTES = new Map<string, string>([
+  ['pocket_hanger', 'Top edge'],
+  ['edge_pull', 'Leading edge'],
+])
+const ROUND = new Set<string>(['flush_pull', 'knob'])
 
 const round16 = (x: number): number => Math.max(0, Math.round(x * 16) / 16)
 const mid = (lo: number, hi: number): number => (lo + hi) / 2
@@ -153,6 +157,7 @@ export function placeFromHit(model: Model, door: Door | null, hit: FaceHit, type
     face: board ? localFace(board, hit.axis, hit.sign) : 'front',
     u: board ? offsetOn(model, door, board, hit, u) : zero,
     v: board ? offsetOn(model, door, board, hit, v) : zero,
+    placed_by: null, // Brian's: a fill's hardware is placed by the fill
   } satisfies HardwarePlacement
   const ops: Op[] = [{ op: 'add_hardware', placement }]
   const checked = validateOps(ops, model)
@@ -246,5 +251,5 @@ export function trayNote(t: HardwareType): { name: string; note: string; round: 
   const at = t.name.indexOf(',')
   const name = at < 0 ? t.name : t.name.slice(0, at).trim()
   const rest = at < 0 ? '' : t.name.slice(at + 1).trim()
-  return { name, note: PLACE_NOTES[t.kind] ?? rest, round: ROUND.has(t.kind) }
+  return { name, note: PLACE_NOTES.get(t.kind) ?? rest, round: ROUND.has(t.kind) }
 }

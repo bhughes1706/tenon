@@ -28,8 +28,9 @@ import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData
 const HINT = 'Drag hardware onto a face of the door, or click one and then click a face.'
 const DRAG_PX = 5 // a press that moves less than this is a click
 
-// The tray's icons, drawn in a 40 × 40 box (M:745-752).
-const ICONS: Record<HardwareType['kind'], string> = {
+// The tray's icons, drawn in a 40 × 40 box (M:745-752). `kind` is an open word (a slide, a concealed
+// hinge): one with no icon of its own is drawn as the knob.
+const ICONS: Record<string, string> = {
   pocket_hanger: 'M8 25h24v6H8z M12 11h4v14h-4z M24 11h4v14h-4z M9 7h22v5H9z',
   flush_pull: 'M8 20a12 12 0 1 0 24 0a12 12 0 1 0 -24 0z M13 20a7 7 0 1 0 14 0a7 7 0 1 0 -14 0z',
   edge_pull: 'M15 4h10v32H15z M18 8h4v24h-4z',
@@ -37,6 +38,7 @@ const ICONS: Record<HardwareType['kind'], string> = {
   knob: 'M9 20a11 11 0 1 0 22 0a11 11 0 1 0 -22 0z M15 20a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z',
   bar_pull: 'M3 15h34v6H3z M8 21h5v9H8z M27 21h5v9h-5z',
 }
+const iconOf = (kind: string): string => (Object.hasOwn(ICONS, kind) ? ICONS[kind] : ICONS.knob)
 
 // What the stage's hint says while an item is armed (digest §1.3).
 export const armedHint = (t: HardwareType): string =>
@@ -171,7 +173,7 @@ export function HardwareTray({ hitAt }: { hitAt: RefObject<HitAt | null> }) {
                   onPointerCancel={onCancel}
                 >
                   <svg viewBox="0 0 40 40" aria-hidden="true">
-                    <path d={ICONS[item.type.kind]} />
+                    <path d={iconOf(item.type.kind)} />
                   </svg>
                   <span>
                     <span className="hwn">{name}</span>

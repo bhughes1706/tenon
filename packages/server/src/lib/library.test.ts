@@ -33,14 +33,14 @@ const rawModel = (id: string) => getDb().prepare('SELECT * FROM models WHERE id 
 const docOf = (itemId: string) => getLibraryItem(itemId)!.doc as Model
 
 describe('seedStarterLibrary', () => {
-  it('seeds nine doors and six hardware types once', () => {
-    expect(seedStarterLibrary()).toBe(15)
+  it('seeds nine doors and ten hardware types once', () => {
+    expect(seedStarterLibrary()).toBe(19)
     expect(listLibrary('doors').map((i) => i.name)).toEqual([
       'Three-panel door', 'Shaker cabinet door', 'Two panels side by side', 'Four-panel door', 'Five-panel door',
       'Six-panel door', 'Two over one', 'Glass over panel', 'Slab door',
     ])
-    expect(listLibrary('hardware')).toHaveLength(6)
-    expect(listLibrary()).toHaveLength(15)
+    expect(listLibrary('hardware')).toHaveLength(10)
+    expect(listLibrary()).toHaveLength(19)
 
     // Each door is kept with the key core gives its starter; the hardware has none.
     const keys = getDb().prepare('SELECT shelf, starter_key FROM library_items ORDER BY created_at, rowid').all() as
@@ -50,7 +50,7 @@ describe('seedStarterLibrary', () => {
 
     // A second call finds them seeded and inserts nothing.
     expect(seedStarterLibrary()).toBe(0)
-    expect(listLibrary()).toHaveLength(15)
+    expect(listLibrary()).toHaveLength(19)
   })
 
   it('stores each starter the way saving would: no copies, rev 0, no job, no origin', () => {
@@ -259,8 +259,11 @@ describe('saveToLibrary', () => {
     const item = saveToLibrary({
       shelf: 'hardware', name: 'Brass knob', hardwareType: { name: 'Brass knob', kind: 'knob', size: [1, 1, 1] },
     })
-    // Defaults are filled in by the parse.
-    expect(item.doc).toEqual({ name: 'Brass knob', kind: 'knob', size: [1, 1, 1], unit_cost: null, supplier: null })
+    // Defaults are filled in by the parse: what and mount from its kind, and the rest as a plain item.
+    expect(item.doc).toEqual({
+      name: 'Brass knob', kind: 'knob', what: 'knob', mount: 'face', size: [1, 1, 1], unit_cost: null, supplier: null,
+      slide: null, hinge: null, holes: [], key: null,
+    })
   })
 
   it('will not shelve a piece the rules are refusing, because it could not be made into a model', () => {

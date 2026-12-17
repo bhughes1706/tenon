@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  frameBlock, hardwareBox, jointLayout, makeEmptyModel, removeSplit, seqIds, setSectionFill, SHOP_DEFAULTS, splitSection, worldOBB,
+  frameBlock, hardwareBox, HardwareTypeSchema, jointLayout, makeEmptyModel, removeSplit, seqIds, setSectionFill, SHOP_DEFAULTS, splitSection, worldOBB,
 } from '@tenon/core'
 import type { HardwarePlacement, Model, Vec3 } from '@tenon/core'
 import { readDoor } from '../model/door.js'
@@ -63,14 +63,16 @@ const shift = (b: Box, d: Vec3): Box => ({
 
 const pull = (on: string, kind: 'flush_pull' | 'bar_pull' = 'flush_pull', at: [number, number] = [2.5, 36]): HardwarePlacement => ({
   id: kind === 'flush_pull' ? 'hwp_pull' : 'hwp_bar',
-  type:
+  type: HardwareTypeSchema.parse(
     kind === 'flush_pull'
       ? { name: 'Flush cup pull, 2″ round', kind, size: [2, 2, 0.125], unit_cost: null, supplier: null }
       : { name: 'Bar pull, 5″', kind, size: [5.5, 0.5, 1.25], unit_cost: null, supplier: null },
+  ),
   on,
   face: 'front',
   u: { from: 'min', dist: at[0] },
   v: { from: 'min', dist: at[1] },
+  placed_by: null,
 })
 
 const three = starter('Three-panel door')

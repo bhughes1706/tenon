@@ -23,6 +23,7 @@ const CUP: HardwarePlacement = {
   face: 'front',
   u: { from: 'max', dist: 2.5 },
   v: { from: 'min', dist: 36 },
+  placed_by: null,
 }
 const bare = (): Model => starter('Three-panel door', { name: 'Pocket door', fromLibraryId: 'lib_three_panel_door' })
 const pocket = (): Model => change(bare(), [{ op: 'add_hardware', placement: CUP }])

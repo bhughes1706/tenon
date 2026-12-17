@@ -318,7 +318,8 @@ describe('the pocket door, golden', () => {
   })
 
   it('the starter hardware', () => {
-    expect(STARTER_HARDWARE.map((h) => [h.name, h.kind, h.size])).toEqual([
+    // The six the tray started with, in order (build 2a adds slides and concealed hinges after them).
+    expect(STARTER_HARDWARE.slice(0, 6).map((h) => [h.name, h.kind, h.size])).toEqual([
       ['Pocket door hanger', 'pocket_hanger', [3, 1.5, 1.5]],
       ['Flush cup pull, 2″ round', 'flush_pull', [2, 2, 0.125]],
       ['Edge pull', 'edge_pull', [3.5, 1, 0.125]], // on the edge: 3½″ up, 1″ through the door

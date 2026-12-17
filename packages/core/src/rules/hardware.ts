@@ -3,9 +3,11 @@
 // model: a rule-driven board's sizes and place are already plain numbers there.
 //
 // Where an item sits. A woodworker lays hardware out from the door's edges ("1½″ from the edge,
-// 36″ up"), not from the part it is screwed to, so `u` and `v` are measured from the piece's
-// outside box, `min` or `max` on a world axis. A model with no piece (a v1 document, or free
-// boards) measures from the board's own face edges, as before.
+// 36″ up"), not from the part it is screwed to, so `u` and `v` are measured from the outside box
+// of the block that names the part (a door in a cabinet: the door's own box), `min` or `max` on
+// a world axis. A part no block names, or one whose block's box is the piece's, is measured from the
+// piece's. A model with no piece (a v1 document, or free boards) measures from the board's own face
+// edges, as before.
 //
 // `u` and `v` run along the face's two in-plane WORLD axes, in x, y, z order (the list the
 // brief gives in board-local order, applied to world axes):
@@ -23,7 +25,10 @@ import { WarningCode, type Warning } from '../common.js'
 import { alignedExtent, eulerXYZToMat3, isAxisAligned, localAxisAlong, worldAABB, type Vec3 } from '../geometry/aabb.js'
 import { jointLayout, type MTLayoutSummary } from '../geometry/jointLayout.js'
 import { fmtInches } from '../cutlist/format.js'
-import type { HardwarePlacement } from './schema.js'
+import type { Box3 } from './boxRules.js'
+import { boxesOf } from './blockBoxes.js'
+import { blockBoards } from './blocks/tree.js'
+import type { HardwarePlacement, HardwareType, HingeSpec, SlideSpec } from './schema.js'
 
 type Axis = 0 | 1 | 2
 type Span = { min: number; max: number }
@@ -65,16 +70,37 @@ function extentOf(board: Board, axis: Axis): Span {
   return { min: box.min[axis], max: box.max[axis] }
 }
 
-// Where distances are measured from, on one world axis.
-function reference(model: Model, board: Board, axis: Axis): Span {
-  return model.piece ? { min: 0, max: model.piece.size[axis] } : extentOf(board, axis)
+// The block that names a board, with its box, when its box is one of its own (a block whose box is the
+// piece's, and a part no block names, are measured from the piece's): undefined for those, and for a
+// box the rules couldn't work out. The boxes are worked out the first time one is asked for.
+type Owner = { name: string; box: Box3 }
+type OwnerOf = (board: string) => Owner | undefined
+
+function ownerOf(model: Model): OwnerOf {
+  const boxOf = boxesOf(model)
+  const blocks = model.blocks ?? []
+  return (id) => {
+    const block = blocks.find((b) => blockBoards(b).includes(id))
+    const box = block && block.box.kind !== 'piece' ? boxOf(block.id) : undefined
+    return block && box ? { name: block.name, box } : undefined
+  }
+}
+
+// Where distances are measured from, on one world axis: the box of the block that names the board, else
+// the piece's, else (no piece) the board's own.
+function reference(model: Model, board: Board, axis: Axis, owner: Owner | undefined): Span {
+  if (!model.piece) return extentOf(board, axis)
+  return owner ? { min: owner.box.min[axis], max: owner.box.max[axis] } : { min: 0, max: model.piece.size[axis] }
 }
 
 const along = (r: Span, o: HardwarePlacement['u']): number => (o.from === 'min' ? r.min + o.dist : r.max - o.dist)
 
 // The box an item fills, in world coordinates. Throws when the board it sits on isn't in the
 // model (validateOps refuses that, so it only happens to a model edited by hand).
-export function hardwareBox(model: Model, p: HardwarePlacement): HardwareBox {
+export const hardwareBox = (model: Model, p: HardwarePlacement): HardwareBox => boxOfItem(model, p, ownerOf(model))
+
+// hardwareBox, with the block boxes of a caller placing many items (hardwareWarnings) worked out once.
+function boxOfItem(model: Model, p: HardwarePlacement, owners: OwnerOf): HardwareBox {
   const board = model.boards.find((b) => b.id === p.on)
   if (!board) {
     throw new Error(
@@ -86,8 +112,9 @@ export function hardwareBox(model: Model, p: HardwarePlacement): HardwareBox {
   const center: Vec3 = [0, 0, 0]
   const size: Vec3 = [0, 0, 0]
   const normal: Vec3 = [0, 0, 0]
-  center[u] = along(reference(model, board, u), p.u)
-  center[v] = along(reference(model, board, v), p.v)
+  const owner = model.piece ? owners(board.id) : undefined
+  center[u] = along(reference(model, board, u, owner), p.u)
+  center[v] = along(reference(model, board, v, owner), p.v)
   const ext = extentOf(board, n)
   center[n] = (sign > 0 ? ext.max : ext.min) + (sign * p.type.size[2]) / 2
   size[u] = p.type.size[0]
@@ -180,8 +207,8 @@ const EDGE_WORDS: Record<Axis, Record<'min' | 'max', string>> = {
 // not a refusal: a resize must not be blocked by a pull. Names the part it now sits on, if one
 // face holds it all: a part facing the same way, flush with the board's face, not a floating
 // panel or a copy the rules made (hardware can't go on those).
-function offPart(model: Model, byId: Map<string, Board>, p: HardwarePlacement, board: Board): Warning | null {
-  const box = hardwareBox(model, p)
+function offPart(model: Model, byId: Map<string, Board>, p: HardwarePlacement, board: Board, owners: OwnerOf): Warning | null {
+  const box = boxOfItem(model, p, owners)
   const { n, sign, u, v } = facing(board, p.face)
   const miss = missesFace(model, byId, board, box, [u, v])
   if (!miss) return null
@@ -200,7 +227,8 @@ function offPart(model: Model, byId: Map<string, Board>, p: HardwarePlacement, b
     'past' in miss
       ? `${item} sits off it: it reaches ${fmtInches(miss.past.by)} past ${board.name}'s ${EDGE_WORDS[miss.past.axis][miss.past.side]}.`
       : `${item} sits over ${miss.over.name}, where ${board.name}'s end goes into it.`
-  const measured = model.piece ? ` Its place is measured from the piece's edges, not the part's.` : ''
+  const owner = model.piece ? owners(board.id) : undefined
+  const measured = model.piece ? ` Its place is measured from ${owner ? `${owner.name}'s` : "the piece's"} edges, not the part's.` : ''
   return {
     code: WarningCode.HARDWARE_OFF_PART,
     boards: host ? [board.id, host.id] : [board.id],
@@ -225,15 +253,16 @@ function offPart(model: Model, byId: Map<string, Board>, p: HardwarePlacement, b
 export function hardwareWarnings(model: Model): Warning[] {
   const out: Warning[] = []
   const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const owners = ownerOf(model)
   for (const p of model.hardware ?? []) {
     const board = byId.get(p.on)
     if (!board || !isAxisAligned(board)) continue
-    const off = offPart(model, byId, p, board)
+    const off = offPart(model, byId, p, board, owners)
     if (off) {
       out.push(off)
       continue
     }
-    const box = hardwareBox(model, p)
+    const box = boxOfItem(model, p, owners)
     const { n, sign, u, v } = facing(board, p.face)
     const plane = extentOf(board, n)
 
@@ -267,4 +296,38 @@ export function hardwareWarnings(model: Model): Warning[] {
     }
   }
   return out
+}
+
+// ── What a type says about itself ────────────────────────────────────────────
+
+const FIT = 1e-9 // in — a slide exactly as long as the room is the one that fits
+
+// The longest slide that fits `room` (the depth between the drawer front's back face and the back
+// panel, less what the drawer box leaves): the longest of its lengths no longer than the room. Null when
+// none fits (the room is shorter than the shortest), or there is no room. A slide that comes in any
+// length (no lengths listed) is as long as the room.
+export function slideLength(slide: SlideSpec, room: number): number | null {
+  if (!(room > 0)) return null
+  if (slide.lengths.length === 0) return room
+  const fits = slide.lengths.filter((l) => l <= room + FIT)
+  return fits.length > 0 ? fits[fits.length - 1] : null
+}
+
+// How many hinges a door `height` tall takes: the count of the first row whose `up_to` it doesn't
+// pass (40″ takes the count for 40″ or less), the last row (any height) for a taller door.
+export function hingeCount(hinge: HingeSpec, height: number): number {
+  const row = hinge.counts.find((c) => c.up_to === null || height <= c.up_to + FIT) ?? hinge.counts[hinge.counts.length - 1]
+  return row.count
+}
+
+// Whether the type is a hinge, whatever it is called and however it mounts.
+export const isHinge = (t: HardwareType): boolean => t.what === 'hinge'
+
+// What the item bores, one line for each hole it takes, for `count` of them placed: "Hinge cup: 1 3/8″
+// hole, 1/2″ deep (35 mm cup) ×2". `f` says an inch measure (the screen's, or the cut list's).
+export function holeNotes(t: HardwareType, count: number, f: (n: number) => string): string[] {
+  return t.holes.map((h) => {
+    const what = h.what.charAt(0).toUpperCase() + h.what.slice(1)
+    return `${what}: ${f(h.dia)} hole, ${f(h.depth)} deep${h.note ? ` (${h.note})` : ''} ×${count}`
+  })
 }

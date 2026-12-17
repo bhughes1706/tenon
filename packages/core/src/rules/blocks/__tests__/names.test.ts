@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  HardwareTypeSchema,
   SHOP_DEFAULTS,
   findSection,
   frameBlock,
@@ -37,11 +38,11 @@ const PASSAGE: FrameDoorSpec = {
   joint: 'mt',
 }
 
-const HINGE = { name: 'Butt hinge, 3″', kind: 'butt_hinge', size: [3, 1, 0.125], unit_cost: null, supplier: null } as const
-const KNOB = { name: 'Knob, 1¼″', kind: 'knob', size: [1.25, 1.25, 1.125], unit_cost: null, supplier: null } as const
+const HINGE = HardwareTypeSchema.parse({ name: 'Butt hinge, 3″', kind: 'butt_hinge', size: [3, 1, 0.125], unit_cost: null, supplier: null })
+const KNOB = HardwareTypeSchema.parse({ name: 'Knob, 1¼″', kind: 'knob', size: [1.25, 1.25, 1.125], unit_cost: null, supplier: null })
 const on = (id: string, board: string, type: typeof HINGE | typeof KNOB = HINGE): Op => ({
   op: 'add_hardware',
-  placement: { id, type: { ...type, size: [...type.size] }, on: board, face: 'front', u: { from: 'min', dist: 1 }, v: { from: 'min', dist: 7 } },
+  placement: { id, type: { ...type, size: [...type.size] }, on: board, face: 'front', u: { from: 'min', dist: 1 }, v: { from: 'min', dist: 7 }, placed_by: null },
 })
 
 const blockOf = (m: Model): FrameBlock => {

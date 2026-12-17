@@ -113,6 +113,7 @@ describe('the tray (digest §1.6)', () => {
 
   it('offers the starter hardware when the library can’t be read', async () => {
     await open(pocket(), {}, ({ api }) => api.listLibrary.mockRejectedValue(new Error('The library is not there.')))
+    // The six it started with, then the slides and concealed hinges build 2a added (drawn as the knob).
     expect(itemWords()).toEqual([
       ['Pocket door hanger', 'Top edge'],
       ['Flush cup pull', '2″ round'],
@@ -120,6 +121,10 @@ describe('the tray (digest §1.6)', () => {
       ['Butt hinge', '3″'],
       ['Knob', '1¼″'],
       ['Bar pull', '5″'],
+      ['Side-mount slide', 'full extension'],
+      ['Undermount slide', 'full extension'],
+      ['Concealed hinge', 'face frame, 1/2″ overlay'],
+      ['Concealed hinge', 'inset'],
     ])
   })
 
@@ -187,6 +192,7 @@ describe('placing (digest §2.12)', () => {
       face: 'front',
       u: { from: 'min', dist: 2.5 },
       v: { from: 'min', dist: 40 },
+      placed_by: null,
     })
     expect(store().undoStack).toHaveLength(1)
     expect(screenState().pick).toEqual({ hw: p.id })
@@ -272,7 +278,7 @@ describe('placing (digest §2.12)', () => {
     expect(stileFront().getAttribute('fill')).not.toBe(DROP_FILL)
     expect(pressed()).toEqual([]) // a drag doesn't arm
     expect(model().hardware).toEqual([
-      { id: expect.stringMatching(/^hwp_/), type: CUP, on: 'brd_three_panel_1', face: 'front', u: { from: 'min', dist: 2.5 }, v: { from: 'min', dist: 40 } },
+      { id: expect.stringMatching(/^hwp_/), type: CUP, on: 'brd_three_panel_1', face: 'front', u: { from: 'min', dist: 2.5 }, v: { from: 'min', dist: 40 }, placed_by: null },
     ])
     expect(screenState().pick).toEqual({ hw: model().hardware[0].id })
     await settled()
@@ -310,7 +316,7 @@ describe('the hardware card (digest §4.6)', () => {
 
   it('a cup at (2 1/2, 7) over the bottom rail’s tenon: the engine’s warning for that one item (run.cjs #74)', async () => {
     const at = (on: string, u: number, id = makeHardwarePlacementId()): HardwarePlacement => ({
-      id, type: CUP, on, face: 'front', u: { from: u < 21 ? 'min' : 'max', dist: u < 21 ? u : 42 - u }, v: { from: 'min', dist: 7 },
+      id, type: CUP, on, face: 'front', u: { from: u < 21 ? 'min' : 'max', dist: u < 21 ? u : 42 - u }, v: { from: 'min', dist: 7 }, placed_by: null,
     })
     const cup = at('brd_three_panel_1', 2.5)
     const other = at('brd_three_panel_2', 39.5)

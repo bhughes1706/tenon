@@ -521,7 +521,7 @@ describe('the starter library across a start', () => {
     const db = openDb(data)
 
     const { lines, log } = sayings()
-    expect(seedStarterLibrary(log)).toBe(15) // the nine doors, and the hardware shelf was empty
+    expect(seedStarterLibrary(log)).toBe(19) // the nine doors, and the hardware shelf was empty
     const shelf = doors()
     expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(variants.map((v) => v.id))
     for (let i = 0; i < 3; i++) expect(shelf.map((s) => s.id)).not.toContain(`lib_OLDSTART00${i}`) // the real ones are replaced
@@ -539,11 +539,11 @@ describe('the starter library across a start', () => {
     db.close()
   })
 
-  it('a fresh database gets the nine doors and the six hardware types', () => {
+  it('a fresh database gets the nine doors and the ten hardware types', () => {
     const db = openDb(tmp())
-    expect(seedStarterLibrary()).toBe(15)
+    expect(seedStarterLibrary()).toBe(19)
     expect(doors().map((i) => i.starter_key)).toEqual(KEYS)
-    expect(listLibrary('hardware')).toHaveLength(6)
+    expect(listLibrary('hardware')).toHaveLength(10)
     expect(version()).toBe(2)
     db.close()
   })
@@ -573,7 +573,7 @@ describe('the starter library across a start', () => {
 
     expect(seedStarterLibrary()).toBe(1)
     expect(doors().map((i) => i.starter_key).sort()).toEqual([...KEYS].sort()) // each once
-    expect(listLibrary('hardware')).toHaveLength(6) // the hardware shelf was not empty
+    expect(listLibrary('hardware')).toHaveLength(10) // the hardware shelf was not empty
     expect(version()).toBe(2)
     db.close()
   })

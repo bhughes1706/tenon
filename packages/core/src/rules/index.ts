@@ -65,5 +65,5 @@ export {
   type HardwarePlacementInput,
   type HardwarePatch,
 } from './ops.js'
-export { hardwareBox, hardwareWarnings, type HardwareBox } from './hardware.js'
+export { hardwareBox, hardwareWarnings, holeNotes, hingeCount, isHinge, slideLength, type HardwareBox } from './hardware.js'
 export * from './blocks/index.js'
