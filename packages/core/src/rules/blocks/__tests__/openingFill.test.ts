@@ -587,6 +587,62 @@ describe("a stored door whose numbers are the piece's", () => {
   })
 })
 
+describe('a locked part of a placed front', () => {
+  // A part locked in the Inspector (update_board {locked: true}) refuses every edit of it, so what
+  // withNames brings in (its strips, its name) leaves it as it is rather than refuse the edit.
+  const lock = (m: Model, id: string): Model => edit(m, [{ op: 'update_board', id, patch: { locked: true } }])
+
+  it("a locked door panel keeps its strips through a resize, and the resize goes through", () => {
+    const c = doorInLower()
+    const panel = panelOf(c.m, c.door).id
+    const m = lock(c.m, panel)
+    const ops = withNames(m, [{ op: 'set_piece_size', size: [15, 34.5, 24] }], c.ids)
+    expect(validateOps(ops, m).errors).toEqual([])
+    expect(ops.filter((o) => o.op === 'update_board' && o.id === panel)).toEqual([])
+    // edit: accepted as sent, and undone exactly (roundTrip).
+    const narrow = edit(m, ops)
+    expectBox(narrow, c.door, [1, 14], [5, 27], [24, 24.75])
+    expect(board(narrow, panel)).toMatchObject({ locked: true, glue_up: { max_strip_width: 5.5, strips: 3 } })
+    expect(withNames(narrow, [], c.ids)).toEqual([])
+    // Unlocked, it takes the strips its size calls for.
+    const free = edit(narrow, withNames(narrow, [{ op: 'update_board', id: panel, patch: { locked: false } }], c.ids))
+    expect(board(free, panel).glue_up).toEqual({ max_strip_width: 5.5, strips: 2 })
+  })
+
+  it('a locked fixed front keeps its strips when its opening changes size', () => {
+    const c = b18()
+    const fixed = edit(c.m, setOpeningFill(c.m, c.ffId, c.upper, { kind: 'fixed' }, sources, shop, c.ids))
+    const front = blockOf(fillOf(fixed, c.ffId, c.upper))
+    const slab = blockBoards(blockById(fixed, front)!)[0]
+    const m = lock(fixed, slab)
+    const root = faceFrameOf(m).root.id
+    const ops = setSplitSpacing(m, c.ffId, root, { kind: 'openings', sizes: [4], from: 'max' })
+    expect(validateOps(ops, m).errors).toEqual([])
+    const lower4 = edit(m, ops)
+    expectBox(lower4, front, [1, 17], [28.5, 33.5], [24, 24.75])
+    expect(board(lower4, slab)).toMatchObject({ locked: true, glue_up: { max_strip_width: 5.5, strips: 2 } })
+    expect(roundTrip(m, ops).boards).toEqual(lower4.boards)
+  })
+
+  it("hinges follow a door whose stiles are locked: hardware isn't the board's own edit", () => {
+    // validateOps refuses no hardware op for a locked board (validators.ts add_hardware,
+    // update_hardware, remove_hardware), so the hinges move, come and go as they do on any door.
+    const c = doorInLower()
+    const { stile_l, stile_r } = frameOf(c.m, c.door).parts
+    const m = lock(lock(c.m, stile_l), stile_r)
+    const tall = edit(m, withNames(m, [{ op: 'set_piece_size', size: [18, 54.5, 24] }], c.ids))
+    expect(hingesOf(tall, c.door).map((h) => [h.on, h.v])).toEqual([
+      [stile_l, { from: 'min', dist: 3 }],
+      [stile_l, { from: 'min', dist: 21 }],
+      [stile_l, { from: 'max', dist: 3 }],
+    ])
+    const right = edit(tall, setHinged(tall, c.ffId, c.lower, 'right'))
+    expect(hingesOf(right, c.door).map((h) => h.on)).toEqual(Array(3).fill(stile_r))
+    // A locked stile keeps its name: the left one stays "Hinge stile" (nameOps leaves a locked part).
+    expect([board(right, stile_l).name, board(right, stile_r).name]).toEqual(['Hinge stile', 'Lock stile'])
+  })
+})
+
 describe('the fill hooks', () => {
   it('door, pair and fixed are registered however core is loaded, and a drawer has no hook yet', async () => {
     // As the web and the server load it: from the package's index.

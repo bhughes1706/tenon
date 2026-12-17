@@ -430,9 +430,11 @@ export function hingeWork(model: Model, boxOf: BoxOf, ids: IdMaker): { ops: Op[]
 // in the front's box calls for: glueUp of the panel opening's narrower side for a frame door's panel
 // (makeFrameDoorOps; kits.ts panelBoard), of the box's for a slab's board (makeSlabDoorOps). So a
 // placed door's cut list is a fresh door's of its size, whatever strips its source had, and stays so
-// as the cabinet changes size. A door on its own keeps the strips it has (build 1: his). A size the
-// rules can't work out leaves the strips as they are. The update_board ops for the panels whose
-// strips are off, and the model's boards once they apply.
+// as the cabinet changes size. A door on its own keeps the strips it has (build 1: his), and so does a
+// locked panel (a locked board refuses every edit, so changing its strips would refuse the whole
+// batch: names.ts renames leaves it the same way). A size the rules can't work out leaves the strips
+// as they are. The update_board ops for the panels whose strips are off, and the model's boards once
+// they apply.
 export function glueWork(model: Model, boxOf: BoxOf): { ops: Op[]; boards: Board[] } {
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const want = new Map<string, number>() // a panel's id → its narrower side
@@ -452,7 +454,7 @@ export function glueWork(model: Model, boxOf: BoxOf): { ops: Op[]; boards: Board
   const ops: Op[] = []
   for (const [id, across] of want) {
     const panel = boards.get(id)
-    if (!panel || !Number.isFinite(across) || across <= 0) continue
+    if (!panel || panel.locked || !Number.isFinite(across) || across <= 0) continue
     const glue_up = glueUp(across) ?? null
     if (canon(glue_up) === canon(panel.glue_up ?? null)) continue
     ops.push({ op: 'update_board', id, patch: { glue_up } })
