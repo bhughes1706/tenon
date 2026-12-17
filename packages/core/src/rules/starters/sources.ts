@@ -9,7 +9,7 @@
 import type { Model } from '../../model.js'
 import type { ShopDefaults } from '../../shop.js'
 import type { HardwareType } from '../schema.js'
-import { buildStarter } from './build.js'
+import { runStarter } from './build.js'
 import { STARTER_HARDWARE } from './hardware.js'
 import { shakerStarter } from './shakerCabinetDoor.js'
 
@@ -27,7 +27,7 @@ function starter(key: string): HardwareType {
 // slide.
 export function builtInSources(shop: ShopDefaults): Sources {
   return {
-    door: buildStarter(shakerStarter, shop),
+    door: runStarter(shakerStarter, shop),
     hinge: starter(shop.doors.cabinet_fit === 'inset' ? 'hinge_inset' : 'hinge_ff_half'),
     slide: starter('slide_side_full'),
   }

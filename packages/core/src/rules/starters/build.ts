@@ -33,7 +33,7 @@ export type StarterSpec = { key: string; id: string; name: string; file: string;
 // The starter as a model document (at the current doc_version, evaluated, with its block), made fresh
 // from `shop`. Throws, naming the starter and what refused it, if any edit is refused: the tests
 // (rules/__tests__/starters.test.ts) prove none is.
-export function buildStarter({ key, id, name, file, build }: StarterSpec, shop: ShopDefaults): Model {
+export function runStarter({ key, id, name, file, build }: StarterSpec, shop: ShopDefaults): Model {
   let model = makeEmptyModel(id, name)
   const refuse = (why: string): never => {
     throw new Error(`The starter "${name}" can't be built: ${why}. Fix that step in core/src/rules/starters/${file}.`)

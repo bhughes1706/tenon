@@ -7,7 +7,7 @@
 
 import type { Model } from '../../model.js'
 import { SHOP_DEFAULTS, type ShopDefaults } from '../../shop.js'
-import { buildStarter, type StarterSpec } from './build.js'
+import { runStarter, type StarterSpec } from './build.js'
 import { threePanelDoor } from './threePanelDoor.js'
 import { shakerStarter } from './shakerCabinetDoor.js'
 import { slabDoor } from './slabDoor.js'
@@ -37,5 +37,5 @@ const STARTERS: StarterSpec[] = [
 // edits start every new part from; the defaults when left out. Throws, naming the starter and what
 // refused it, if any edit is refused: the tests (rules/__tests__/starters.test.ts) prove none is.
 export function buildStarterPieces(shop: ShopDefaults = SHOP_DEFAULTS): StarterPiece[] {
-  return STARTERS.map((starter) => ({ shelf: 'doors', key: starter.key, name: starter.name, doc: buildStarter(starter, shop) }))
+  return STARTERS.map((starter) => ({ shelf: 'doors', key: starter.key, name: starter.name, doc: runStarter(starter, shop) }))
 }
