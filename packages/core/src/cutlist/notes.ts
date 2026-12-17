@@ -28,9 +28,11 @@ import { sectionPlaces } from '../rules/blocks/frame.js'
 type Push = (boardId: string, note: string) => void
 
 // A tenoned board's mortise-and-tenon ends, gathered across its joints: the tenon depth at
-// each end (for "N between shoulders"), and its loose-tenon mortises by size.
+// each end (for "N between shoulders"), how far long-and-short shoulders sit further in on each
+// face, and its loose-tenon mortises by size.
 interface TenonEnds {
   depth: number
+  step: { front: number; back: number }
   loose: Map<string, number>
 }
 type EndsOf = (boardId: string) => TenonEnds
@@ -61,7 +63,7 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
   const ends = new Map<string, TenonEnds>()
   const endsOf: EndsOf = (boardId) => {
     let e = ends.get(boardId)
-    if (!e) ends.set(boardId, (e = { depth: 0, loose: new Map() }))
+    if (!e) ends.set(boardId, (e = { depth: 0, step: { front: 0, back: 0 }, loose: new Map() }))
     return e
   }
   for (const joint of model.joints) {
@@ -73,7 +75,11 @@ export function machiningNotes(model: Model, precision = 16): Map<string, string
   }
   for (const [id, e] of ends) {
     for (const [size, n] of e.loose) push(id, `mortise ${n > 1 ? 'each end' : 'one end'} ${size}`)
-    push(id, `${f(byId.get(id)!.dims.l - e.depth)} between shoulders`)
+    // Long-and-short shoulders (rabbet-first glass) make the rail longer between them on the stepped
+    // face: the front's length first, then the back's.
+    const between = byId.get(id)!.dims.l - e.depth
+    const [front, back] = [between + e.step.front, between + e.step.back]
+    push(id, front === back ? `${f(front)} between shoulders` : `${f(front)} between shoulders, ${f(back)} on the back`)
   }
 
   glassNotes(model, push, f)
@@ -142,6 +148,7 @@ function jointNote(joint: Joint, a: Board, b: Board, push: Push, f: (n: number) 
         return
       }
       ends.depth += lay.depth
+      ends.step[p.step_face === 'front' ? 'front' : 'back'] += lay.step
       for (const band of lay.tenonBands) {
         push(a.id, `mortise ${thk} × ${width(band)}, ${lay.through ? 'through' : `${f(lay.depth)} deep`}`)
         push(b.id, `${lay.stub ? 'stub tenon' : 'tenon'} ${thk} × ${width(band)} × ${f(lay.depth)}`)

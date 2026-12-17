@@ -202,6 +202,40 @@ describe('machiningNotes', () => {
     expect(machiningNotes(m).get('brd_rail')).toContain('32 between shoulders')
   })
 
+  // Long-and-short shoulders (rabbet-first glass): the shoulder on the stepped face sits `step`
+  // further into each stile, so the rail is that much longer between shoulders on that face.
+  describe('a rail with long-and-short shoulders', () => {
+    const stepped = (params: Record<string, unknown>): Model => {
+      const left = board({ id: 'brd_l', dims: { l: 30, w: 5, t: 1.75 }, transform: { pos: [2.5, 15, 0], rot: [0, 0, 90] } })
+      const right = board({ id: 'brd_r', dims: { l: 30, w: 5, t: 1.75 }, transform: { pos: [39.5, 15, 0], rot: [0, 0, 90] } })
+      const rail = board({ id: 'brd_rail', dims: { l: 38, w: 5, t: 1.75 }, transform: { pos: [21, 27.5, 0], rot: [0, 0, 0] } })
+      return model(
+        [left, right, rail],
+        [joint('mortise_tenon', 'brd_l', 'brd_rail', params), { ...joint('mortise_tenon', 'brd_r', 'brd_rail', params), id: 'jnt_right' } as Joint],
+      )
+    }
+    const shoulders = (m: Model) => machiningNotes(m).get('brd_rail')!.filter((n) => n.includes('shoulders'))
+
+    it('gives the length on the back too: 3″ tenons, a 1/2″ step at each end → 32 and 33', () => {
+      expect(shoulders(stepped({ step: 0.5 }))).toEqual(['32 between shoulders, 33 on the back'])
+    })
+
+    it('a step on the front face makes the front the long one', () => {
+      expect(shoulders(stepped({ step: 0.5, step_face: 'front' }))).toEqual(['33 between shoulders, 32 on the back'])
+    })
+
+    it('a step at one end only adds that end’s step', () => {
+      const m = stepped({ step: 0.5 })
+      const joints = m.joints.map((j) => (j.id === 'jnt_right' ? ({ ...j, params: { ...j.params, step: 0 } } as Joint) : j))
+      expect(shoulders({ ...m, joints })).toEqual(['32 between shoulders, 32-1/2 on the back'])
+    })
+
+    it('square shoulders, and a step of 0, say only the one length', () => {
+      expect(shoulders(stepped({}))).toEqual(['32 between shoulders'])
+      expect(shoulders(stepped({ step: 0 }))).toEqual(['32 between shoulders'])
+    })
+  })
+
   it('double tenons with a haunch note the groove-deep stub between them', () => {
     // The pocket door's 10″ bottom rail (grooved on its top edge) 3″ into the left stile.
     const groove = (edge: 'top' | 'bottom') =>
