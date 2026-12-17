@@ -11,8 +11,11 @@
 // thickness, and the fit's (D5). The hinges a door or a pair hangs on are the fill's: hingeOps places
 // them on the hinge stile's back (a slab's back at its hinge edge), as many as the hinge entry gives
 // for the door's height, and withNames (names.ts) brings them into line after every edit, so they
-// follow the door as it changes. Every edit is one batch, ending with withNames.
+// follow the door as it changes. So too each placed front's panels: glued from the strips their size
+// in the front's box calls for (glueWork), as a door made fresh at that size is. Every edit is one
+// batch, ending with withNames.
 
+import type { Board } from '../../board.js'
 import type { Model } from '../../model.js'
 import type { Op, SetNumberOp } from '../../ops.js'
 import type { ShopDefaults } from '../../shop.js'
@@ -25,7 +28,7 @@ import type { Anchor, HardwarePlacement, HardwareType, NamedNumber } from '../sc
 import { numbersOwnedBy, findNumber } from '../scope.js'
 import type { Sources } from '../starters/sources.js'
 import { swapBoxAxis } from './case.js'
-import { face, makeSlabDoorOps, randomIds, rectOpening, replaceSection, type BlockAt, type IdMaker } from './frame.js'
+import { face, glueUp, makeSlabDoorOps, randomIds, rectOpening, replaceSection, type BlockAt, type IdMaker } from './frame.js'
 import { registerFill } from './fillRegistry.js'
 import { hooksOf, onFrame, openBlock, type FillHooks } from './kits.js'
 import { withNames } from './names.js'
@@ -421,6 +424,41 @@ export function hingeWork(model: Model, boxOf: BoxOf, ids: IdMaker): { ops: Op[]
     if (!blockById(model, by) || holderOf(model, by) !== null) remove(h)
   }
   return { ops, hardware }
+}
+
+// The strips each panel of a front an opening holds (a block with a parent) is glued from, as its size
+// in the front's box calls for: glueUp of the panel opening's narrower side for a frame door's panel
+// (makeFrameDoorOps; kits.ts panelBoard), of the box's for a slab's board (makeSlabDoorOps). So a
+// placed door's cut list is a fresh door's of its size, whatever strips its source had, and stays so
+// as the cabinet changes size. A door on its own keeps the strips it has (build 1: his). A size the
+// rules can't work out leaves the strips as they are. The update_board ops for the panels whose
+// strips are off, and the model's boards once they apply.
+export function glueWork(model: Model, boxOf: BoxOf): { ops: Op[]; boards: Board[] } {
+  const boards = new Map(model.boards.map((b) => [b.id, b]))
+  const want = new Map<string, number>() // a panel's id → its narrower side
+  for (const block of model.blocks ?? []) {
+    if (!block.parent || !isDoorBlock(block)) continue
+    if (block.type === 'slab') {
+      const box = boxOf(block.id)
+      if (box) want.set(block.parts.slab, Math.min(box.max[0] - box.min[0], box.max[1] - box.min[1]))
+      continue
+    }
+    for (const { section, bounds } of sectionPlaces(block)) {
+      if (section.fill?.kind !== 'panel') continue
+      const { x, y } = openingSize({ boards }, bounds)
+      want.set(section.fill.board, Math.min(x[1] - x[0], y[1] - y[0]))
+    }
+  }
+  const ops: Op[] = []
+  for (const [id, across] of want) {
+    const panel = boards.get(id)
+    if (!panel || !Number.isFinite(across) || across <= 0) continue
+    const glue_up = glueUp(across) ?? null
+    if (canon(glue_up) === canon(panel.glue_up ?? null)) continue
+    ops.push({ op: 'update_board', id, patch: { glue_up } })
+    boards.set(id, { ...panel, glue_up })
+  }
+  return { ops, boards: ops.length > 0 ? model.boards.map((b) => boards.get(b.id) ?? b) : model.boards }
 }
 
 // The ops that bring every hinged door's hinges into line with the door (hingeWork); [] when they are.

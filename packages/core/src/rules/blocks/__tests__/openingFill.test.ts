@@ -17,6 +17,7 @@ import {
   hingeNote,
   hingeOps,
   makeCabinetOps,
+  makeFrameDoorOps,
   numbersOwnedBy,
   removeSplit,
   seqIds,
@@ -32,6 +33,7 @@ import {
   withNames,
 } from '../../../index.js'
 import type { Board, CabinetSpec, Fill, FrameBlock, HardwarePlacement, IdMaker, Model, Op, Section } from '../../../index.js'
+import { shakerSpec } from '../../starters/shakerCabinetDoor.js'
 import { OPTS, build, change, roundTrip, settled, storedByBuild1 } from './helpers.js'
 
 // Doors, pairs and fixed fronts in a face frame's openings (build 2a, Task 11; cabinets design §5.4,
@@ -136,9 +138,15 @@ function blockRows(m: Model, blockId: string) {
     hardware: [],
   })
 }
-// The Shaker cabinet door (the built-in door) on its own, resized to w × h × 3/4: its panel glued up
-// from the strips it was made with, as a placed door's is.
-const shaker = (w: number, h: number): Model => change(sources.door, [{ op: 'set_piece_size', size: [w, h, 0.75] }])
+// The Shaker cabinet door (the built-in door's numbers and wood) made fresh on its own at w × h × 3/4:
+// its panel glued up for that size, from as few strips as keep each within 5 1/2″.
+const shaker = (w: number, h: number): Model => build(makeFrameDoorOps(shakerSpec('Shaker cabinet door', [w, h, 0.75]), shop, seqIds('alone')))
+// The panel of a door with one (its root section's).
+const panelOf = (m: Model, blockId: string): Board => {
+  const fill = frameOf(m, blockId).root.fill
+  if (fill?.kind !== 'panel') throw new Error(`no panel in ${blockId}`)
+  return board(m, fill.board)
+}
 const namesIn = (m: Model, blockId: string): string[] => blockBoards(blockById(m, blockId)!).map((id) => board(m, id).name).sort()
 
 describe('a door in an opening', () => {
@@ -191,7 +199,52 @@ describe('a door in an opening', () => {
     const wide = edit(m, withNames(m, [{ op: 'set_piece_size', size: [21, 34.5, 24] }], ids))
     expectBox(wide, door, [1, 20], [5, 27], [24, 24.75])
     expect(blockRows(wide, door)).toEqual(rows(shaker(19, 22)))
+    expect(panelOf(wide, door).glue_up).toEqual(panelOf(shaker(19, 22), frameBlock(shaker(19, 22))!.id).glue_up)
     expect(hingesOf(wide, door)).toEqual(hingesOf(m, door))
+  })
+
+  it('its panel is glued from the strips its size calls for, as the cabinet changes size', () => {
+    // Placed at 16 × 22: 3 strips (its 11 1/2″ wide panel), where the built-in door at 15 × 30 has 2.
+    const { m, ids, door } = doorInLower()
+    expect(panelOf(sources.door, frameBlock(sources.door)!.id).glue_up).toEqual({ max_strip_width: 5.5, strips: 2 })
+    expect(panelOf(m, door).glue_up).toEqual({ max_strip_width: 5.5, strips: 3 })
+
+    // A 15″ cabinet: the door 13 × 22, its panel 8 1/2″ wide, 2 strips as a fresh door that size has.
+    const narrow = edit(m, withNames(m, [{ op: 'set_piece_size', size: [15, 34.5, 24] }], ids))
+    expectBox(narrow, door, [1, 14], [5, 27], [24, 24.75])
+    expect(panelOf(narrow, door).glue_up).toEqual({ max_strip_width: 5.5, strips: 2 })
+    expect(blockRows(narrow, door)).toEqual(rows(shaker(13, 22)))
+    // Nothing more to do: the strips are kept once they match.
+    expect(withNames(narrow, [], ids)).toEqual([])
+
+    // Back to 18″, 3 strips again; the edit undone exactly (edit: a round trip) and done again the same.
+    const back = withNames(narrow, [{ op: 'set_piece_size', size: [18, 34.5, 24] }], ids)
+    expect(back).toContainEqual({ op: 'update_board', id: panelOf(m, door).id, patch: { glue_up: { max_strip_width: 5.5, strips: 3 } } })
+    const again = edit(narrow, back)
+    expect(settled(roundTrip(narrow, back))).toEqual(settled(again))
+    expect(blockRows(again, door)).toEqual(blockRows(m, door))
+  })
+
+  it('each door of a pair is glued for its own width', () => {
+    // A pair in B18's 15″ opening: each door 7 15/16″ wide, its panel 3 7/16″, one board.
+    const { m, ids, ffId, lower } = doorInLower()
+    const pair = edit(m, setOpeningFill(m, ffId, lower, { kind: 'pair' }, sources, shop, ids))
+    const fill = fillOf(pair, ffId, lower)
+    if (fill.kind !== 'pair') throw new Error('not a pair')
+    for (const d of fill.blocks) expect(panelOf(pair, d).glue_up).toBeNull()
+    expect(blockRows(pair, fill.blocks[0])).toEqual(rows(shaker(7.9375, 22)))
+  })
+
+  it('a door on its own, stored by build 1, keeps the strips it was made with when resized', () => {
+    // The built-in door (15 × 30, 2 strips) as build 1 stored it, opened as the server opens it and
+    // resized as the screen resizes it. A door in no cabinet is build 1's: its strips are his.
+    const opened = evaluateRules(ModelSchema.parse(storedByBuild1(sources.door))).model
+    const door = frameBlock(opened)!.id
+    const resize = withNames(opened, [{ op: 'set_piece_size', size: [16, 22, 0.75] }], seqIds('own'))
+    expect(resize.filter((o) => o.op === 'update_board')).toEqual([])
+    const m = edit(opened, resize)
+    expect(panelOf(m, door).glue_up).toEqual({ max_strip_width: 5.5, strips: 2 })
+    expect(withNames(m, [], seqIds('own'))).toEqual([])
   })
 
   it("the door's own stile width changes that door only", () => {
@@ -370,8 +423,15 @@ describe('a pair, a fixed front and nothing', () => {
     expectBox(m, front, [1, 17], [27.5, 33.5], [24, 24.75])
     const slab = board(m, blockBoards(blockById(m, front)!)[0])
     expect([slab.name, slab.dims.l, slab.dims.w, slab.dims.t, slab.species]).toEqual(['Fixed front', 16, 6, 0.75, 'spc_black_cherry'])
+    expect(slab.glue_up).toEqual({ max_strip_width: 5.5, strips: 2 })
     expect(m.hardware).toEqual([])
     expect(hingeNote(m, c.ffId, c.upper)).toBeNull()
+
+    // Its opening 4″ tall: the front 16 × 5, one board.
+    const root = faceFrameOf(m).root.id
+    const lower4 = edit(m, setSplitSpacing(m, c.ffId, root, { kind: 'openings', sizes: [4], from: 'max' }))
+    expectBox(lower4, front, [1, 17], [28.5, 33.5], [24, 24.75])
+    expect(board(lower4, slab.id).glue_up).toBeNull()
   })
 
   it('nothing: the door and everything it brought are gone', () => {

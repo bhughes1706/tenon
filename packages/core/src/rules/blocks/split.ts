@@ -153,7 +153,7 @@ export function splitTenonOps(
 // ── Sections ─────────────────────────────────────────────────────────────────
 
 // The opening inside four bounds, [across, up], from the boards as they stand (NaN when one is gone).
-export function openingSize(door: Door, b: SectionBounds): { x: [number, number]; y: [number, number] } {
+export function openingSize(door: Pick<Door, 'boards'>, b: SectionBounds): { x: [number, number]; y: [number, number] } {
   const box = (id: string) => {
     const board = door.boards.get(id)
     return board ? worldAABB(board) : null

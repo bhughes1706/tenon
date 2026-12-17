@@ -16,7 +16,7 @@ import { applyOps } from '../../apply.js'
 import type { Block, CaseBlock, FrameBlock, SlabBlock } from './schema.js'
 import { nestsIn, partRoles, randomIds, sectionPlaces, shoulderOps, type BlockPartRole, type IdMaker } from './frame.js'
 import { blockWords, holderOf, isFaceFrame } from './tree.js'
-import { hingeWork } from './openingFill.js'
+import { glueWork, hingeWork } from './openingFill.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
@@ -232,22 +232,24 @@ function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
 }
 
 // A layout edit's batch, then the hinges it moves, adds or takes away (openingFill.ts hingeWork: new
-// ones take their ids from `ids`), the renames and relabels it brings (nameOps, labelOps) and the
-// stepped shoulders its glass calls for (shoulderOps), worked out on the one model it leaves (the
-// hinges change nothing but its hardware). A number the batch makes takes its label in the op that
+// ones take their ids from `ids`), the strips its placed fronts' panels are glued from (glueWork), the
+// renames and relabels it brings (nameOps, labelOps) and the stepped shoulders its glass calls for
+// (shoulderOps), worked out on the one model it leaves (the hinges change nothing but its hardware,
+// the strips nothing but its panels' glue-up). A number the batch makes takes its label in the op that
 // makes it. Numbers are told apart by their keys, their block and their name (rules/scope.ts).
 export function withNames(model: Model, batch: Op[], ids: IdMaker = randomIds): Op[] {
   const settled = settle(model, batch)
   if (!settled) return batch
   const boxOf = boxesOf(settled) // the boxes of the blocks as the batch leaves them, worked out once
   const hinges = hingeWork(settled, boxOf, ids)
-  const after = hinges.ops.length > 0 ? { ...settled, hardware: hinges.hardware } : settled
+  const glue = glueWork(settled, boxOf)
+  const after = { ...settled, hardware: hinges.hardware, boards: glue.boards }
   const had = numberKeys(model)
   const labels = relabels(model, after, boxOf)
   const key = (o: SetNumberOp): string => numberKey({ block: o.block ?? null, name: o.name })
   const made = new Map(labels.filter((o) => !had.has(key(o))).map((o) => [key(o), o.label]))
   const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(key(op)) ? { ...op, label: made.get(key(op)) } : op))
-  return [...labelled, ...hinges.ops, ...renames(after, boxOf), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
+  return [...labelled, ...hinges.ops, ...glue.ops, ...renames(after, boxOf), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
 }
 
 const numberKeys = (model: Model): Set<string> => new Set((model.piece?.numbers ?? []).map(numberKey))
