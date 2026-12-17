@@ -30,7 +30,7 @@ export {
   type SectionBounds,
   type BlockPartRole,
 } from './frame.js'
-export { partNames, nameOps, labelOps, SPLIT_OWNED } from './names.js'
+export { partNames, nameOps, labelOps, withNames, SPLIT_OWNED } from './names.js'
 export { splitSection, setSplitCount, removeSplit } from './split.js'
 export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, siblingsToMatch } from './arrange.js'
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'

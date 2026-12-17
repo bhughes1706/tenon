@@ -299,7 +299,18 @@ describe('ruleText', () => {
       expr: { op: 'max', a: { op: 'mul', a: { size: 2 }, b: 1 / 3 }, b: { op: 'add', a: { size: 0 }, b: 1.5 } },
       round: 'near16',
     }
-    expect(ruleText(rule, labels)).toBe("the larger of the piece's thickness × 0.3333 and the piece's width + 1 1/2″, rounded to the nearest 1/16″")
+    expect(ruleText(rule, labels)).toBe("the larger of the piece's thickness × 1/3 and the piece's width + 1 1/2″, rounded to the nearest 1/16″")
+  })
+
+  it('a third, two thirds and a sixth read as fractions; a decimal that is exact stays one (R57, M5.3)', () => {
+    const times = (v: number): string => ruleText({ expr: { op: 'mul', a: v, b: { n: 'stile_w' } }, round: 'none' }, labels)
+    expect(times(1 / 3)).toBe('1/3 × stile width')
+    expect(times(2 / 3)).toBe('2/3 × stile width')
+    expect(times(1 / 6)).toBe('1/6 × stile width')
+    expect(times(4 / 3)).toBe('1 1/3 × stile width')
+    expect(times(0.3333)).toBe('0.3333 × stile width') // typed as a decimal: as typed
+    expect(times(0.25)).toBe('0.25 × stile width')
+    expect(times(0.6)).toBe('0.6 × stile width')
   })
 
   it('brackets only where they are needed', () => {

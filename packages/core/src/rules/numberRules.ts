@@ -234,7 +234,23 @@ type Part = { text: string; binds: number }
 const SIZE_WORDS = ['width', 'height', 'thickness'] as const
 const SIGNS = { add: '+', sub: '−', mul: '×', div: '÷' } as const
 
-const plain = (v: number): string => String(+v.toFixed(4))
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+
+// A literal beside × or ÷. A decimal says it exactly ("0.6", "0.25"), except a third or a sixth,
+// which it would cut off ("0.3333"): those read as fractions, "1/3", "2/3", "1 1/6".
+const plain = (v: number): string => {
+  const text = String(+v.toFixed(4))
+  if (!(v > 0) || Math.abs(v - +text) < 1e-9) return text
+  for (const d of [3, 6]) {
+    const n = Math.round(v * d)
+    if (Math.abs(v * d - n) > 1e-9) continue
+    const whole = Math.floor(n / d)
+    const rest = n - whole * d
+    const g = gcd(rest, d)
+    return `${whole > 0 ? `${whole} ` : ''}${rest / g}/${d / g}`
+  }
+  return text
+}
 const inches = (v: number): string => (v < 0 ? `−${fmtInches(-v)}` : fmtInches(v))
 const bracket = (p: Part, when: boolean): string => (when ? `(${p.text})` : p.text)
 

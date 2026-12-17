@@ -143,7 +143,7 @@ describe('how the rules read', () => {
 
   it('the other three', () => {
     expect(ruleText(tenonLenRule(SHOP_DEFAULTS), labelOf)).toBe('0.6 × stile width, rounded down to 1/16″')
-    expect(ruleText(tenonThickRule(SHOP_DEFAULTS), labelOf)).toBe("0.3333 × the piece's thickness, rounded to the nearest 1/16″")
+    expect(ruleText(tenonThickRule(SHOP_DEFAULTS), labelOf)).toBe("1/3 × the piece's thickness, rounded to the nearest 1/16″")
     expect(ruleText(mullionWidthRule(SHOP_DEFAULTS), labelOf)).toBe('stile width')
   })
 })
