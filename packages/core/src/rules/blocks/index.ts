@@ -48,4 +48,4 @@ export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, sibli
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
 export { placeDoorOps, extractDoor, type PlaceInto } from './place.js'
-export { makeCabinetOps, type CabinetSpec } from './case.js'
+export { makeCabinetOps, setCaseTop, setCaseBack, setCaseBase, setCaseJoint, setFaceFrameJoint, type CabinetSpec } from './case.js'

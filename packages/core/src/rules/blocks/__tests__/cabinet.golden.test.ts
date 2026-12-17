@@ -29,7 +29,7 @@ const shop = SHOP_DEFAULTS
 const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: 'separate', nailer: true }
 const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: 'none', nailer: true }
 
-const cabinet = (spec: CabinetSpec, tag: string): Model => build(makeCabinetOps(spec, shop, seqIds(tag)))
+const cabinet = (spec: CabinetSpec, tag: string, how = shop): Model => build(makeCabinetOps(spec, how, seqIds(tag)))
 
 const caseOf = (m: Model): CaseBlock => {
   const b = (m.blocks ?? []).find((x): x is CaseBlock => x.type === 'case')
@@ -245,7 +245,8 @@ describe('makeCabinetOps: the choices a starter makes', () => {
   })
 
   it('notched sides run to the floor with a toe kick', () => {
-    const m = cabinet({ ...B18, base: 'notched' }, 'b18n')
+    // A starter says only whether a cabinet has a base: How I build says which (Task 9).
+    const m = cabinet(B18, 'b18n', { ...shop, cases: { ...shop.cases, base: 'notched' } })
     expect(caseOf(m).choices.base).toBe('notched')
     expect(caseOf(m).parts.base).toEqual([part(m, 'Toe kick').id])
     expect(cut(part(m, 'Left side'))).toEqual(['Left side', 34.5, 23.25, 0.75])
