@@ -131,6 +131,21 @@ describe('the Doors shelf (digest §2.9)', () => {
     expect(shaker.getAttribute('height')).toBe(String(Math.round(30 * 2.7)))
   })
 
+  it('draws the glass in Glass over panel translucent, as the stage does (R55)', async () => {
+    const h = await open()
+    await openShelf(h)
+
+    const glassy = [...within(shelf()).getByRole('img', { name: 'Glass over panel, front view' }).querySelectorAll('path')]
+    const panes = glassy.filter((p) => p.getAttribute('fill') === 'var(--dz-glass)')
+    expect(panes.length).toBeGreaterThan(0)
+    for (const p of panes) expect(p.getAttribute('fill-opacity')).toBe('0.6')
+    // Only the glass: the wood is opaque.
+    for (const p of glassy.filter((q) => q.getAttribute('fill') !== 'var(--dz-glass)')) expect(p.getAttribute('fill-opacity')).toBeNull()
+    // And a door with no glass has none.
+    const plain = [...within(shelf()).getByRole('img', { name: 'Three-panel door, front view' }).querySelectorAll('path')]
+    expect(plain.some((p) => p.getAttribute('fill-opacity') !== null)).toBe(false)
+  })
+
   it('tags the item the open door came from, and nothing else on the starters', async () => {
     const h = await open()
     await openShelf(h)

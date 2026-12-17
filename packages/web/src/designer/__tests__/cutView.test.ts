@@ -458,7 +458,7 @@ describe('cutView: glass', () => {
     expect(rowsIn(view, 'glass')).toHaveLength(1)
     expect(view.rows[view.rows.length - 1]).toBe(pane)
     expect([pane.name, pane.qty, pane.l, pane.w, pane.t]).toEqual(['Glass', 1, 25.625, 11.125, 0.125])
-    expect(pane.notes[0]).toBe('1/8 glass')
+    expect(pane.notes[0]).toBe('1/8″ glass')
     expect(pane.boardIds).toEqual([pane.partId])
     expect(model.boards.find((b) => b.id === pane.partId)?.kind).toBe('glass')
     expect(rowsIn(view, 'wood').some((r) => r.boardIds.includes(pane.partId))).toBe(false)
@@ -578,7 +578,7 @@ describe('cutView: glass', () => {
     }
     const view = cutView(model, null, cutOf(model), SPECIES, SWING)
     expect(view.rows.map((r) => [r.name, r.group])).toEqual([['brd_plank', 'wood'], ['brd_pane', 'glass']])
-    expect(view.rows[1].notes[0]).toBe('1/8 glass')
+    expect(view.rows[1].notes[0]).toBe('1/8″ glass')
     expect(view.sub).toBe('White oak.')
     expect(view.bfLine).toBe('About 1 board feet of white oak, before waste.')
   })

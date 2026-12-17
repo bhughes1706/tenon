@@ -27,9 +27,19 @@ export function buildCutlistOpts(species: Species[], settings: Settings | null):
   }
 }
 
-// The cut list's rows with the glass last: a pane is bought, not milled, so it is its own group
-// after the wood. (The engine already ends with them; the exports don't depend on it.)
-const woodFirst = (rows: CutlistResult['rows']) => [...rows.filter((r) => r.kind !== 'glass'), ...rows.filter((r) => r.kind === 'glass')]
+// The cut list's rows as the wood and the glass: a pane is bought, not milled, so it is its own group
+// after the wood, with no board feet. (The engine already ends with the glass; no reader depends on it.)
+type CutRow = CutlistResult['rows'][number]
+export function splitGlass(rows: CutRow[]): { wood: CutRow[]; glass: CutRow[] } {
+  return { wood: rows.filter((r) => r.kind !== 'glass'), glass: rows.filter((r) => r.kind === 'glass') }
+}
+
+// What a row's Stock says: a sheet's "sheet", a pane's thickness ("1/8″ glass", with the inch mark
+// and as many fractions as the rest of the row's sizes), else the engine's board thickness ("4/4").
+export function stockLabel(r: CutRow, precision = 16): string {
+  if (r.kind === 'sheet') return 'sheet'
+  return r.kind === 'glass' ? `${fmtFraction(r.finished.t, precision)}″ glass` : r.thicknessLabel
+}
 
 const csvEscape = (v: string | number): string => {
   const s = String(v)
@@ -44,13 +54,14 @@ export function cutlistToCsv(result: CutlistResult, precision = 16): string {
   const lines: string[] = []
 
   lines.push(csvRow(['Qty', 'Finished (L×W×T)', 'Rough (L×W×T)', 'Stock', 'Species', 'Bd.Ft', 'Area ft²', 'Notes']))
-  for (const r of woodFirst(result.rows)) {
+  const { wood, glass } = splitGlass(result.rows)
+  for (const r of [...wood, ...glass]) {
     lines.push(
       csvRow([
         r.qty,
         `${fr(r.finished.l)} × ${fr(r.finished.w)} × ${fr(r.finished.t)}`,
         r.kind === 'sheet' ? '—' : `${fr(r.rough.l)} × ${fr(r.rough.w)} × ${fr(r.rough.t)}`,
-        r.kind === 'sheet' ? 'sheet' : r.thicknessLabel,
+        stockLabel(r, precision),
         r.speciesName,
         r.kind === 'solid' ? r.boardFeet : '', // a sheet has area, a pane neither
         r.kind === 'sheet' ? r.areaFt2 : '',
@@ -78,19 +89,16 @@ const htmlEscape = (v: string | number): string =>
 // Standalone printable HTML document for the cut list (§7.7).
 export function cutlistToHtml(result: CutlistResult, modelName: string, precision = 16): string {
   const fr = (n: number) => fmtFraction(n, precision)
-  const row = (r: CutlistResult['rows'][number]): string => {
+  const row = (r: CutRow): string => {
     const sizeOf = r.kind === 'sheet' ? `${fr(r.finished.l)} × ${fr(r.finished.w)}` : `${fr(r.rough.l)} × ${fr(r.rough.w)} × ${fr(r.rough.t)}`
     const amount = r.kind === 'sheet' ? `${r.areaFt2} ft²` : r.kind === 'glass' ? '' : `${r.boardFeet} bf` // a pane has no board feet
     return `<tr><td class="n">${r.qty}</td><td>${htmlEscape(`${fr(r.finished.l)} × ${fr(r.finished.w)} × ${fr(r.finished.t)}`)}</td>` +
-      `<td>${htmlEscape(sizeOf)}</td><td>${htmlEscape(r.kind === 'sheet' ? 'sheet' : r.thicknessLabel)}</td>` +
+      `<td>${htmlEscape(sizeOf)}</td><td>${htmlEscape(stockLabel(r, precision))}</td>` +
       `<td>${htmlEscape(r.speciesName)}</td><td class="n">${amount}</td><td>${htmlEscape(r.notes.join('; '))}</td></tr>`
   }
   // The wood, then the glass in its own group.
-  const glass = result.rows.filter((r) => r.kind === 'glass')
-  const rows = [
-    ...result.rows.filter((r) => r.kind !== 'glass').map(row),
-    ...(glass.length > 0 ? ['<tr><th colspan="7">Glass</th></tr>', ...glass.map(row)] : []),
-  ].join('')
+  const { wood, glass } = splitGlass(result.rows)
+  const rows = [...wood.map(row), ...(glass.length > 0 ? ['<tr><th colspan="7">Glass</th></tr>', ...glass.map(row)] : [])].join('')
   const mats = result.materials
     .map((m) => {
       const net = m.kind === 'sheet' ? `${m.netAreaFt2} ft²` : `${m.netBoardFeet} bf`

@@ -6,7 +6,7 @@ import {
   Highlighter, Spline,
 } from 'lucide-react'
 import type { Board, Warning } from '@tenon/core'
-import { generateCutlist, fmtFraction } from '@tenon/core'
+import { generateCutlist } from '@tenon/core'
 import { useAppCtx } from '../lib/AppContext.js'
 import { useSpecies } from '../lib/speciesApi.js'
 import { buildCutlistOpts, cutlistToCsv, downloadCsv, printCutlist } from '../lib/cutlist.js'
@@ -14,6 +14,7 @@ import { useModelStore, type DesignerPanel } from '../lib/modelStore.js'
 import { liveMembers } from '../lib/groups.js'
 import { JOINT_TYPE_LABELS } from '../lib/jointTypes.js'
 import { ModelMenu } from './ModelMenu.js'
+import { CutlistTable } from './CutlistTable.js'
 import { CommandPalette } from './CommandPalette.js'
 import { Viewport } from '../viewport/Viewport.js'
 import { Inspector } from './Inspector.js'
@@ -660,9 +661,6 @@ function CutlistPanel() {
     return <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', padding: 'var(--sp-2)' }}>No boards yet — the cut list is empty.</span>
   }
 
-  const fr = (n: number) => fmtFraction(n, precision)
-  const cell: React.CSSProperties = { padding: '3px 4px', borderBottom: '1px solid var(--border)', verticalAlign: 'top' }
-  const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
   const modelName = model.name || 'model'
 
   return (
@@ -672,27 +670,7 @@ function CutlistPanel() {
         <button onClick={() => printCutlist(result, modelName, precision)} style={cutlistBtn}>Print</button>
       </div>
 
-      <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-        <thead>
-          <tr style={{ color: 'var(--text-faint)', textAlign: 'left' }}>
-            <th style={num}>Qty</th><th style={cell}>Finished · species · notes</th><th style={cell}>Stock</th><th style={num}>Bd.Ft / ft²</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.rows.map((r, i) => (
-            <tr key={i}>
-              <td style={num}>{r.qty}</td>
-              <td style={cell}>
-                <div>{fr(r.finished.l)} × {fr(r.finished.w)} × {fr(r.finished.t)}</div>
-                <div style={{ color: 'var(--text-faint)' }}>{r.speciesName}</div>
-                {r.notes.length > 0 && <div style={{ color: 'var(--accent)' }}>{r.notes.join('; ')}</div>}
-              </td>
-              <td style={cell}>{r.kind === 'sheet' ? 'sheet' : r.thicknessLabel}</td>
-              <td style={num}>{r.kind === 'sheet' ? `${r.areaFt2} ft²` : r.kind === 'glass' ? '' : r.boardFeet}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <CutlistTable rows={result.rows} precision={precision} />
 
       <div style={{ borderTop: '1px solid var(--border-strong)', paddingTop: 'var(--sp-2)' }}>
         <div style={{ fontWeight: 600, marginBottom: 2 }}>Materials</div>

@@ -159,14 +159,15 @@ describe('Holds: a panel or glass', () => {
     expect(stops()).toHaveLength(4)
     expect(woodRows().some((r) => nameOf(r) === 'Glass')).toBe(false)
 
-    expect(within(cut().querySelector('tbody.glassrows')!.querySelector('tr')!).getByText('Glass')).toBeTruthy()
+    const heading = within(cut().querySelector('tbody.glassrows')!.querySelector('tr')!).getByRole('rowheader', { name: 'Glass' })
+    expect(heading.getAttribute('scope')).toBe('rowgroup') // heads the group's rows (R55)
     const rows = glassRows()
     expect(rows).toHaveLength(1)
     expect(nameOf(rows[0])).toBe('Glass')
     const cells = [...rows[0].querySelectorAll('td')]
     expect(cells).toHaveLength(4) // the count and the three sizes: no board feet
     expect([cells[0].textContent, ...cells.slice(1).map(shown)]).toEqual(['1', '25 5/8', '11 1/8', '1/8'])
-    expect(rowNotes(rows[0])[0]).toBe('1/8 glass')
+    expect(rowNotes(rows[0])[0]).toBe('1/8″ glass')
     expect(cut().querySelector('.bf')!.textContent).toMatch(/^About \d+(\.\d)? board feet of black cherry, before waste\.$/)
 
     // what changed, in the strip: the glass and its stops came in (and the panel went: "and 1 more")
@@ -486,7 +487,7 @@ describe('a model that is not a door', () => {
     expect(woodRows().map(nameOf)).toEqual(['Plank'])
     expect(glassRows().map(nameOf)).toEqual(['Pane'])
     expect(within(cut().querySelector('tbody.glassrows')!).getByText('Glass')).toBeTruthy()
-    expect(rowNotes(glassRows()[0])[0]).toBe('1/8 glass')
+    expect(rowNotes(glassRows()[0])[0]).toBe('1/8″ glass')
     expect(glassRows()[0].querySelectorAll('td')).toHaveLength(4)
     expect(cut().querySelector('.sub')!.textContent).toBe('White oak.')
   })

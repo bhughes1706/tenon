@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { CutlistResult } from '@tenon/core'
-import { buildCutlistOpts, cutlistToCsv, cutlistToHtml } from './cutlist.js'
+import { buildCutlistOpts, cutlistToCsv, cutlistToHtml, splitGlass, stockLabel } from './cutlist.js'
 import type { Species } from './speciesApi.js'
 import type { Settings } from './api.js'
 
@@ -127,10 +127,25 @@ const PANE: CutlistResult['rows'][number] = {
 const WITH_GLASS: CutlistResult = { ...RESULT, rows: [PANE, ...RESULT.rows] } // glass first: the export puts it last
 
 describe('glass in the exports', () => {
+  it('splitGlass: the wood and the glass, each in the engine’s order, whatever order they come in', () => {
+    const { wood, glass } = splitGlass([PANE, ...RESULT.rows, { ...PANE, qty: 2 }])
+    expect(wood.map((r) => r.speciesName)).toEqual(['Red Oak', 'Baltic Birch Ply 3/4"'])
+    expect(glass.map((r) => r.qty)).toEqual([1, 2])
+    expect(splitGlass(RESULT.rows).glass).toEqual([])
+  })
+
+  it('stockLabel: the board’s thickness, a sheet, a pane’s thickness with the inch mark at the shop’s precision', () => {
+    expect(stockLabel(RESULT.rows[0])).toBe('4/4')
+    expect(stockLabel(RESULT.rows[1])).toBe('sheet')
+    expect(stockLabel(PANE)).toBe('1/8″ glass')
+    expect(stockLabel({ ...PANE, finished: { ...PANE.finished, t: 0.1875 } })).toBe('3/16″ glass')
+    expect(stockLabel({ ...PANE, finished: { ...PANE.finished, t: 0.1875 } }, 8)).toBe('1/4″ glass') // as every size in that export
+  })
+
   it('CSV: the pane has its size and thickness, and no board feet or area', () => {
     const lines = cutlistToCsv(WITH_GLASS).split('\n')
-    const pane = lines.find((l) => l.includes('1/8 glass'))!
-    expect(pane).toBe('1,25-5/8 × 11-1/8 × 1/8,25-5/8 × 11-1/8 × 1/8,1/8 glass,Glass,,,')
+    const pane = lines.find((l) => l.includes('glass'))!
+    expect(pane).toBe('1,25-5/8 × 11-1/8 × 1/8,25-5/8 × 11-1/8 × 1/8,1/8″ glass,Glass,,,') // R54: the inch mark
     expect(lines.indexOf(pane)).toBeGreaterThan(lines.findIndex((l) => l.includes('Red Oak,3,')))
     expect(lines.filter((l) => l.startsWith('Glass'))).toEqual([]) // no materials line for it
   })
@@ -139,7 +154,7 @@ describe('glass in the exports', () => {
     const html = cutlistToHtml(WITH_GLASS, 'Door')
     const at = (s: string) => html.indexOf(s)
     expect(at('<th colspan="7">Glass</th>')).toBeGreaterThan(at('Baltic Birch'))
-    expect(at('1/8 glass')).toBeGreaterThan(at('<th colspan="7">Glass</th>'))
+    expect(at('1/8″ glass')).toBeGreaterThan(at('<th colspan="7">Glass</th>'))
     expect(html).not.toContain('0 bf')
     expect(cutlistToHtml(RESULT, 'Door')).not.toContain('>Glass<') // no group without glass
   })

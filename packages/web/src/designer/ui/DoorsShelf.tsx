@@ -152,7 +152,7 @@ function Item({
             aria-label={`${item.name}, front view`}
           >
             {picture.paths.map((p, i) => (
-              <path key={i} d={p.d} fill={p.fill} stroke={p.stroke} strokeWidth={p.sw} strokeLinejoin="round" />
+              <path key={i} d={p.d} fill={p.fill} fillOpacity={p.fillOpacity} stroke={p.stroke} strokeWidth={p.sw} strokeLinejoin="round" />
             ))}
           </svg>
         )}

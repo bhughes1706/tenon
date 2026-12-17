@@ -11,7 +11,7 @@
 //
 // Glass is bought, not milled (door design §5.5): a pane's row is in the 'glass' group, after every
 // wood row (its stops are wood and sit with the rest), never merged with one, and counts no board
-// feet. Its thickness is said as the engine says it ("1/8 glass").
+// feet. Its thickness is said in the screen's inches ("1/8″ glass"), first among its notes.
 
 import { fitPanel, glassRabbetNote, glassRabbets, partNames, shoulderNote, shoulderSpans } from '@tenon/core'
 import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, GlassRabbet, Model, ShoulderSpan } from '@tenon/core'
@@ -158,7 +158,7 @@ function plainRow(ctx: Ctx, row: CutlistRow): CutRowView {
     l: row.finished.l,
     w: row.finished.w,
     t: row.finished.t,
-    notes: row.kind === 'glass' ? [row.thicknessLabel, ...row.notes] : [...row.notes],
+    notes: row.kind === 'glass' ? [`${inT(row.finished.t)} glass`, ...row.notes] : [...row.notes],
     warn: shallowWarning(ctx, row.boardIds),
     boardIds: [...row.boardIds],
     group: row.kind === 'glass' ? 'glass' : 'wood',

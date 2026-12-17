@@ -200,7 +200,7 @@ export function CutPanel({ readOnly }: { readOnly: boolean }) {
           {glass.length > 0 && (
             <tbody className="glassrows">
               <tr className="glasshead">
-                <th scope="colgroup" colSpan={COLUMNS.length}>
+                <th scope="rowgroup" colSpan={COLUMNS.length}>
                   {GLASS_GROUP}
                 </th>
               </tr>
