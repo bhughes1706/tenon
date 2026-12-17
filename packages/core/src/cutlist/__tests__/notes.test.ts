@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Board, Joint, Model } from '../../index.js'
-import { machiningNotes } from '../notes.js'
+import { machiningNotes, shoulderNote } from '../notes.js'
 
 const board = (over: Partial<Board> & { id: string }): Board =>
   ({
@@ -286,5 +286,18 @@ describe('machiningNotes', () => {
     const disabled = { ...joint('mortise_tenon', 'brd_a', 'brd_b'), enabled: false } as Joint
     expect(machiningNotes(model([a, b], [disabled])).size).toBe(0)
     expect(machiningNotes(model([a, b], [joint('rabbet', 'brd_a', 'brd_MISSING')])).size).toBe(0)
+  })
+})
+
+// R66 minor 6: front and back are compared to a hair, not exactly: a span worked out two ways can
+// differ in its last binary digit, and that is one length, not a front and a back.
+describe('shoulderNote', () => {
+  const f = (n: number) => String(n)
+  it('one length when front and back differ only in float noise', () => {
+    expect(shoulderNote({ front: 32, back: 32 + 1e-12 }, f)).toBe('32 between shoulders')
+    expect(shoulderNote({ front: 0.1 + 0.2, back: 0.3 }, f)).toBe('0.30000000000000004 between shoulders')
+  })
+  it('two lengths when they really differ', () => {
+    expect(shoulderNote({ front: 10.5, back: 10.75 }, f)).toBe('10.5 between shoulders, 10.75 on the back')
   })
 })

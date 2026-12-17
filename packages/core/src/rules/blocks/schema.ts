@@ -49,9 +49,11 @@ export const SplitSpacingSchema = z.union([
 export type SplitSpacing = z.infer<typeof SplitSpacingSchema>
 
 // A split divides a section with `dividers` (rails run across the door, mullions up it), each its
-// own board. `width` is the number the dividers share for their width, `tenon` the number that
-// follows their tenon thickness (null: none). `sections` are what the dividers leave, from the
-// low coordinate: one more than there are dividers.
+// own board. `width` is the number the dividers share for their width, `tenon` the number the
+// dividers' short tenons take for their length, div_tenon_<k>: an end into another divider, or a
+// mullion's end into the top or bottom rail (null: no such end, or the door's tenons have no
+// length). `sections` are what the dividers leave, from the low coordinate: one more than there
+// are dividers.
 export type Split = {
   dir: 'rails' | 'mullions'
   dividers: string[]

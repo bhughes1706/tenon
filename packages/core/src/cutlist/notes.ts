@@ -71,9 +71,11 @@ export function shoulderSpans(model: Model): Map<string, ShoulderSpan> {
 
 // The words for a board's span between shoulders, its numbers said by `f` (the cut list says them in
 // fractions of an inch; a screen has its own): "N between shoulders", or, when the faces differ,
-// "F between shoulders, B on the back", the front's first.
+// "F between shoulders, B on the back", the front's first. Faces within SAME_SPAN of each other are
+// the same length: a span worked out two ways can differ in its last binary digit.
+const SAME_SPAN = 1e-9
 export function shoulderNote(span: ShoulderSpan, f: (n: number) => string): string {
-  return span.front === span.back
+  return Math.abs(span.front - span.back) < SAME_SPAN
     ? `${f(span.front)} between shoulders`
     : `${f(span.front)} between shoulders, ${f(span.back)} on the back`
 }
