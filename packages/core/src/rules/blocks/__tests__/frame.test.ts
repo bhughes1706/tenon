@@ -105,10 +105,11 @@ describe('makeFrameDoorOps', () => {
     ])
   })
 
-  it('writes the piece size, the numbers, the parts, the opening, the panel, the joints, then the block', () => {
+  it('writes the piece size, the block, the numbers, the parts, the opening, the panel, then the joints', () => {
     const ops = makeFrameDoorOps(SHAKER, SHOP_DEFAULTS, seqIds('shaker'))
     expect(ops.map((o) => o.op)).toEqual([
       'set_piece_size',
+      'set_block', // before the parts set against it
       ...Array(6).fill('set_number'),
       'add_board', // left stile
       'add_board', // right stile, its mirror
@@ -117,11 +118,12 @@ describe('makeFrameDoorOps', () => {
       'add_opening',
       'add_board', // panel
       ...Array(4).fill('add_joint'),
-      'set_block',
     ])
     const added = ops.flatMap((o) => (o.op === 'add_board' ? [o.board] : []))
     expect(added.map((b) => b.name)).toEqual(['Left stile', 'Right stile', 'Top rail', 'Bottom rail', 'Panel'])
-    expect(added[1].place).toEqual({ kind: 'mirror', of: added[0].id, axis: 'x', about: null })
+    // Set against the door's own block, not the piece; the right stile mirrored about it.
+    expect(added[1].place).toEqual({ kind: 'mirror', of: added[0].id, axis: 'x', about: 'blk_shaker_1' })
+    expect(added[0].place).toMatchObject({ kind: 'axes', x: { rule: 'at', mine: 'min', to: { of: 'blk_shaker_1', at: 'min' } } })
     // The rails are grooved on their inner edge, the stile on the edge that faces in.
     expect(added.slice(0, 4).map((b) => b.edge_grooves.map((g) => g.edge))).toEqual([['bottom'], [], ['bottom'], ['top']])
     // The panel's grain runs along its longer side (up this door), its cut-at from How I build.

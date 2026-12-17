@@ -14,9 +14,12 @@ import { applyOps } from '../../apply.js'
 import type { Block, FrameBlock } from './schema.js'
 import { nestsIn, sectionPlaces, shoulderOps } from './frame.js'
 import { findNumber, numberKey } from '../scope.js'
+import type { BoxOf } from '../anchors.js'
+import { boxesOf } from '../blockBoxes.js'
+import type { Box3 } from '../boxRules.js'
 
-// A door taller than this is a passage door, whose middle rails are a lock rail and intermediate
-// rails; a lock rail's centre is this far from the bottom.
+// A door taller than this (its block's box) is a passage door, whose middle rails are a lock rail
+// and intermediate rails; a lock rail's centre is this far from the door's bottom.
 const PASSAGE_HEIGHT = 60
 const LOCK_RAIL: [number, number] = [30, 42]
 const EPS = 1e-9
@@ -25,7 +28,8 @@ const EPS = 1e-9
 //   - stiles: "Left stile" and "Right stile"; with butt hinges on one of them, it is the "Hinge
 //     stile" and the other the "Lock stile";
 //   - rails: "Top rail" and "Bottom rail";
-//   - rail dividers: on a door taller than 60″, "Lock rail" when centred 30″–42″ from the bottom,
+//   - rail dividers: on a door taller than 60″ (its block's box, which is the piece's for a door on
+//     its own), "Lock rail" when centred 30″–42″ from the door's bottom,
 //     else "Intermediate rail"; on a shorter door, "Middle rail", with the section words of its
 //     split when it is nested: "Middle rail, left section". A lock or intermediate rail takes its
 //     section words only when another shares its name. Rails that still share a name are numbered
@@ -34,10 +38,11 @@ const EPS = 1e-9
 //     section words of their split when the door has more than one mullion split: "Mullion, top section";
 //   - fills: "Panel", "Glass" and "Glass stop", with their section's words when the door has more
 //     than one of that kind: "Panel, upper section".
-// A slab block's board is the "Door".
-export function partNames(model: Model, block: Block): Record<string, string> {
+// A slab block's board is the "Door". `boxOf` gives the boxes of the model's blocks (the evaluated
+// model's, rules/blockBoxes.ts), worked out only for a block with a box of its own.
+export function partNames(model: Model, block: Block, boxOf: BoxOf = boxesOf(model)): Record<string, string> {
   const renamed = new Set(block.renamed)
-  const names = block.type === 'slab' ? { [block.parts.slab]: 'Door' } : frameNames(model, block, renamed)
+  const names = block.type === 'slab' ? { [block.parts.slab]: 'Door' } : frameNames(model, block, renamed, boxOf)
   for (const id of Object.keys(names)) {
     const own = renamed.has(id) ? model.boards.find((b) => b.id === id)?.name : undefined
     if (own !== undefined) names[id] = own
@@ -45,9 +50,17 @@ export function partNames(model: Model, block: Block): Record<string, string> {
   return names
 }
 
+// A block's box: the piece's for a block whose box is the piece's; else as `boxOf` has it (none for
+// a box the rules couldn't work out).
+function boxOfBlock(model: Model, block: Block, boxOf: BoxOf): Box3 | undefined {
+  if (block.box.kind !== 'piece') return boxOf(block.id)
+  const size = model.piece?.size
+  return size ? { min: [0, 0, 0], max: [...size] } : undefined
+}
+
 // The names a frame's parts take from where they are. A renamed rail is left out of the sharing
 // and the numbering: the others are named as if it weren't there.
-function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Record<string, string> {
+function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf: BoxOf): Record<string, string> {
   const names: Record<string, string> = {}
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
@@ -69,9 +82,11 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
   const withWords = (text: string, words: string[], several: boolean): string =>
     several && words.length > 0 ? `${text}, ${words.join(', ')}` : text
 
-  // Where a board stands: its centre, from the evaluated model.
+  // Where a board stands: its centre, from the evaluated model; and the door's box it stands in.
   const centre = (id: string, axis: 0 | 1): number => boards.get(id)?.transform.pos[axis] ?? 0
-  const passage = (model.piece?.size[1] ?? 0) > PASSAGE_HEIGHT
+  const box = boxOfBlock(model, block, boxOf)
+  const bottom = box?.min[1] ?? 0
+  const passage = (box ? box.max[1] - box.min[1] : 0) > PASSAGE_HEIGHT
   // Each rail divider not renamed: its name before any words, and the words of its split's section.
   const rails: { id: string; base: string; words: string[] }[] = []
 
@@ -79,7 +94,7 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>): Reco
     const split = section.split
     if (split?.dir === 'rails') {
       for (const id of split.dividers) {
-        const y = centre(id, 1)
+        const y = centre(id, 1) - bottom
         const lock = y >= LOCK_RAIL[0] - EPS && y <= LOCK_RAIL[1] + EPS
         const base = passage ? (lock ? 'Lock rail' : 'Intermediate rail') : 'Middle rail'
         names[id] = base
@@ -133,12 +148,12 @@ export function nameOps(model: Model, pending: Op[]): Op[] {
   return after ? renames(after) : []
 }
 
-function renames(after: Model): Op[] {
+function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
   const boards = new Map(after.boards.map((b) => [b.id, b]))
   const out: Op[] = []
   for (const block of after.blocks ?? []) {
     const renamed = new Set(block.renamed)
-    for (const [id, name] of Object.entries(partNames(after, block))) {
+    for (const [id, name] of Object.entries(partNames(after, block, boxOf))) {
       const b = boards.get(id)
       if (!b || renamed.has(id) || b.locked || b.name === name) continue
       out.push({ op: 'update_board', id, patch: { name } })
@@ -154,12 +169,13 @@ function renames(after: Model): Op[] {
 export function withNames(model: Model, batch: Op[]): Op[] {
   const after = settle(model, batch)
   if (!after) return batch
+  const boxOf = boxesOf(after) // the boxes of the blocks as the batch leaves them, worked out once
   const had = numberKeys(model)
-  const labels = relabels(model, after)
+  const labels = relabels(model, after, boxOf)
   const key = (o: SetNumberOp): string => numberKey({ block: o.block ?? null, name: o.name })
   const made = new Map(labels.filter((o) => !had.has(key(o))).map((o) => [key(o), o.label]))
   const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(key(op)) ? { ...op, label: made.get(key(op)) } : op))
-  return [...labelled, ...renames(after), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
+  return [...labelled, ...renames(after, boxOf), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
 }
 
 const numberKeys = (model: Model): Set<string> => new Set((model.piece?.numbers ?? []).map(numberKey))
@@ -196,7 +212,7 @@ export const positionLabel = (name: string, dir: 'rails' | 'mullions'): string =
 //   - a set position, the name its divider has once the names follow (partNames; a locked part
 //     keeps its own), and the edge it is measured from: "Lock rail, centre from the bottom",
 //     "Mullion, centre from the left".
-function splitLabels(model: Model): Map<string, string> {
+function splitLabels(model: Model, boxOf: BoxOf = boxesOf(model)): Map<string, string> {
   const labels = new Map<string, string>()
   const users = new Map<string, { text: string; words: string[][] }>()
   const boards = new Map(model.boards.map((b) => [b.id, b]))
@@ -213,7 +229,7 @@ function splitLabels(model: Model): Map<string, string> {
   }
   for (const block of model.blocks ?? []) {
     if (block.type !== 'frame') continue
-    const names = partNames(model, block)
+    const names = partNames(model, block, boxOf)
     for (const { section, words } of sectionPlaces(block)) {
       const split = section.split
       if (!split) continue
@@ -244,11 +260,11 @@ export function labelOps(model: Model, pending: Op[]): Op[] {
   return after ? relabels(model, after) : []
 }
 
-function relabels(model: Model, after: Model): SetNumberOp[] {
+function relabels(model: Model, after: Model, boxOf: BoxOf = boxesOf(after)): SetNumberOp[] {
   const was = splitLabels(model)
   const had = numberKeys(model)
   const out: SetNumberOp[] = []
-  for (const [key, label] of splitLabels(after)) {
+  for (const [key, label] of splitLabels(after, boxOf)) {
     const n = after.piece?.numbers.find((x) => numberKey(x) === key)
     if (!n || n.label === label || (had.has(key) && was.get(key) === label)) continue
     out.push({ op: 'set_number', name: n.name, block: n.block ?? null, label, value: n.value, ...(n.rule ? { follows: n.follows } : {}) })

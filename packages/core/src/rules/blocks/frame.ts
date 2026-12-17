@@ -24,7 +24,11 @@ import type { Op } from '../../ops.js'
 import { tenonLenRule, tenonThickRule, type ShopDefaults } from '../../shop.js'
 import type { NumberRule } from '../numberRules.js'
 import type { Anchor, AxisRule } from '../schema.js'
-import type { Block, FrameBlock, Section, Split } from './schema.js'
+import type { Block, BlockBox, FrameBlock, Section } from './schema.js'
+import { sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
+
+// The section tree's readers live with what a block holds (tree.ts); the layout edits find them here.
+export { childBounds, nestsIn, rowOf, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
 
 // ── Ids ──────────────────────────────────────────────────────────────────────
 
@@ -66,8 +70,22 @@ type EdgeGrooveInput = BoardInput['edge_grooves'][number]
 
 export const face = (of: string, at: Anchor['at']): Anchor => ({ of, at })
 export const span = (from: Anchor, to: Anchor): AxisRule => ({ rule: 'span', from, to, extend: [0, 0] })
-const at = (mine: 'min' | 'max', to: Anchor): AxisRule => ({ rule: 'at', mine, to, offset: 0 })
-export const THROUGH = span(face('piece', 'min'), face('piece', 'max'))
+const atEdge = (mine: 'min' | 'max', to: Anchor): AxisRule => ({ rule: 'at', mine, to, offset: 0 })
+// From one face of block `blk`'s box to the other: a part through the door's thickness, or a slab
+// filling its box.
+export const through = (blk: string): AxisRule => span(face(blk, 'min'), face(blk, 'max'))
+
+// Where a new block goes (build 2a, Task 3): its box, the block it sits in (null: the piece) and the
+// block whose numbers it reads, having none of its own (a pair's second door). A door is made
+// against its own block's box, so the same door can sit in a box in a bigger piece; PIECE_AT, the
+// piece's box, is a door on its own, as build 1 made it.
+export type BlockAt = { box: BlockBox; parent: string | null; shares?: string | null }
+export const PIECE_AT: BlockAt = { box: { kind: 'piece' }, parent: null }
+
+// The piece's size, set to a door's own when the door is the piece; nothing for a door in a box,
+// which leaves the piece as it is.
+const pieceSizeOps = (at: BlockAt, size: [number, number, number]): Op[] =>
+  at.box.kind === 'piece' ? [{ op: 'set_piece_size', size: [...size] }] : []
 
 // The rules size a placed board, so the size an op starts it at only has to be a size. A door too
 // small for its frame is refused by the rules, in words (RULE_SPAN_TOO_SHORT), not by the op's shape.
@@ -164,16 +182,22 @@ const NUMBERS: [NumberName, string, string][] = [
   ['tenon_t', 'Tenon thickness', 'Joints'],
 ]
 
-// An empty piece → a whole frame-and-panel door, one batch: the piece's size; the numbers, each
-// owned by the new block; the left stile and the right as its mirror; the top and bottom rails
-// between them, grooved on their inner edge; one opening bounded by the four; a panel filling it,
-// its grain along its longer side; the four rail joints; and the block record.
+// An empty piece, or an empty box `at` in a piece → a whole frame-and-panel door, one batch: the
+// piece's size (only when the door is the piece: PIECE_AT); the block record, with the box, parent
+// and partner `at` gives; the numbers, each owned by the block; the left stile and the right as
+// its mirror about the block; the top and bottom rails between them, grooved on their inner edge;
+// one opening bounded by the four; a panel filling it, its grain along its longer side; and the
+// four rail joints. Every part is set against the block's box, never the piece, and runs through
+// its thickness; a block whose box is the piece's reads the piece's box, so a door on its own
+// evaluates exactly as one set against the piece. The block comes before the parts set against it
+// (validateOps finds it there). `spec.size` is the size the parts start at; the rules size them
+// to the box.
 //
 // A number the spec gives is the piece's own value. On an 'mt' door, tenon_len and tenon_t the spec
 // leaves out follow How I build's rules, live in the piece. The top and bottom rails' tenons are
 // haunched (their haunch fills the stile's groove at its end), doubled on a rail wider than How I
 // build's threshold; a 'stub' door has stub tenons. Its parts carry the names partNames gives them.
-export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: IdMaker = randomIds): Op[] {
+export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: IdMaker = randomIds, at: BlockAt = PIECE_AT): Op[] {
   const [w, h, t] = spec.size
   const n = spec.numbers
   const mt = spec.joint === 'mt'
@@ -194,8 +218,9 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
   const frame = (b: Omit<Parameters<typeof boardInput>[0], 'species'>) => boardInput({ ...b, species: spec.species })
   const betweenStiles = span(face(stileL, 'max'), face(stileR, 'min'))
   const railLength = startSize(w - 2 * n.stile_w)
+  const thick = through(blk)
 
-  // Stood on end at the piece's left edge, full height; its groove on its inner edge (local
+  // Stood on end at the door's left edge, full height; its groove on its inner edge (local
   // bottom = world +x). The right stile is its reflection across the door's middle, groove and all.
   const stiles: BoardInput[] = [
     frame({
@@ -204,7 +229,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
       dims: { l: startSize(h), w: startSize(n.stile_w), t: startSize(t) },
       transform: { pos: [0, 0, 0], rot: UPRIGHT },
       edge_grooves: [groove(ids('egv_'), 'bottom', n.groove_d, n.groove_w)],
-      place: { kind: 'axes', x: at('min', face('piece', 'min')), y: span(face('piece', 'min'), face('piece', 'max')), z: THROUGH },
+      place: { kind: 'axes', x: atEdge('min', face(blk, 'min')), y: through(blk), z: thick },
       links: { 'dims.w': 'stile_w', ...GROOVE_LINKS },
     }),
     frame({
@@ -212,7 +237,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
       name: 'Right stile',
       dims: { l: startSize(h), w: startSize(n.stile_w), t: startSize(t) },
       transform: { pos: [0, 0, 0], rot: UPRIGHT },
-      place: { kind: 'mirror', of: stileL, axis: 'x', about: null },
+      place: { kind: 'mirror', of: stileL, axis: 'x', about: blk },
     }),
   ]
   const rails: BoardInput[] = [
@@ -221,7 +246,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
       name: 'Top rail',
       dims: { l: railLength, w: startSize(n.top_rail_w), t: startSize(t) },
       edge_grooves: [groove(ids('egv_'), 'bottom', n.groove_d, n.groove_w)],
-      place: { kind: 'axes', x: betweenStiles, y: at('max', face('piece', 'max')), z: THROUGH },
+      place: { kind: 'axes', x: betweenStiles, y: atEdge('max', face(blk, 'max')), z: thick },
       links: { 'dims.w': 'top_rail_w', ...GROOVE_LINKS },
     }),
     frame({
@@ -229,7 +254,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
       name: 'Bottom rail',
       dims: { l: railLength, w: startSize(n.bottom_rail_w), t: startSize(t) },
       edge_grooves: [groove(ids('egv_'), 'top', n.groove_d, n.groove_w)],
-      place: { kind: 'axes', x: betweenStiles, y: at('min', face('piece', 'min')), z: THROUGH },
+      place: { kind: 'axes', x: betweenStiles, y: atEdge('min', face(blk, 'min')), z: thick },
       links: { 'dims.w': 'bottom_rail_w', ...GROOVE_LINKS },
     }),
   ]
@@ -270,43 +295,47 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
     id: blk,
     type: 'frame',
     name: spec.name,
-    box: { kind: 'piece' },
-    parent: null,
-    shares: null,
+    box: at.box,
+    parent: at.parent,
+    shares: at.shares ?? null,
     parts: { stile_l: stileL, stile_r: stileR, rail_top: railTop, rail_bottom: railBottom },
     root: { id: sec, split: null, fill: { kind: 'panel', board: panel, opening } },
     renamed: [],
   }
 
   return [
-    { op: 'set_piece_size', size: [...spec.size] },
+    ...pieceSizeOps(at, spec.size),
+    { op: 'set_block', block },
     ...numbers,
     ...[...stiles, ...rails].map((b): Op => ({ op: 'add_board', board: b })),
     { op: 'add_opening', opening: rectOpening(opening, { left: stileL, right: stileR, bottom: railBottom, top: railTop }) },
     { op: 'add_board', board: fill },
     ...joints.map((joint): Op => ({ op: 'add_joint', joint })),
-    { op: 'set_block', block },
   ]
 }
 
 // ── makeSlabDoorOps ──────────────────────────────────────────────────────────
 
-// An empty piece → a slab door: one board filling the piece's box (so a resized door follows its
-// size), its grain along its longer side, glued up from `strips` (as few as the width needs, left
-// out), and a slab block naming it. A panel with no panel fit is a glued-up board, not a floating
+// An empty piece, or an empty box `at` in a piece → a slab door: the piece's size (only when the
+// door is the piece), a slab block naming its board, and one board filling the block's box (so a
+// resized door follows its size), its grain along its longer side, glued up from `strips` (as few
+// as the width needs, left out). A panel with no panel fit is a glued-up board, not a floating
 // panel: the cut list splits it into its strips.
 export function makeSlabDoorOps(
   spec: { name: string; size: [number, number, number]; species: string; strips?: number },
   ids: IdMaker = randomIds,
+  at: BlockAt = PIECE_AT,
 ): Op[] {
   const [w, h, t] = spec.size
   const blk = ids('blk_')
   const slab = ids('brd_')
-  const whole = span(face('piece', 'min'), face('piece', 'max'))
+  const whole = through(blk)
   const upright = h >= w
   const strips = spec.strips ?? Math.ceil(Math.min(w, h) / DEFAULT_MAX_STRIP_WIDTH - 1e-9)
+  const block: Block = { id: blk, type: 'slab', name: spec.name, box: at.box, parent: at.parent, shares: at.shares ?? null, parts: { slab }, renamed: [] }
   return [
-    { op: 'set_piece_size', size: [...spec.size] },
+    ...pieceSizeOps(at, spec.size),
+    { op: 'set_block', block },
     {
       op: 'add_board',
       board: boardInput({
@@ -320,18 +349,17 @@ export function makeSlabDoorOps(
         place: { kind: 'axes', x: whole, y: whole, z: whole },
       }),
     },
-    {
-      op: 'set_block',
-      block: { id: blk, type: 'slab', name: spec.name, box: { kind: 'piece' }, parent: null, shares: null, parts: { slab }, renamed: [] },
-    },
   ]
 }
 
 // ── Sections ─────────────────────────────────────────────────────────────────
 
-// The model's frame block, if it has one.
-export function frameBlock(model: Model): FrameBlock | null {
-  return (model.blocks ?? []).find((b): b is FrameBlock => b.type === 'frame') ?? null
+// The frame block `id`; with no id, the model's first door: its first frame block that sits in no
+// other block (build 1's one door, a door on its own), not one held in a cabinet's opening. Null
+// when there is no such frame.
+export function frameBlock(model: Model, id?: string): FrameBlock | null {
+  const frames = (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame')
+  return (id === undefined ? frames.find((b) => !b.parent) : frames.find((b) => b.id === id)) ?? null
 }
 
 // Whether every section is split or filled, and every split has one more section than dividers:
@@ -339,75 +367,6 @@ export function frameBlock(model: Model): FrameBlock | null {
 // refuses a block that isn't for its shape first; what reads its bounds waits until it is.
 export const wellShaped = (s: Section): boolean =>
   !!s.split !== !!s.fill && (!s.split || (s.split.sections.length === s.split.dividers.length + 1 && s.split.sections.every(wellShaped)))
-
-// The four parts whose faces bound a section (board ids): left and right along x, bottom and top
-// along y.
-export type SectionBounds = { left: string; right: string; bottom: string; top: string }
-
-// One section of a frame's tree: the split section that holds it (null for the root) and where
-// it is among that split's sections (0 for the root), its bounds, and the words that say where it
-// is, one for each split from the root down.
-export type SectionPlace = { section: Section; parent: Section | null; index: number; bounds: SectionBounds; words: string[] }
-
-// Where child k of a split sits among n, from the low coordinate: "upper section", "left section";
-// past three, "row 2 from the top", "column 1 from the left".
-function placeWord(dir: 'rails' | 'mullions', k: number, n: number): string {
-  if (dir === 'rails') {
-    if (n === 2) return `${['lower', 'upper'][k]} section`
-    if (n === 3) return `${['bottom', 'middle', 'top'][k]} section`
-    return `row ${n - k} from the top`
-  }
-  if (n === 2) return `${['left', 'right'][k]} section`
-  if (n === 3) return `${['left', 'middle', 'right'][k]} section`
-  return `column ${k + 1} from the left`
-}
-
-// The bounds of a split's section k, from those of the section it splits. A split's sections lie between
-// its dividers, from the low coordinate: section k is bounded by divider k − 1 below (or left of)
-// it and divider k above (or right of) it, the split section's own bounds at either end.
-export function childBounds(bounds: SectionBounds, split: Pick<Split, 'dir' | 'dividers'>, k: number): SectionBounds {
-  const rails = split.dir === 'rails'
-  const lo = split.dividers[k - 1] ?? (rails ? bounds.bottom : bounds.left)
-  const hi = split.dividers[k] ?? (rails ? bounds.top : bounds.right)
-  return rails ? { ...bounds, bottom: lo, top: hi } : { ...bounds, left: lo, right: hi }
-}
-
-// Whether `child`, a section of `split`, is split the same way with the same width number: then it
-// is part of that split, not a split of its own. A divider set to a position is its own split, and
-// the dividers either side of it are nested in its two sections this way (Task 8, door design §5.3
-// option b): under the hood, so the door still reads as one row of rails or mullions.
-export const nestsIn = (child: Section, split: Pick<Split, 'dir' | 'width'>): boolean =>
-  !!child.split && child.split.dir === split.dir && child.split.width === split.width
-
-// The sections a split section's dividers make between them, as one row from the low coordinate:
-// through the splits nested in it that are part of it (nestsIn). A section that isn't split is its
-// own row.
-export function rowOf(section: Section): Section[] {
-  const split = section.split
-  if (!split) return [section]
-  return split.sections.flatMap((child) => (nestsIn(child, split) ? rowOf(child) : [child]))
-}
-
-// Every section of a frame, parents before the sections they hold, each split's from the low
-// coordinate. A section's words place it in its row (rowOf): a split nested in its parent's row
-// adds none, and the sections in it are told among that row's.
-export function sectionPlaces(block: FrameBlock): SectionPlace[] {
-  const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
-  const out: SectionPlace[] = []
-  const visit = (section: Section, parent: Section | null, index: number, bounds: SectionBounds, words: string[], row: Section[] | null): void => {
-    out.push({ section, parent, index, bounds, words })
-    const split = section.split
-    if (!split) return
-    const sections = row ?? rowOf(section)
-    split.sections.forEach((child, k) => {
-      const nested = nestsIn(child, split)
-      const said = nested ? words : [...words, placeWord(split.dir, sections.indexOf(child), sections.length)]
-      visit(child, section, k, childBounds(bounds, split, k), said, nested ? sections : null)
-    })
-  }
-  visit(block.root, null, 0, { left: stile_l, right: stile_r, bottom: rail_bottom, top: rail_top }, [], null)
-  return out
-}
 
 const placeOf = (block: FrameBlock, id: string): SectionPlace | undefined =>
   sectionPlaces(block).find((p) => p.section.id === id)

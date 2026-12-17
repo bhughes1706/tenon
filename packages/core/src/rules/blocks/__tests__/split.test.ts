@@ -259,7 +259,7 @@ describe('splitSection', () => {
     const added = ops.flatMap((o) => (o.op === 'add_board' ? [o.board] : []))
     const rail = added[0]
     // A rail runs between the stiles, is one of two spaced evenly between the rails, and spans the
-    // door's thickness; grooved on both long edges, following the door's groove numbers.
+    // door's thickness (its block's box); grooved on both long edges, following the door's groove numbers.
     const { parts } = blockOf(m)
     expect(rail.place).toEqual({
       kind: 'axes',
@@ -272,7 +272,7 @@ describe('splitSection', () => {
         to: { of: parts.rail_top, at: 'min' },
         spacing: { kind: 'even' },
       },
-      z: { rule: 'span', from: { of: 'piece', at: 'min' }, to: { of: 'piece', at: 'max' }, extend: [0, 0] },
+      z: { rule: 'span', from: { of: blk, at: 'min' }, to: { of: blk, at: 'max' }, extend: [0, 0] },
     })
     expect(added[1].place).toMatchObject({ y: { index: 1, count: 2 } })
     expect(rail.edge_grooves.map((g) => [g.edge, g.depth, g.width])).toEqual([['top', 0.5, 0.5], ['bottom', 0.5, 0.5]])

@@ -23,10 +23,9 @@ import { evalNumberRule, namesIn, type NumberRule } from '../numberRules.js'
 import type { Anchor, AxisRule, NamedNumber, Placement, Spacing } from '../schema.js'
 import { linkTarget } from '../links.js'
 import { boxExprs } from '../boxRules.js'
-import { boardScopes, findNumber, numberKey, scopeOfOpening, type Scope } from '../scope.js'
+import { boardScopes, findNumber, numberKey, scopeOfOpening, sizeFromNumbers, type Scope } from '../scope.js'
 import {
   FLAT,
-  THROUGH,
   UPRIGHT,
   boardInput,
   childBounds,
@@ -40,6 +39,7 @@ import {
   sectionPlaces,
   span,
   startSize,
+  through,
   type BoardInput,
   type IdMaker,
   type JointInput,
@@ -258,9 +258,17 @@ function grooveLinks(g: DoorGroove | null, paths: { depth: string; width: string
   return links
 }
 
+// The door's thickness, as a part through it starts: its block's box from the numbers (the piece's
+// for a door that is the piece), else its left stile's. The rules size the part to the box.
+function doorThickness(door: Door): number {
+  const t = sizeFromNumbers(door.model, door.block.id, 2)
+  return Number.isFinite(t) ? t : (door.boards.get(door.block.parts.stile_l)?.dims.t ?? NaN)
+}
+
 // Divider k of `count`: the door's species, its grain along its length; as wide as the split's
 // width number, spanning the section along its length and spaced between its other two bounds;
-// through the door's thickness, grooved on both long edges for the panels either side.
+// through the door's thickness (its block's box), grooved on both long edges for the panels either
+// side.
 function dividerBoard(door: Door, id: string, dir: Dir, bounds: SectionBounds, k: number, count: number, spacing: Spacing, width: Num): BoardInput {
   const rails = dir === 'rails'
   const [lo, hi] = alongBounds(bounds, dir)
@@ -275,10 +283,10 @@ function dividerBoard(door: Door, id: string, dir: Dir, bounds: SectionBounds, k
     name: rails ? 'Middle rail' : 'Mullion',
     species: stile.species,
     grain: stile.grain,
-    dims: { l: 1, w: startSize(width.value), t: startSize(door.model.piece?.size[2] ?? NaN) },
+    dims: { l: 1, w: startSize(width.value), t: startSize(doorThickness(door)) },
     transform: { pos: [0, 0, 0], rot: rails ? FLAT : UPRIGHT },
     edge_grooves: g ? [groove(door.ids('egv_'), 'top', g.depth, g.width), groove(door.ids('egv_'), 'bottom', g.depth, g.width)] : [],
-    place: { kind: 'axes', x: rails ? along : across, y: rails ? across : along, z: THROUGH },
+    place: { kind: 'axes', x: rails ? along : across, y: rails ? across : along, z: through(door.block.id) },
     links: { 'dims.w': width.name, ...(g ? { ...edge(0), ...edge(1) } : {}) },
   })
 }

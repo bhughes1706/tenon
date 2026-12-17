@@ -17,12 +17,14 @@ export {
   type SlabBlock,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
-export { blockBoards, blockOfBoard, blockById } from './tree.js'
+export { blockBoards, blockOfBoard, blockById, childBlocks, topBlocks, holderOf, blockWords } from './tree.js'
 export {
   randomIds,
   seqIds,
   makeFrameDoorOps,
   makeSlabDoorOps,
+  PIECE_AT,
+  through,
   frameBlock,
   findSection,
   sectionBounds,
@@ -31,6 +33,7 @@ export {
   rowOf,
   partRoles,
   type IdMaker,
+  type BlockAt,
   type FrameDoorSpec,
   type SectionBounds,
   type BlockPartRole,
