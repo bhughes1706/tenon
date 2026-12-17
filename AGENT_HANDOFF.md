@@ -1,8 +1,10 @@
 # Tenon — Agent Handoff Document
 
-**Date:** 2026-07-07 (chunk 17 COMPLETE — router mode / edge profiles. §15 governs chunk
-numbering, not this file's section order — see the completion log below for what
-"chunk N" maps to. **Next unbuilt feature: chunk 18, bid engine** — see spec §15/§17.)  
+**Date:** 2026-12-16 (build 1, doors of any layout, COMPLETE on branch `furniture-knowledge` with
+its final review's fixes; **not merged, pushed or deployed**, which needs Brian's OK. Live is
+still a0b11f2. Before deploying it, follow "Deploying build 1" below, rehearsal first. §15 governs
+chunk numbering, not this file's section order — see the completion log below for what "chunk N"
+maps to. The bid engine, chunk 18, is still unbuilt — see spec §15/§17.)  
 **Repo:** https://github.com/bhughes1706/tenon  
 **Spec:** `docs/tenon-spec-v0.4.md` (always load this — it is the ground truth)
 
@@ -267,10 +269,10 @@ DEPLOYMENT.md      — first-time mini-PC setup reference
 corepack pnpm --filter @tenon/core typecheck
 corepack pnpm --filter @tenon/server typecheck
 corepack pnpm --filter @tenon/web typecheck
-corepack pnpm --filter @tenon/core test      # 236 tests (+1 perf.bench skipped) as of chunk 16
-corepack pnpm --filter @tenon/server test    # 32 tests as of chunk 14 (needs Node 22 — see gotcha #2)
-corepack pnpm --filter @tenon/web test       # 89 tests (jsdom)
-./deploy/deploy.sh                           # full build + deploy to mini-canterbury
+corepack pnpm --filter @tenon/core test      # 828 tests (+1 perf.bench skipped) as of build 1 (2026-12-16)
+corepack pnpm --filter @tenon/server test    # 144 tests as of build 1 (needs Node 22 — see gotcha #2)
+corepack pnpm --filter @tenon/web test       # 1126 tests (jsdom) as of build 1
+./deploy/deploy.sh                           # full build + deploy from a Mac; from Windows see "Deploying build 1"
 ```
 
 ---
@@ -431,11 +433,11 @@ Spec `docs/superpowers/specs/2026-12-13-new-designer-design.md` (§9 slice 1 is 
 
 **Blocks** (`core/src/rules/blocks/`). `Model.blocks` holds the record of what a door is (`doc_version` 3). It only *names* real boards, openings and numbers; the boards keep their own placement rules (`divide` for a divider, `span` with `extend`, `fills` for a panel), so nothing downstream changes. A section is split or filled, never both; glass is a fill (`held`: `rout_after`, `rabbet_first`, `in_groove`, with its four stop boards or none). Ids: blocks `blk_…`, sections `sec_…`; a divider is a board of its own (no repeat copies). `blockRefusals` checks the record against the boards when a batch ends, so a batch may write them in any order. `makeFrameDoorOps` / `makeSlabDoorOps` make a plain door and its record. `partNames` / `withNames` keep the names in step with the layout ("Lock rail" and "Intermediate rail" by height on doors over 60″, "Mullion", "Panel, upper section"); a name Brian typed is listed in the block's `renamed` and left alone. The screen reads a door with `readDoor` (`designer/model/door.ts`) **from the block**: a model with no block draws as plain boards, and the screen never works out what a door is from its boards.
 
-**Layout edits** (`split.ts`, `arrange.ts`, `fill.ts`). Each is a pure function that returns one batch of ordinary ops plus a `set_block` (empty when it would change nothing), and the batch is validated like any other, so a door that can't take it is refused in shop words and left as it was: `splitSection`, `setSplitCount`, `removeSplit`, `setDividerPosition`, `spaceEvenly`, `setSplitSpacing`, `sameInSiblings` ("Do the same in the other panels") and `setSectionFill` (panel or glass). They take the shop's defaults and an `IdMaker`; every create op carries an id from it (never a generated copy's), and `invertOps` (`core/src/invert.ts`, re-exported by `web/src/lib/clientOps.ts`) inverts every op kind, so one edit is one batch and one undo step. `spaceEvenly` on a set divider also flattens its split back into the even split above it when that runs the same way, with the same tenon number and joints, so spacing every set divider evenly again gives back one even row. The screen runs them through `designer/ui/useBlockEdit.ts` (waits for How I build to load; the Divide, divider, glass and rename controls are hidden on a phone). The connector has the same edits as tools in `server/src/mcp/layoutTools.ts`: `get_door_layout` (read it first: section and divider ids, rev), `split_section`, `set_split_count`, `remove_split`, `set_divider_position`, `space_evenly`, `same_split_in_other_panels`, `set_split_spacing`, `set_section_fill`, `rename_part`, `get_how_i_build`, `set_how_i_build`. Each takes `expected_rev`, goes through `commitEdit` (`lib/modelService.ts`) into the same pipeline as `apply_model_ops`, and answers with the same OpResult.
+**Layout edits** (`split.ts`, `arrange.ts`, `fill.ts`). Each is a pure function that returns one batch of ordinary ops plus a `set_block` (empty when it would change nothing), and the batch is validated like any other, so a door that can't take it is refused in shop words and left as it was: `splitSection`, `setSplitCount`, `removeSplit`, `setDividerPosition`, `spaceEvenly`, `setSplitSpacing`, `sameInSiblings` ("Do the same in the other panels") and `setSectionFill` (panel or glass). They take the shop's defaults and an `IdMaker`; every create op carries an id from it (never a generated copy's), and `invertOps` (`core/src/invert.ts`, re-exported by `web/src/lib/clientOps.ts`) inverts every op kind, so one edit is one batch and one undo step. `spaceEvenly` on a set divider also flattens its split back into the even split above it when that runs the same way, with the same tenon number and joints, so spacing every set divider evenly again gives back one even row. The screen runs them through `designer/ui/useBlockEdit.ts` (waits for How I build to load; the Divide, divider, glass and rename controls are hidden on a phone). The connector has the same edits as tools in `server/src/mcp/layoutTools.ts`: `get_door_layout` (read it first: section and divider ids, rev), `split_section`, `set_split_count`, `remove_split`, `set_divider_position`, `space_evenly`, `same_split_in_other_panels`, `set_split_spacing`, `set_section_fill`, `rename_part`, `get_how_i_build`, `set_how_i_build`. Every one but `get_door_layout`, `get_how_i_build` and `set_how_i_build` is an edit: it takes `model_id` and `expected_rev`, goes through `commitEdit` (`lib/modelService.ts`) into the same pipeline as `apply_model_ops`, and answers with the same OpResult; `rename_part` ends its batch with core `withNames`, as the screen's rename does, so a set divider's position label follows the new name. `get_door_layout` takes only `model_id` and changes nothing (it gives the rev the edits need); `get_how_i_build` takes nothing and `set_how_i_build` takes a `patch`: they read and merge the shop's defaults, which belong to no model, so they have no rev.
 
 **How I build** (`core/src/shop.ts`, `server/src/lib/howIBuild.ts`). The shop's defaults, which a part starts from when it is made: `joints` (tenon thickness and length fractions, the width over which a rail gets double tenons, the gap left between tenons meeting from both sides) and `doors` (mullion width, how glass is held, glass thickness and clearance, how dry a panel is cut). Stored as JSON in the `settings` row `how_i_build` (a row that is missing or no longer parses means the defaults); `GET`/`PUT /api/how-i-build` (a PUT merges); the page is `/how-i-build` (`pages/HowIBuildPage.tsx`, `lib/useHowIBuild.ts`). A number it starts follows a live rule (`source: 'how_i_build'`), so the tenon grows with the stile until someone types over it.
 
-**Conversion** (`core/src/rules/blocks/convert.ts`, `server/src/lib/convertDocs.ts`). `upgradeDoc(doc)` turns a version-2 door into the block form: each middle rail and panel the old rules repeated becomes its own board with `generated: null`, keeping every id (the `<id>__<k>` ones too, so hardware and history still point at the right parts); a door it can't hold exactly is bumped to version 3 and left as plain boards. `openDb` runs `convertDocs` after the migrations over `models` (rev + 1), `model_snapshots` and `library_items`: one backup first (`pre-convert-<time>.db` in the data dir, made only when something is to be converted; if it fails the server doesn't start), one transaction, a row it can't read or convert left as it is and logged; a second start does nothing. The three starters the first seeding made are frozen in `rules/blocks/legacy/` (`oldStarters()`); `seedStarterLibrary` replaces one only when the whole stored door still matches, puts the nine new starters on the Doors shelf once (`library_items.starter_key`, migration 007), and keeps a door Brian saved, converted. The nine starters are built by running the layout edits (`rules/starters/`), so each carries a block.
+**Conversion** (`core/src/rules/blocks/convert.ts`, `server/src/lib/convertDocs.ts`). `upgradeDoc(doc)` turns a version-2 door into the block form: each middle rail and panel the old rules repeated becomes its own board with `generated: null`, keeping every id (the `<id>__<k>` ones too, so hardware and history still point at the right parts); a door it can't hold exactly is bumped to version 3 and left as plain boards. `openDb` runs `convertDocs` after the migrations over `models` (rev + 1), `model_snapshots` and `library_items`: one backup first (`pre-convert-<time>.db` in the data dir, made only when something is to be converted; if it fails the server doesn't start), one transaction, a row it can't read or convert left as it is and logged (a line each; the library items the rules refuse once converted, which stay as they were until fixed and saved again, share one line at each start); a second start does nothing. The three starters the first seeding made are frozen in `rules/blocks/legacy/` (`oldStarters()`); `seedStarterLibrary` replaces one only when the whole stored door still matches, puts the nine new starters on the Doors shelf once (`library_items.starter_key`, migration 007), and keeps a door Brian saved, converted. The nine starters are built by running the layout edits (`rules/starters/`), so each carries a block.
 
 **Tests.** `packages/web/src/designer/__tests__/layouts.acceptance.test.tsx` walks door design §9 through the screen (one test per item, plus the coverage map's glass-front door); `divide`, `glass` and `names` `.test.tsx` pin the cards. Core's `rules/blocks/__tests__/` cover the edits and conversion, `server/src/mcp/layout.test.ts` the connector, `server/src/lib/convertDocs.test.ts` the start-up conversion.
 
@@ -566,12 +568,87 @@ sudo systemctl restart tenon
 
 ### Deploying build 1
 
-Build 1 changes the stored documents and the schema, so it is the one deploy that needs care. Deploy only with Brian's OK, and never push or merge to `main` without it.
+Build 1 changes the stored documents and the schema (migration 007), so it is the one deploy that needs care. Deploy only with Brian's OK, and never push or merge to `main` without it. Live is a0b11f2. Every path here is absolute. The PC side runs in Git Bash on the Windows PC, with `export PATH="$HOME/tools/node22:$PATH"` (Node 24 can't build better-sqlite3 9.6), `corepack pnpm@9.15.9` and `PUPPETEER_SKIP_DOWNLOAD=1`; Git Bash turns `/c/...` into `C:\...` for node. On the server (`bhughes@mini-canterbury`) the data is in `/home/bhughes/data` (`DATA_DIR` in `/etc/tenon/env`), the release in `/home/bhughes/current`, and node in `/home/bhughes/.volta/bin`. There is no `sqlite3` CLI to count on there, so the copies and the backup are made by node with the running release's own better-sqlite3 (`VACUUM INTO`, which is safe while the service runs in WAL mode; a bare `cp` of `tenon.db` is not). `VACUUM INTO` refuses a file that already exists.
 
-1. **Rehearse the conversion on a copy, before anything goes out.** Copy the live database off the server (`VACUUM INTO` a scratch file, or stop the server and copy `~/data/tenon.db` with its `-wal` and `-shm`). With the built core, for each row in `models` and each `library_items` row that is not on the hardware shelf: take its doc's cut list (`generateCutlist(evaluateRules(doc).model, opts)`), run `upgradeDoc(doc)`, take the cut list of the result, and compare the rows (count, finished and rough sizes, notes, board ids). Every door should come out equal, and `converted` should be `frame` or `slab`; one that comes back `none` stays plain boards and still opens, but say so to Brian. Anything else differing is a bug: stop. (`layouts.acceptance.test.tsx`, item 8, does this for the old pocket door.)
-2. **Back up the real database** on the server before the new release starts: `VACUUM INTO '~/data/tenon-before-build1.db'` (the database is in WAL mode, so not a bare `cp` of `tenon.db` while the service runs). The server also writes `pre-migrate-<time>.db` before migration 007 and `pre-convert-<time>.db` before the conversion, each once. A rollback of the code alone is not enough: the old release was not built for version 3 documents or migration 007, so put the backup back too.
-3. **Hand-copy migration 007 into `dist/migrations` on Windows.** tsup's `mkdir -p dist/migrations && cp …` step does not work there, and `deploy.sh` stages `packages/server/dist/migrations`: after the build, `cp packages/server/migrations/007_starters_and_glass.sql packages/server/dist/migrations/` (all seven files should be there). A server started without it refuses to start and says which file is missing (`REQUIRED_MIGRATIONS` in `db.ts`).
-4. Run `./deploy/deploy.sh`. At the first start the log says what was converted and where the backup is, the nine starters appear on the Doors shelf, and a second start (or a restart half way) changes nothing more. Open the pocket door and one cabinet door from the job list, and check each cut list against what the rehearsal showed.
+**1. Rehearse on two copies of the live database, on the PC: a0b11f2 on copy A, this build on copy B.** Nothing here changes the live server.
+
+a. Copy the database (read-only on the live file) and bring it to the PC:
+
+```bash
+ssh bhughes@mini-canterbury bash -s <<'REMOTE'
+cd /home/bhughes/current/server
+/home/bhughes/.volta/bin/node -e "
+  const db = require('better-sqlite3')('/home/bhughes/data/tenon.db', { readonly: true, fileMustExist: true })
+  db.exec(\"VACUUM INTO '/home/bhughes/data/tenon-rehearsal.db'\")
+  db.close()
+  console.log('copied')"
+REMOTE
+mkdir -p /c/Users/FullC/tenon-rehearsal/a /c/Users/FullC/tenon-rehearsal/b
+scp bhughes@mini-canterbury:/home/bhughes/data/tenon-rehearsal.db /c/Users/FullC/tenon-rehearsal/a/tenon.db
+cp /c/Users/FullC/tenon-rehearsal/a/tenon.db /c/Users/FullC/tenon-rehearsal/b/tenon.db
+ssh bhughes@mini-canterbury rm /home/bhughes/data/tenon-rehearsal.db
+```
+
+b. Build a0b11f2 in a worktree beside the repo (the repo's branch is not switched). tsup's migrations copy fails on Windows (it leaves a stray `packages/server/-p` and an empty `dist/migrations`), so copy them by hand:
+
+```bash
+git -C /c/Users/FullC/Documents/Code/tenon worktree add --detach /c/Users/FullC/tenon-rehearsal/a0b11f2 a0b11f2
+corepack pnpm@9.15.9 -C /c/Users/FullC/tenon-rehearsal/a0b11f2 install --frozen-lockfile --prefer-offline
+corepack pnpm@9.15.9 -C /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/core build
+corepack pnpm@9.15.9 -C /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server build   # ends in the migrations error
+rm -rf /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server/-p /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server/dist/migrations
+mkdir -p /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server/dist/migrations
+cp /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server/migrations/*.sql /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server/dist/migrations/
+```
+
+c. Build this build the same way in `/c/Users/FullC/Documents/Code/tenon` (core, then server, then the migrations by hand: all seven, `007_starters_and_glass.sql` included; a server without one refuses to start and names it, `REQUIRED_MIGRATIONS` in `db.ts`).
+
+d. Start the two, each on its own copy and port. B is on 3000 so the web dev server, which sends `/api` to :3000, shows it. A finds its copy at migration 6 and changes nothing; B runs migration 007, the conversion and the seeding, as the live start will:
+
+```bash
+DATA_DIR=/c/Users/FullC/tenon-rehearsal/a PORT=3311 NODE_ENV=production node /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/server/dist/index.js > /c/Users/FullC/tenon-rehearsal/a.log 2>&1 &
+DATA_DIR=/c/Users/FullC/tenon-rehearsal/b PORT=3000 NODE_ENV=production node /c/Users/FullC/Documents/Code/tenon/packages/server/dist/index.js > /c/Users/FullC/tenon-rehearsal/b.log 2>&1 &
+```
+
+e. Read B's start log, `/c/Users/FullC/tenon-rehearsal/b.log`:
+   - `convertDocs: converted N models, M snapshots, K library items to the current document version; the database before it is …\pre-convert-<time>.db`. N is every model (`GET http://127.0.0.1:3311/api/models` counts them) and M every snapshot;
+   - no line beginning `convertDocs: left`. Such a line is a row the conversion couldn't read or convert (one line each), or the library items the rules refuse once converted (one line names them all): stop and look at each before going on;
+   - `starter library: replaced the untouched old starter "…" (lib_…)` for each old starter Brian never changed, and `starter library: kept "…" (lib_…): <why>` for one he did: tell him it stays on the Doors shelf beside the new one of that name;
+   - `"items":9,"msg":"starter doors and hardware put on the library shelves"`: the nine doors (the hardware shelf already has its types);
+   - then stop B and start it again with the same command: the second start logs no `convertDocs: converted` line and no `starter library` line.
+
+f. Compare the two, model by model:
+
+```bash
+node /c/Users/FullC/Documents/Code/tenon/packages/server/scripts/compare-cutlists.mjs http://127.0.0.1:3311 http://127.0.0.1:3000 --core-a /c/Users/FullC/tenon-rehearsal/a0b11f2/packages/core
+```
+
+It only reads (GET). For every model it compares the cut list (`GET /api/models/:id/cutlist`: rows, materials, total, warnings) and the rule errors; no read-only route gives those, so it evaluates the document each server gives (`GET /api/models/:id`) with the core of the build that served it (`--core-a`; `--core-b` defaults to the repo's own). It does the same for the rule errors of every library item off the hardware shelf. The old starters only on A and the nine only on B are listed, not counted. It prints what differs and exits 0 when nothing does, 1 when anything does and 2 when it can't run. Every door should come out the same. A model or item whose rule errors grow (a rule this build added refuses it) or whose cut list changed is a finding: show it to Brian, and don't deploy over a change nobody can explain.
+
+g. Look at the screen too, where the rehearsal's numbers are shown: `corepack pnpm@9.15.9 -C /c/Users/FullC/Documents/Code/tenon --filter @tenon/web dev`, open http://localhost:5173/, and in the pocket door and a cabinet door from the job list read the Cut view's notes for the rails, mullions and stiles and the story sticks.
+
+h. Clean up: stop both servers (`kill %1 %2` in that shell), `git -C /c/Users/FullC/Documents/Code/tenon worktree remove --force /c/Users/FullC/tenon-rehearsal/a0b11f2`, and delete `/c/Users/FullC/tenon-rehearsal`: it holds a copy of Brian's data.
+
+**2. Back up the real database**, on the server, just before the new release starts:
+
+```bash
+ssh bhughes@mini-canterbury bash -s <<'REMOTE'
+cd /home/bhughes/current/server
+/home/bhughes/.volta/bin/node -e "
+  const db = require('better-sqlite3')('/home/bhughes/data/tenon.db', { readonly: true, fileMustExist: true })
+  db.exec(\"VACUUM INTO '/home/bhughes/data/pre-deploy-build1.db'\")
+  db.close()
+  console.log('backed up')"
+REMOTE
+```
+
+At its first start the server also writes `/home/bhughes/data/pre-migrate-<time>.db` before migration 007 and `/home/bhughes/data/pre-convert-<time>.db` before the conversion, each once. Rolling back the code alone is not enough: a0b11f2 can't read version 3 documents or the 007 schema. A rollback is: Brian stops the service (`sudo systemctl stop tenon`), `/home/bhughes/data/pre-deploy-build1.db` is copied over `/home/bhughes/data/tenon.db` (and `tenon.db-wal` and `tenon.db-shm` are removed), `/home/bhughes/current` is pointed back at the previous release, and he starts it.
+
+**3. Deploy.** `deploy.sh` assumes a Mac and passwordless sudo; from the Windows PC its steps are done by hand, as the last two deploys were: the gate (typecheck and test the three packages), the build (core, server, web; then the migrations by hand, as in 1c), the stage and tarball exactly as `deploy.sh` makes them, `scp` to `/home/bhughes/releases/<timestamp>/`, unpack there, and `/home/bhughes/.volta/bin/npm install --omit=dev` in its `server` folder. `deploy/tenon.service` has not changed since a0b11f2, so the unit needs no copy. Then `ln -sfn /home/bhughes/releases/<timestamp> /home/bhughes/current`, and restart: `kill $(systemctl show -p MainPID --value tenon)`, and systemd starts it again in about 5 s (or Brian runs `sudo systemctl restart tenon`).
+
+**4. Check the start** in the service's log (`journalctl -u tenon --since "15 min ago"`, with sudo if bhughes can't read the system journal). It should say what B's log said in the rehearsal: the conversion counts (plus whatever Brian saved since the copy), no `convertDocs: left` line, the same old starters replaced or kept, and nine items put on the shelves. `/home/bhughes/data` should hold the new `pre-migrate-<time>.db` and `pre-convert-<time>.db`.
+
+**5. Reload every open Tenon tab and the installed app** (PC, phone): the old page can't read the new doors (its `ModelSchema` refuses version 3 documents), and a stale service worker shows "Failed to fetch dynamically imported module" once, which a reload clears. Then open the pocket door and one cabinet door from the job list, and check each cut list against what the rehearsal showed.
 
 ---
 
