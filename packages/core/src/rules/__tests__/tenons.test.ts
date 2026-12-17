@@ -174,6 +174,54 @@ describe('tenonsMeet', () => {
   })
 })
 
+// R63: only tenons that go into one part along the same axis, from the same face or from opposite
+// faces, are checked (door layouts §5.4). A table leg's two aprons go in at right angles: the shop
+// mitres the tips, and build 1 doesn't check that corner (the build before had no check at all).
+describe('tenonsMeet: tenons at right angles', () => {
+  // A 1 3/4″ leg standing up z, a front apron along x and a side apron along y, each 4″ wide with
+  // a 1″ tenon into the leg's top: the ordinary table-leg corner.
+  const corner = (depth = 1): Model => {
+    const m = makeEmptyModel('mdl_table', 'Table corner')
+    m.boards.push(
+      board({ id: 'brd_leg', name: 'Leg', dims: { l: 28, w: 1.75, t: 1.75 }, transform: { pos: [0.875, 0.875, 14], rot: [0, 90, 0] } }),
+      board({ id: 'brd_front', name: 'Front apron', dims: { l: 20, w: 4, t: 0.75 }, transform: { pos: [10.75, 0.875, 24], rot: [90, 0, 0] } }),
+      board({ id: 'brd_side', name: 'Side apron', dims: { l: 20, w: 4, t: 0.75 }, transform: { pos: [0.875, 10.75, 24], rot: [0, 90, 90] } }),
+    )
+    m.joints.push(mt('jnt_front', 'brd_leg', 'brd_front', { depth }), mt('jnt_side', 'brd_leg', 'brd_side', { depth }))
+    return m
+  }
+
+  it('the table-leg corner is not refused, though the two tenons cross inside the leg', () => {
+    expect(tenonsMeet(corner())).toEqual([])
+    expect(evaluateRules(corner()).errors).toEqual([])
+  })
+
+  it('a batch that makes the corner is taken', () => {
+    const m = corner()
+    m.joints = m.joints.filter((j) => j.id !== 'jnt_side')
+    const r = validateOps([{ op: 'add_joint', joint: { id: 'jnt_side', type: 'mortise_tenon', a: 'brd_leg', b: 'brd_side', params: { depth: 1 } } }], m)
+    expect(r.errors).toEqual([])
+    expect(r.ok).toBe(true)
+  })
+
+  it('the door case is still refused: tenons along one axis, from opposite faces and from the same face', () => {
+    expect(tenonsMeet(rig(1.5, 1.5)).map((e) => e.code)).toEqual(['RULE_TENONS_MEET'])
+    const same = makeEmptyModel('mdl_same', 'Same edge')
+    same.boards.push(rail(), mullion('brd_a', 'Left mullion', true, 1.5, 14), mullion('brd_b', 'Right mullion', true, 1.5, 16))
+    same.joints.push(tenon('brd_a', 1.5), tenon('brd_b', 1.5))
+    expect(tenonsMeet(same).map((e) => e.code)).toEqual(['RULE_TENONS_MEET'])
+  })
+
+  it('a third tenon along an axis one of them shares is still checked against it', () => {
+    // The leg corner, and a second front apron below the first whose tenon runs into it.
+    const m = corner()
+    m.boards.push(board({ id: 'brd_low', name: 'Low rail', dims: { l: 20, w: 4, t: 0.75 }, transform: { pos: [10.75, 0.875, 21], rot: [90, 0, 0] } }))
+    m.joints.push(mt('jnt_low', 'brd_leg', 'brd_low', { depth: 1 }))
+    const errors = tenonsMeet(m)
+    expect(errors.map((e) => e.joints)).toEqual([['jnt_front', 'jnt_low']])
+  })
+})
+
 describe('tenonsMeet in the rules', () => {
   it('evaluateRules reports it', () => {
     expect(evaluateRules(rig(1.5, 1.5)).errors.map((e) => e.code)).toEqual(['RULE_TENONS_MEET'])

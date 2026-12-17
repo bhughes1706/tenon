@@ -3,6 +3,11 @@
 // mortises would run into each other, and the wood between them is gone. The evaluator refuses
 // it, in shop words, so a layout edit can't make it and a hand edit is told.
 //
+// Only tenons that go in along the same axis are checked: from opposite faces of the part, or side
+// by side from the same face, the two cases §5.4 names (R63). Tenons at right angles, a table leg's
+// two aprons, cross inside the part as a matter of course; the shop mitres their tips, and that is
+// for a later build to check (the build before this one had no check at all).
+//
 // Each mortise's box comes from jointLayout (geometry/jointLayout.ts), so this reads the same
 // pockets the carve cuts. Two from different joints in one part conflict when their boxes
 // overlap, or stand less than WALL apart: tenons that only touch meet, in the shop, and no one
@@ -14,7 +19,7 @@
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'
 import type { Joint } from '../joint.js'
-import { isAxisAligned, type AABB } from '../geometry/aabb.js'
+import { isAxisAligned, worldOBB, type AABB } from '../geometry/aabb.js'
 import { jointLayout } from '../geometry/jointLayout.js'
 import { fmtInches } from '../cutlist/format.js'
 import type { RuleError } from './evaluate.js'
@@ -24,7 +29,13 @@ const STEP = 1 / 16 // in — the length the message rounds down to
 const EPS = 1e-9
 
 type MortiseTenon = Extract<Joint, { type: 'mortise_tenon' }>
-type Tenon = { joint: MortiseTenon; b: Board; pockets: AABB[]; depth: number }
+type Tenon = { joint: MortiseTenon; b: Board; pockets: AABB[]; depth: number; axis: number }
+
+// The world axis a tenon goes in along: its board's length, since a tenon is cut on the board's end.
+function inAlong(b: Board): number {
+  const length = worldOBB(b).axes[0].map(Math.abs)
+  return length.indexOf(Math.max(...length))
+}
 
 // Boxes closer than WALL on every axis: overlapping, touching, or a hair apart.
 const close = (p: AABB, q: AABB): boolean =>
@@ -68,9 +79,9 @@ function meetError(a: Board, p: Tenon, q: Tenon): RuleError {
   }
 }
 
-// One error for each pair of joints whose tenons would meet inside the part they go into. A part
-// turned off square is left alone: its pockets are only a bound there (jointLayout.ts), and a
-// refusal Brian can't get round is worse than one missed.
+// One error for each pair of joints whose tenons go in along one axis and would meet inside the part
+// they go into. A part turned off square is left alone: its pockets are only a bound there
+// (jointLayout.ts), and a refusal Brian can't get round is worse than one missed.
 export function tenonsMeet(model: Model): RuleError[] {
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const into = new Map<string, MortiseTenon[]>()
@@ -87,10 +98,11 @@ export function tenonsMeet(model: Model): RuleError[] {
     for (const joint of joints) {
       const b = boards.get(joint.b)
       const lay = b && jointLayout(a, b, joint.params)
-      if (b && lay && !lay.through) tenons.push({ joint, b, pockets: lay.mortises, depth: lay.depth })
+      if (b && lay && !lay.through) tenons.push({ joint, b, pockets: lay.mortises, depth: lay.depth, axis: inAlong(b) })
     }
     for (let i = 0; i < tenons.length; i++) {
       for (let k = i + 1; k < tenons.length; k++) {
+        if (tenons[i].axis !== tenons[k].axis) continue // at right angles: not checked (R63)
         if (meet(tenons[i].pockets, tenons[k].pockets)) errors.push(meetError(a, tenons[i], tenons[k]))
       }
     }

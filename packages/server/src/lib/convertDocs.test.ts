@@ -233,6 +233,37 @@ describe('convertDocs', () => {
     expect(backups(data)).toHaveLength(1)
   })
 
+  it('a library table with the ordinary leg corner converts: two aprons into one leg at right angles are not refused (R63)', () => {
+    const { data, db } = open()
+    const part = (id: string, name: string, l: number, w: number, t: number, pos: number[], rot: number[]) =>
+      ({ id, name, species: 'spc_white_oak', dims: { l, w, t }, transform: { pos, rot } })
+    const table = ModelSchema.parse({
+      id: 'mdl_TABLE000001',
+      rev: 3,
+      name: 'Side table',
+      units: 'in',
+      boards: [
+        part('brd_leg', 'Leg', 28, 1.75, 1.75, [0.875, 0.875, 14], [0, 90, 0]),
+        part('brd_front', 'Front apron', 20, 4, 0.75, [10.75, 0.875, 24], [90, 0, 0]),
+        part('brd_side', 'Side apron', 20, 4, 0.75, [0.875, 10.75, 24], [0, 90, 90]),
+      ],
+      joints: [
+        { id: 'jnt_front', type: 'mortise_tenon', a: 'brd_leg', b: 'brd_front', params: { depth: 1 } },
+        { id: 'jnt_side', type: 'mortise_tenon', a: 'brd_leg', b: 'brd_side', params: { depth: 1 } },
+      ],
+      groups: [],
+      meta: { notes: '', created_at: T0, updated_at: T0 },
+    })
+    putItem(db, 'lib_TABLE000001', 'parts', 'Side table', { ...table, doc_version: 2 }, T0, T1)
+
+    const { lines, log } = logOf()
+    expect(convertDocs(db, data, log)).toEqual({ models: 0, snapshots: 0, library: 1, failed: 0 })
+    expect(lines.error).toEqual([])
+    const stored = docOf(row(db, "SELECT doc FROM library_items WHERE id = 'lib_TABLE000001'"))
+    expect(stored).toMatchObject({ doc_version: 3, joints: [{ id: 'jnt_front' }, { id: 'jnt_side' }] })
+    expect(convertDocs(db, data, logOf().log)).toEqual({ models: 0, snapshots: 0, library: 0, failed: 0 })
+  })
+
   it('a library doc comes back as saving would store it: no generated copies', () => {
     const { data, db } = open()
     // A door with a peg repeated up it is not one the block form holds, so it comes back as it was.
