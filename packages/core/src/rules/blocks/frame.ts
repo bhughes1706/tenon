@@ -26,7 +26,7 @@ import { tenonLenRule, tenonThickRule, type ShopDefaults } from '../../shop.js'
 import type { NumberRule } from '../numberRules.js'
 import type { Anchor, AxisRule } from '../schema.js'
 import type { Block, BlockBox, CaseBlock, FrameBlock, Section } from './schema.js'
-import { blockSections, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
+import { blockSections, isFaceFrame, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
 
 // The section tree's readers live with what a block holds (tree.ts); the layout edits find them here.
 export { childBounds, nestsIn, rowOf, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
@@ -362,7 +362,7 @@ export function makeSlabDoorOps(
 // door held in its opening. Null when there is no such frame.
 export function frameBlock(model: Model, id?: string): FrameBlock | null {
   const frames = (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame')
-  return (id === undefined ? frames.find((b) => !b.parent && b.use === 'door') : frames.find((b) => b.id === id)) ?? null
+  return (id === undefined ? frames.find((b) => !b.parent && !isFaceFrame(b)) : frames.find((b) => b.id === id)) ?? null
 }
 
 // Whether every section is split or filled, and every split has one more section than dividers:

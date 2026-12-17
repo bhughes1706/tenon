@@ -13,7 +13,7 @@ import type { Joint } from '../../joint.js'
 import type { Anchor } from '../schema.js'
 import type { Block, CaseBlock, Fill, FrameBlock, Section, Split } from './schema.js'
 import { glassCornerJoints, sectionPlaces, wellShaped, type SectionBounds } from './frame.js'
-import { blockBoards, blockSections, heldBlocks } from './tree.js'
+import { blockBoards, blockSections, heldBlocks, isFaceFrame } from './tree.js'
 import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
 import { boxAnchors, boxExprs } from '../boxRules.js'
@@ -33,7 +33,7 @@ type Layout = { the: string; of: string; change: string }
 const DOOR: Layout = { the: "The door's layout", of: "the door's layout", change: 'pick it on the door and use Remove there' }
 function layoutOf(block: Block): Layout {
   if (block.type === 'case') return { the: 'The case', of: 'the case', change: 'pick the case and change it there' }
-  if (block.type === 'frame' && block.use === 'face_frame') {
+  if (isFaceFrame(block)) {
     return { the: 'The face frame', of: 'the face frame', change: 'pick the face frame and change it there' }
   }
   return DOOR
@@ -133,7 +133,7 @@ function fillMisfit(block: FrameBlock | CaseBlock, kind: Fill['kind']): string |
       ? null
       : `The case's interior can't hold ${FILL_WORDS[kind]}: give it adjustable shelves or nothing.`
   }
-  if (block.use === 'face_frame') {
+  if (isFaceFrame(block)) {
     return kind === 'panel' || kind === 'glass' || kind === 'shelves'
       ? `A face frame opening can't hold ${FILL_WORDS[kind]}: give it a door, a drawer or nothing.`
       : null
@@ -164,8 +164,10 @@ function fillProblems(model: Model, block: FrameBlock | CaseBlock, fill: Fill, {
     const child = blocks.find((b) => b.id === id)
     if (!child) {
       out.push(`${block.name}'s opening holds a block (${id}) that isn't in the piece.`)
-    } else if (child.parent !== block.id) {
-      const sits = child.parent === null ? 'the piece' : (blocks.find((b) => b.id === child.parent)?.name ?? child.parent)
+    } else if ((child.parent ?? null) !== block.id) {
+      // A stored block may have no `parent`: it sits in the piece.
+      const parent = child.parent ?? null
+      const sits = parent === null ? 'the piece' : (blocks.find((b) => b.id === parent)?.name ?? parent)
       out.push(`${child.name} fills an opening in ${block.name}, but sits in ${sits}: a block in an opening sits in that opening's block.`)
     }
   }
@@ -223,10 +225,10 @@ function loopProblems(model: Model): string[] {
   const out: string[] = []
   for (const start of blocks) {
     const ring = new Set<string>([start.id])
-    let at = start.parent
+    let at = start.parent ?? null // a stored block may have no `parent`: it sits in the piece
     while (at !== null && at !== start.id && !ring.has(at) && byId.has(at)) {
       ring.add(at)
-      at = byId.get(at)!.parent
+      at = byId.get(at)!.parent ?? null
     }
     if (at !== start.id) continue // the chain ends in the piece, or runs into a ring it isn't part of
     const names = blocks.filter((b) => ring.has(b.id)).map((b) => b.name)

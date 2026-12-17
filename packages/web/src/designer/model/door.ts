@@ -9,7 +9,7 @@
 // and mullions stand along y, rails run along x. Pure: no React, and it never throws on a model it
 // can't read.
 
-import { blockBoards, findSection, partRoles, sectionBounds, worldAABB } from '@tenon/core'
+import { blockBoards, findSection, isDoorBlock, partRoles, sectionBounds, worldAABB } from '@tenon/core'
 import type { Block, Board, FrameBlock, Joint, Model, Section, Split, Vec3 } from '@tenon/core'
 
 export type RailWhich = 'top' | 'bottom' | 'divider'
@@ -208,8 +208,9 @@ const OTHER = { role: 'other', which: null, section: null } as const
 export function readDoor(model: Model): Door | null {
   const piece = model.piece
   const block = (model.blocks ?? [])[0]
-  // A cabinet's case and face frame are not a door: the door card reads doors only.
-  if (!piece || !block || block.type === 'case' || (block.type === 'frame' && block.use !== 'door')) return null
+  // A cabinet's case and face frame are not a door: the door card reads doors only. (A stored door
+  // has no `use`: isDoorBlock reads it as a door.)
+  if (!piece || !block || !isDoorBlock(block)) return null
   const byId = new Map(model.boards.map((b) => [b.id, b]))
   if (!blockBoards(block).every((id) => byId.has(id))) return null
 

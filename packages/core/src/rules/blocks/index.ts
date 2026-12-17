@@ -20,7 +20,7 @@ export {
   type CaseChoices,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
-export { blockBoards, blockOfBoard, blockById, childBlocks, topBlocks, holderOf, blockWords } from './tree.js'
+export { blockBoards, blockOfBoard, blockById, childBlocks, topBlocks, holderOf, blockWords, isDoorBlock, isFaceFrame } from './tree.js'
 export {
   randomIds,
   seqIds,

@@ -309,15 +309,25 @@ const FROM_KIND: Record<string, { what: string; mount: 'face' | 'edge' }> = {
   pocket_hanger: { what: 'hanger', mount: 'edge' },
 }
 
+const fromKind = (kind: unknown): { what: string; mount: 'face' | 'edge' } | undefined =>
+  typeof kind === 'string' && Object.hasOwn(FROM_KIND, kind) ? FROM_KIND[kind] : undefined
+
 // A type stored before `what` and `mount` reads as it did: they come from its kind, wherever it
 // leaves one out. A kind the six don't know is left to the schema, which asks for them.
 function fillFromKind(input: unknown): unknown {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return input
   const t = input as Record<string, unknown>
-  const from = typeof t.kind === 'string' && Object.hasOwn(FROM_KIND, t.kind) ? FROM_KIND[t.kind] : undefined
+  const from = fromKind(t.kind)
   if (!from || (t.what !== undefined && t.mount !== undefined)) return input
   return { ...t, what: t.what ?? from.what, mount: t.mount ?? from.mount }
 }
+
+// What a type is, read off a type that may be as it was stored: the screen reads a stored document
+// unparsed (GET /api/models/:id), so a build 1 type has no `what`, and it comes from its kind as the
+// schema fills it in. Null for a kind the six don't know that says nothing. (A reader of `mount` on
+// a stored type would take it from fromKind the same way.)
+export const whatOf = (t: Pick<HardwareType, 'kind'> & Partial<Pick<HardwareType, 'what'>>): string | null =>
+  t.what ?? fromKind(t.kind)?.what ?? null
 
 export const HardwareTypeSchema = z.preprocess(
   fillFromKind,

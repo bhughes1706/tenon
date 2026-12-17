@@ -23,7 +23,7 @@ import type { Anchor, AxisRule, HardwarePlacement, NamedNumber, Opening, Placeme
 import { findNumber, numbersOwnedBy } from '../scope.js'
 import type { BlockAt, BoardInput, IdMaker, JointInput } from './frame.js'
 import type { Block, Fill, FrameBlock, Section, SlabBlock } from './schema.js'
-import { blockBoards, blockById, blockOpenings, blockSections, topBlocks } from './tree.js'
+import { blockBoards, blockById, blockOpenings, blockSections, isDoorBlock, topBlocks } from './tree.js'
 
 // Where a door goes: its box, the block it sits in and the block whose numbers it reads (BlockAt);
 // the block's name; the wood every board but glass takes (D3: the cabinet's), left out the door's
@@ -288,7 +288,7 @@ export function placeDoorOps(model: Model, door: Model, into: PlaceInto, ids: Id
 export function extractDoor(model: Model, blockId: string, id: string, name: string): Model {
   const { model: m, boxes } = evaluateRules(model)
   const block = blockById(m, blockId)
-  if (!block || block.type === 'case' || (block.type === 'frame' && block.use !== 'door')) throw new Error(`extractDoor: the piece has no door ${blockId}.`)
+  if (!block || !isDoorBlock(block)) throw new Error(`extractDoor: the piece has no door ${blockId}.`)
   const box = boxes[blockId]
   if (!box) throw new Error(`${block.name}'s size can't be worked out, so it can't be taken out as a door: fix what the piece refuses first.`)
   const door = doorOf(m, block)

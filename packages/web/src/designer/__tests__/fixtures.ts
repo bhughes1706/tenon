@@ -36,6 +36,25 @@ export function converted(name: 'Three-panel door' | 'Shaker cabinet door' | 'Sl
   return upgradeDoc(old.doc).doc
 }
 
+// A model as build 1 stored it (doc_version 3), and as GET /api/models/:id hands it to the screen,
+// unparsed: without the fields build 2a added with a parse-time default. A block's `use`, `parent`
+// and `shares`; a mirror's `about`; a hardware placement's `placed_by`, and its type's `what`,
+// `mount`, `slide`, `hinge`, `holes` and `key`. (Core's tests have the same helper.)
+export function storedByBuild1(m: Model): Model {
+  const raw = JSON.parse(JSON.stringify(m)) as Record<string, any>
+  for (const b of raw.blocks ?? []) {
+    delete b.use
+    delete b.parent
+    delete b.shares
+  }
+  for (const b of raw.boards) if (b.place?.kind === 'mirror') delete b.place.about
+  for (const h of raw.hardware ?? []) {
+    delete h.placed_by
+    for (const k of ['what', 'mount', 'slide', 'hinge', 'holes', 'key']) delete h.type[k]
+  }
+  return raw as Model
+}
+
 // What a batch does to a model, the way the server takes it: validated against the model,
 // then applied as validated. Throws, with the engine's words, when the batch is refused.
 export function change(model: Model, ops: unknown[]): Model {

@@ -13,6 +13,7 @@ import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
 import type { Block, CaseBlock, FrameBlock } from './schema.js'
 import { nestsIn, partRoles, sectionPlaces, shoulderOps, type BlockPartRole } from './frame.js'
+import { isFaceFrame } from './tree.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
@@ -73,7 +74,7 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
 
-  const door = block.use === 'door'
+  const door = !isFaceFrame(block) // a stored door has no `use` (tree.ts)
   const hinged = door ? [stile_l, stile_r].filter((id) => (model.hardware ?? []).some((h) => h.on === id && isHinge(h.type))) : []
   const stileName = (id: string, side: string): string =>
     hinged.length === 1 ? (hinged[0] === id ? 'Hinge stile' : 'Lock stile') : `${side} stile`

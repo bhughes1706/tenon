@@ -29,6 +29,7 @@ import type { Box3 } from './boxRules.js'
 import { boxesOf } from './blockBoxes.js'
 import { blockBoards } from './blocks/tree.js'
 import type { HardwarePlacement, HardwareType, HingeSpec, SlideSpec } from './schema.js'
+import { whatOf } from './schema.js'
 
 type Axis = 0 | 1 | 2
 type Span = { min: number; max: number }
@@ -320,13 +321,14 @@ export function hingeCount(hinge: HingeSpec, height: number): number {
   return row.count
 }
 
-// Whether the type is a hinge, whatever it is called and however it mounts.
-export const isHinge = (t: HardwareType): boolean => t.what === 'hinge'
+// Whether the type is a hinge, whatever it is called and however it mounts (a stored build 1 type,
+// which has no `what`, by its kind: whatOf).
+export const isHinge = (t: HardwareType): boolean => whatOf(t) === 'hinge'
 
 // What the item bores, one line for each hole it takes, for `count` of them placed: "Hinge cup: 1 3/8″
 // hole, 1/2″ deep (35 mm cup) ×2". `f` says an inch measure (the screen's, or the cut list's).
 export function holeNotes(t: HardwareType, count: number, f: (n: number) => string): string[] {
-  return t.holes.map((h) => {
+  return (t.holes ?? []).map((h) => { // a stored build 1 type has no `holes`
     const what = h.what.charAt(0).toUpperCase() + h.what.slice(1)
     return `${what}: ${f(h.dia)} hole, ${f(h.depth)} deep${h.note ? ` (${h.note})` : ''} ×${count}`
   })

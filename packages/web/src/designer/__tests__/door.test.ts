@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { frameBlock, makeEmptyModel, removeSplit, setSplitCount, seqIds, splitSection, SHOP_DEFAULTS, worldAABB } from '@tenon/core'
+import { evaluateRules, frameBlock, makeEmptyModel, removeSplit, setSplitCount, seqIds, splitSection, SHOP_DEFAULTS, worldAABB } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { groupOf, railOf, readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import { cutView } from '../model/cutView.js'
-import { change, converted, cutOf, SPECIES, starter, SWING } from './fixtures.js'
+import { change, converted, cutOf, SPECIES, starter, storedByBuild1, SWING } from './fixtures.js'
 import type { StarterName } from './fixtures.js'
 
 // readDoor: the door a model's block record describes (a frame of stiles, rails and sections, or a
@@ -120,6 +120,22 @@ describe('readDoor: every starter', () => {
       ['sec_root', ['brd_rail_mid', 'brd_rail_mid__1']],
     ])
     expect(old.partById['brd_rail_mid__1'].copyOf).toBeNull()
+  })
+
+  it('a door as build 1 stored it reads as the starter does: the screen reads the stored JSON unparsed', () => {
+    for (const name of NINE) {
+      // As designerData reads it: the stored model, evaluated, then read.
+      const [fresh, raw] = [starter(name), storedByBuild1(starter(name))].map((m) => evaluateRules(m).model)
+      const parsed = must(readDoor(fresh))
+      const door = readDoor(raw)
+      expect(door, name).not.toBeNull()
+      expect(door!.kind).toBe(parsed.kind)
+      expect(shapeOf(door!)).toEqual(shapeOf(parsed))
+      const parts = (d: Door) => d.parts.map((p) => [p.id, p.name, p.role, p.which, p.section, p.box])
+      expect(parts(door!)).toEqual(parts(parsed))
+      expect(door!.panels).toEqual(parsed.panels)
+      expect(cutView(raw, door, cutOf(raw), SPECIES, SWING)).toEqual(cutView(fresh, parsed, cutOf(fresh), SPECIES, SWING))
+    }
   })
 })
 

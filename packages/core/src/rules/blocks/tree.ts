@@ -6,7 +6,18 @@
 // are still loading.
 
 import type { Model } from '../../model.js'
-import type { Block, Fill, FrameBlock, Section, Split } from './schema.js'
+import type { Block, Fill, FrameBlock, Section, SlabBlock, Split } from './schema.js'
+
+// ── Doors and face frames ────────────────────────────────────────────────────
+
+// Whether a frame is a cabinet's face frame. A frame with no `use` is a door: build 1 stored its
+// doors without one, and the screen reads a stored document as it is, unparsed (GET /api/models/:id),
+// so `use` is never read as `=== 'door'`.
+export const isFaceFrame = (block: Block): boolean => block.type === 'frame' && block.use === 'face_frame'
+
+// Whether a block is a door's own: a slab, or a frame that isn't a face frame.
+export const isDoorBlock = (block: Block): block is FrameBlock | SlabBlock =>
+  block.type === 'slab' || (block.type === 'frame' && !isFaceFrame(block))
 
 // Every section of a tree, parents before the sections they hold.
 const sectionsOf = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).flatMap(sectionsOf)]
