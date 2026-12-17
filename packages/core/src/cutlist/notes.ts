@@ -23,6 +23,7 @@ import { profileExtents } from '../geometry/edgeProfiles.js'
 import { boxSpacing, dovetailSpacing } from '../eval/joints/spacing.js'
 import { grooveSeat, openingDetails } from '../rules/openings.js'
 import { boxesOf } from '../rules/blockBoxes.js'
+import { findNumber, scopeOfOpening } from '../rules/scope.js'
 import { sectionPlaces } from '../rules/blocks/frame.js'
 
 // role on a Joint: a = receives (mortised/dadoed/rabbeted), b = inserts (tenoned/housed).
@@ -265,13 +266,15 @@ export interface GlassRabbet {
   width: number
 }
 
-// The glass rabbets on each board, one per opening the board bounds, in the model's order.
+// The glass rabbets on each board, one per opening the board bounds, in the model's order. The
+// rabbet's numbers are read in the scope of the block whose fill names the opening (rules/scope.ts).
 export function glassRabbets(model: Model): Map<string, GlassRabbet[]> {
-  const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
   const out = new Map<string, GlassRabbet[]>()
   const boxOf = boxesOf(model)
   for (const opening of model.openings ?? []) {
     if (opening.kind !== 'rect' || !opening.rabbet) continue
+    const scope = scopeOfOpening(model, opening.id)
+    const value = (name: string): number => findNumber(model, scope, name)?.value ?? NaN
     const depth = value(opening.rabbet.depth)
     const width = value(opening.rabbet.width)
     if (!Number.isFinite(depth) || !Number.isFinite(width)) continue

@@ -4,7 +4,7 @@
 // the ids the layout tools take; the finders say which block a section, a divider or a board
 // belongs to. It reads what the engine evaluated and works nothing out: every size it gives is a
 // board's or a named number's as stored.
-import { findSection, partRoles, sectionWords } from '@tenon/core'
+import { findNumber, findSection, partRoles, sectionWords } from '@tenon/core'
 import type { Block, FrameBlock, Model, Section } from '@tenon/core'
 
 const frames = (model: Model): FrameBlock[] => (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame')
@@ -59,7 +59,6 @@ const round = (v: number): number => Math.round(v * 1e4) / 1e4
 export function getDoorLayout(model: Model): DoorOut[] {
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const named = (id: string): Named => ({ board_id: id, name: boards.get(id)?.name ?? null })
-  const numbers = model.piece?.numbers ?? []
 
   return (model.blocks ?? []).map((block): DoorOut => {
     if (block.type === 'slab') return { block_id: block.id, name: block.name, type: 'slab', parts: { slab: named(block.parts.slab) } }
@@ -78,7 +77,7 @@ export function getDoorLayout(model: Model): DoorOut[] {
       }
       const split = s.split
       if (split) {
-        const width = numbers.find((n) => n.name === split.width)
+        const width = findNumber(model, block.id, split.width) // as the door's own scope reads it
         // A rail's centre is its height from the bottom of the door, a mullion's its distance from the left.
         const at = split.dir === 'rails' ? 1 : 0
         out.split = {

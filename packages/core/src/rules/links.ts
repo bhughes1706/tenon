@@ -1,6 +1,8 @@
 // Named-number links (designer part A). A board or joint field can follow one of the piece's
 // named numbers (`links: { 'dims.w': 'stile_w' }`); applyLinks writes each number's value
-// into the fields that follow it, before anything is placed (rules/evaluate.ts step 2).
+// into the fields that follow it, before anything is placed (rules/evaluate.ts step 2). A board's
+// links read its block's numbers, a joint's its a's block's (else its b's), through the scope chain
+// (rules/scope.ts).
 //
 // A link `-name` writes the number's negative (a toe kick set back from the piece's front).
 //
@@ -16,6 +18,7 @@ import { fmtInches } from '../cutlist/format.js'
 import type { NamedNumber, Spacing } from './schema.js'
 import type { RuleError, RuleResult } from './evaluate.js'
 import { resolveNumberRules } from './numberRules.js'
+import { boardScopes, findNumber, numberLabel, numberRef, outOfReach, type Scope } from './scope.js'
 
 // ── Link paths ───────────────────────────────────────────────────────────────
 
@@ -89,13 +92,19 @@ export const linkableParams = (type: JointType): string[] => [...NUMERIC_PARAMS[
 export const linkTarget = (link: string): { name: string; negated: boolean } =>
   link.startsWith('-') ? { name: link.slice(1), negated: true } : { name: link, negated: false }
 
-// The named number a field follows, if it is linked to one that exists, with the value the field
-// takes: the number's negative when the link is `-name`.
-export function linkedNumber(model: Model, links: Record<string, string> | undefined, path: string): NamedNumber | undefined {
+// The named number a field follows, if it is linked to one its reader finds in `scope` (the board's
+// block, or the joint's: rules/scope.ts), with the value the field takes: the number's negative when
+// the link is `-name`.
+export function linkedNumber(
+  model: Model,
+  links: Record<string, string> | undefined,
+  path: string,
+  scope: Scope,
+): NamedNumber | undefined {
   const link = links?.[path]
   if (link === undefined) return undefined
   const { name, negated } = linkTarget(link)
-  const n = model.piece?.numbers.find((x) => x.name === name)
+  const n = findNumber(model, scope, name)
   return n && negated ? { ...n, value: -n.value } : n
 }
 
@@ -103,22 +112,23 @@ export function linkedNumber(model: Model, links: Record<string, string> | undef
 
 export function applyLinks(model: Model): RuleResult {
   const { model: m, errors } = resolveNumberRules(model) // a fresh copy: the input is never touched
+  const scopeOf = boardScopes(m)
   for (const board of m.boards) {
     for (const [path, name] of Object.entries(board.links ?? {})) {
-      const err = linkBoardField(m, board, path, name)
+      const err = linkBoardField(m, board, path, name, scopeOf(board.id))
       if (err) errors.push(err)
     }
   }
   for (const joint of m.joints) {
     for (const [path, name] of Object.entries(joint.links ?? {})) {
-      const err = linkJointParam(m, joint, path, name)
+      const err = linkJointParam(m, joint, path, name, scopeOf(joint.a) ?? scopeOf(joint.b))
       if (err) errors.push(err)
     }
   }
   return { model: m, errors, explain: {}, boxes: {} }
 }
 
-function linkBoardField(m: Model, board: Board, path: string, link: string): RuleError | null {
+function linkBoardField(m: Model, board: Board, path: string, link: string, scope: Scope): RuleError | null {
   const { name, negated } = linkTarget(link)
   const target = parseBoardPath(path)
   if (!target) {
@@ -130,7 +140,17 @@ function linkBoardField(m: Model, board: Board, path: string, link: string): Rul
         `panel fit and placement offsets and counts can follow numbers.`,
     }
   }
-  const n = findNumber(m, name)
+  const n = findNumber(m, scope, name)
+  const unreachable = n ? null : outOfReach(m, scope, name, board.name)
+  if (unreachable) {
+    return {
+      code: 'RULE_BAD_LINK',
+      boards: [board.id],
+      msg:
+        `${board.name}'s ${describeField(board, target)} follows ${name}, but ${unreachable}. Link it to a number ` +
+        `${board.name} can read, or remove the link.`,
+    }
+  }
   if (!n) {
     return {
       code: 'RULE_UNKNOWN_NUMBER',
@@ -144,17 +164,17 @@ function linkBoardField(m: Model, board: Board, path: string, link: string): Rul
   const missing = (why: string): RuleError => ({
     code: 'RULE_BAD_LINK',
     boards: [board.id],
-    msg: `${board.name} has no ${describeField(board, target)} for ${ref(n)} to set (${why}). Remove that link.`,
+    msg: `${board.name} has no ${describeField(board, target)} for ${ref(m, n)} to set (${why}). Remove that link.`,
   })
   // A field that takes the number's negative must be the opposite of what it needs (Set it to −need).
   const tooLow = (shown: string, need: string): RuleError => ({
     code: 'RULE_BAD_LINK',
     boards: [board.id],
     msg: negated
-      ? `The negative of ${ref(n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
-        `Change ${n.label}, or remove the '-' from the link.`
-      : `${ref(n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
-        `Set ${n.label} to ${need}.`,
+      ? `The negative of ${ref(m, n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
+        `Change ${numberLabel(m, n)}, or remove the '-' from the link.`
+      : `${ref(m, n)} is ${shown}, but ${board.name}'s ${describeField(board, target)} must be ${need}. ` +
+        `Set ${numberLabel(m, n)} to ${need}.`,
   })
   const notPositive = (): RuleError => tooLow(fmtInches(v), 'more than 0')
 
@@ -200,7 +220,7 @@ function linkBoardField(m: Model, board: Board, path: string, link: string): Rul
       if (!rule || rule.rule !== 'repeat') {
         return missing(rule ? `its ${target.axis} rule is ${rule.rule}, which has no count` : `it has no ${target.axis} rule`)
       }
-      if (!Number.isInteger(v) || v < 1) return badCount(board, v, n)
+      if (!Number.isInteger(v) || v < 1) return badCount(board, v, { n, m })
       rule.count = v
       return null
     }
@@ -244,7 +264,7 @@ function linkBoardField(m: Model, board: Board, path: string, link: string): Rul
   }
 }
 
-function linkJointParam(m: Model, joint: Joint, path: string, link: string): RuleError | null {
+function linkJointParam(m: Model, joint: Joint, path: string, link: string, scope: Scope): RuleError | null {
   const { name, negated } = linkTarget(link)
   const where = jointWhere(m, joint)
   const key = paramKey(path)
@@ -256,7 +276,18 @@ function linkJointParam(m: Model, joint: Joint, path: string, link: string): Rul
       msg: `${where.text} has no number ${path} to follow (it is a ${joint.type.replace(/_/g, ' ')} joint). Remove that link.`,
     }
   }
-  const n = findNumber(m, name)
+  const n = findNumber(m, scope, name)
+  const unreachable = n ? null : outOfReach(m, scope, name, where.lower)
+  if (unreachable) {
+    return {
+      code: 'RULE_BAD_LINK',
+      joints: [joint.id],
+      boards: [joint.b, joint.a],
+      msg:
+        `${where.text} follows ${name} for its ${key.replace(/_/g, ' ')}, but ${unreachable}. Link it to a number ` +
+        `it can read, or remove the link.`,
+    }
+  }
   if (!n) {
     return {
       code: 'RULE_UNKNOWN_NUMBER',
@@ -276,34 +307,33 @@ function linkJointParam(m: Model, joint: Joint, path: string, link: string): Rul
       joints: [joint.id],
       boards: [joint.b, joint.a],
       msg:
-        `${negated ? `The negative of ${ref(n)}` : ref(n)} is ${v}, which ${where.lower} can't use for its ` +
-        `${key.replace(/_/g, ' ')} (${issue.charAt(0).toLowerCase()}${issue.slice(1)}). Set ${n.label} to a value that fits.`,
+        `${negated ? `The negative of ${ref(m, n)}` : ref(m, n)} is ${v}, which ${where.lower} can't use for its ` +
+        `${key.replace(/_/g, ' ')} (${issue.charAt(0).toLowerCase()}${issue.slice(1)}). Set ${numberLabel(m, n)} to a value that fits.`,
     }
   }
   ;(joint.params as Record<string, unknown>)[key] = v
   return null
 }
 
-// A repeat count that isn't a whole number ≥ 1 (Review Focus 5), from a named number or
-// written straight into a hand-built document. The fix keeps the screen's words, "to have a
-// single panel, remove the middle rail", and names the board when it is called something else.
-export function badCount(board: Board, value: number, n?: NamedNumber): RuleError {
-  const set = n ? `Set ${n.label} to 1 or more` : `Set ${board.name}'s count to 1 or more`
+// A repeat count that isn't a whole number ≥ 1 (Review Focus 5), from a named number (`from`: the
+// number, and the model it is worded in) or written straight into a hand-built document. The fix
+// keeps the screen's words, "to have a single panel, remove the middle rail", and names the board
+// when it is called something else.
+export function badCount(board: Board, value: number, from?: { n: NamedNumber; m: Model }): RuleError {
+  const set = from ? `Set ${numberLabel(from.m, from.n)} to 1 or more` : `Set ${board.name}'s count to 1 or more`
   const named = board.name.trim().toLowerCase() === 'middle rail' ? '' : ` (${board.name})`
   return {
     code: 'RULE_BAD_COUNT',
     boards: [board.id],
     msg:
-      `${n ? `${ref(n)} is ${value}, but ` : `${board.name}'s count is ${value}, but `}${board.name} repeats a ` +
+      `${from ? `${ref(from.m, from.n)} is ${value}, but ` : `${board.name}'s count is ${value}, but `}${board.name} repeats a ` +
       `whole number of times, at least 1. ${set}; to have a single panel, remove the middle rail${named}.`,
   }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const findNumber = (m: Model, name: string): NamedNumber | undefined => m.piece?.numbers.find((n) => n.name === name)
-
-const ref = (n: NamedNumber): string => `${n.label} (${n.name})`
+const ref = (m: Model, n: NamedNumber): string => numberRef(m, n)
 
 const valid = (schema: z.ZodTypeAny, v: number): boolean => Number.isFinite(v) && schema.safeParse(v).success
 

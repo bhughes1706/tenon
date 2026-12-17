@@ -141,9 +141,9 @@ describe('setDividerPosition', () => {
     expect(namesById(s)).toEqual(namesById(d))
     expect(evaluateRules(s).errors).toEqual([])
 
-    // Set again: only its number changes.
+    // Set again: only its number changes, named by its block.
     const ops = setDividerPosition(s, blk, lower, 40, shop, ids)
-    expect(ops).toEqual([{ op: 'set_number', name: 'pos_1', value: 40 }])
+    expect(ops).toEqual([{ op: 'set_number', name: 'pos_1', block: blk, value: 40 }])
     const t = edit(s, ops)
     expect(centre(board(t, lower), 1)).toBeCloseTo(40, 9)
     expect(centre(board(t, upper), 1)).toBeCloseTo((42.5 + 75) / 2, 9)

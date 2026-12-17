@@ -16,6 +16,7 @@ import { grooveFacing } from '../geometry/jointLayout.js'
 import { fmtInches } from '../cutlist/format.js'
 import type { NamedNumber } from './schema.js'
 import { linkedNumber } from './links.js'
+import { scopeOfBoard, scopeOfJoint } from './scope.js'
 import type { RuleError } from './evaluate.js'
 
 const TENON_TOL = 1 / 64 // in — a blind tenon this close to the far face is a through tenon
@@ -87,11 +88,11 @@ export function engagementAt(model: Model, span: Board, anchor: Board, axis: Axi
         }
       }
       const i = anchor.edge_grooves.indexOf(g)
-      return { value: g.depth, joint: j.id, number: linkedNumber(model, anchor.links, `edge_grooves.${i}.depth`) ?? null }
+      return { value: g.depth, joint: j.id, number: linkedNumber(model, anchor.links, `edge_grooves.${i}.depth`, scopeOfBoard(model, anchor.id)) ?? null }
     }
     if (p.through === true) {
       const dim = (['l', 'w', 't'] as const)[localAxisAlong(anchor, axis)]
-      return { value: through, joint: j.id, number: linkedNumber(model, anchor.links, `dims.${dim}`) ?? null }
+      return { value: through, joint: j.id, number: linkedNumber(model, anchor.links, `dims.${dim}`, scopeOfBoard(model, anchor.id)) ?? null }
     }
     if (typeof p.depth !== 'number') {
       return {
@@ -112,13 +113,13 @@ export function engagementAt(model: Model, span: Board, anchor: Board, axis: Axi
           `or make it a through tenon.`,
       }
     }
-    return { value: p.depth, joint: j.id, number: linkedNumber(model, j.links, 'params.depth') ?? null }
+    return { value: p.depth, joint: j.id, number: linkedNumber(model, j.links, 'params.depth', scopeOfJoint(model, j)) ?? null }
   }
 
   if (j.type === 'housing') {
     if (j.a === span.id) return none
     if (typeof j.params.depth === 'number') {
-      return { value: j.params.depth, joint: j.id, number: linkedNumber(model, j.links, 'params.depth') ?? null }
+      return { value: j.params.depth, joint: j.id, number: linkedNumber(model, j.links, 'params.depth', scopeOfJoint(model, j)) ?? null }
     }
     return { value: anchor.dims.t / 3, joint: j.id, number: null }
   }

@@ -22,6 +22,7 @@ import {
 import { NumberRuleSchema } from './numberRules.js'
 import { BlockSchema, type Block } from './blocks/schema.js'
 import { evaluateRules } from './evaluate.js'
+import { opNumber } from './scope.js'
 
 const numberName = NamedNumberSchema.shape.name
 
@@ -35,16 +36,18 @@ export const SetPieceSizeOpSchema = z
   })
   .strict()
 
-// Creates the number, or sets it. At least one of value, rule and follows is given, and a new
-// number needs a label (what the screen shows) and a value or a rule (validateOps refuses the
-// rest):
+// Creates the number, or sets it. A number belongs to a block, and its key is its block and its
+// name (rules/scope.ts): `block` given (null: the piece's own) names the number that block owns,
+// made for it when it has none; left out, the one number with that name, a new one for the piece
+// when there is none (validateOps refuses it when several blocks have one). At least one of value,
+// rule and follows is given, and a new number needs a label (what the screen shows) and a value or
+// a rule (validateOps refuses the rest):
 //   value   — the number's value. On a number that follows a rule it makes the number the
 //             user's: `follows` becomes false and the rule is kept.
 //   rule    — the rule the number follows (rules/numberRules.ts); it sets `follows` true. null
 //             drops the rule.
 //   follows — true works the value out from the rule again; false keeps the value as it is.
-//   block, source — the block that owns the number and where its starting value came from; null
-//             clears them.
+//   source  — where its starting value came from; null clears it.
 export const SetNumberOpSchema = z
   .object({
     op: z.literal('set_number'),
@@ -59,7 +62,11 @@ export const SetNumberOpSchema = z
   })
   .strict()
 
-export const RemoveNumberOpSchema = z.object({ op: z.literal('remove_number'), name: numberName }).strict()
+// Takes the number off the piece: the one `block` owns when it is given, else the one with that name
+// (as for set_number).
+export const RemoveNumberOpSchema = z
+  .object({ op: z.literal('remove_number'), name: numberName, block: NamedNumberSchema.shape.block.optional() })
+  .strict()
 
 // `null` sets the board free: it keeps the sizes and position it has at that point of the batch
 // as plain values, and the links into its placement (place.*) go with the placement.
@@ -171,16 +178,17 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
 
     case 'set_number': {
       if (!m.piece) return // a number lives on the piece; validateOps refuses one without
-      const i = m.piece.numbers.findIndex((n) => n.name === op.name)
-      const prev = m.piece.numbers[i] as NamedNumber | undefined
+      const target = opNumber(m, op.name, op.block)
+      if ('several' in target) return // validateOps refuses it: the op must say whose
+      const prev = target.number
+      const i = prev ? m.piece.numbers.indexOf(prev) : -1
       const next: NamedNumber = prev
         ? { ...prev }
-        : { name: op.name, label: op.name, value: 0, rule: null, follows: true, block: null, source: null }
+        : { name: op.name, label: op.name, value: 0, rule: null, follows: true, block: target.owner, source: null }
       if (op.label !== undefined) next.label = op.label
       if (op.group !== undefined) next.group = op.group
       if (op.value !== undefined) next.value = op.value
       if (op.rule !== undefined) next.rule = clone(op.rule)
-      if (op.block !== undefined) next.block = op.block
       if (op.source !== undefined) next.source = op.source
       // Typing a value over a rule makes the number the user's; a rule (or none) starts it fresh.
       if (op.follows !== undefined) next.follows = op.follows
@@ -191,9 +199,13 @@ export function applyRuleOp(m: Model, op: RuleOp, applied: string[]): void {
       return
     }
 
-    case 'remove_number':
-      if (m.piece) m.piece.numbers = m.piece.numbers.filter((n) => n.name !== op.name)
+    case 'remove_number': {
+      if (!m.piece) return
+      const target = opNumber(m, op.name, op.block)
+      if ('several' in target) return // validateOps refuses it: the op must say whose
+      m.piece.numbers = m.piece.numbers.filter((n) => n !== target.number)
       return
+    }
 
     case 'set_placement': {
       const board = m.boards.find((b) => b.id === op.id)

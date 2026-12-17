@@ -343,8 +343,15 @@ describe('labelOps', () => {
     const pending = ops.slice(0, ops.findIndex((o) => o.op === 'set_block') + 1)
     const labels = labelOps(d, pending)
     expect(labels).toEqual([
-      { op: 'set_number', name: 'div_w_1', label: 'Mullion width, upper section', value: 4.5, follows: true },
-      { op: 'set_number', name: 'div_tenon_1', label: 'Divider tenon length, upper section', value: num(d, 'div_tenon_1').value, follows: true },
+      { op: 'set_number', name: 'div_w_1', block: blk, label: 'Mullion width, upper section', value: 4.5, follows: true },
+      {
+        op: 'set_number',
+        name: 'div_tenon_1',
+        block: blk,
+        label: 'Divider tenon length, upper section',
+        value: num(d, 'div_tenon_1').value,
+        follows: true,
+      },
     ])
     // The edit sends them last, after the names; one undo step takes them back.
     expect(ops.slice(-labels.length)).toEqual(labels)

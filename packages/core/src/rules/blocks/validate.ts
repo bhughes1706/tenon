@@ -17,6 +17,7 @@ import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
 import { boxAnchors, boxExprs } from '../boxRules.js'
 import { namesIn } from '../numberRules.js'
+import { findNumber } from '../scope.js'
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -45,7 +46,6 @@ function problems(model: Model, was: Model): string[] {
   const blocks = model.blocks ?? []
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const openings = new Set(model.openings.map((o) => o.id))
-  const numbers = new Set((model.piece?.numbers ?? []).map((n) => n.name))
   const wasBoards = new Map(was.boards.map((b) => [b.id, b]))
   const wasNamed = new Set((was.blocks ?? []).flatMap(namedBoards))
   const out: string[] = []
@@ -70,9 +70,12 @@ function problems(model: Model, was: Model): string[] {
   const opening = (id: string): void => {
     if (!openings.has(id)) out.push(lacks(id))
   }
-  const number = (name: string | null): void => {
-    if (name !== null && !numbers.has(name)) out.push(lacks(name))
-  }
+  // A number a block's record names, as the block's scope finds it (rules/scope.ts).
+  const number =
+    (block: Block) =>
+    (name: string | null): void => {
+      if (name !== null && !findNumber(model, block.id, name)) out.push(lacks(name))
+    }
 
   const blockIds = new Set<string>()
   const uses = new Map<string, number>()
@@ -81,8 +84,8 @@ function problems(model: Model, was: Model): string[] {
     blockIds.add(block.id)
     for (const id of namedBoards(block)) board(id)
     for (const id of usesOf(block)) uses.set(id, (uses.get(id) ?? 0) + 1)
-    if (block.type === 'frame') sectionProblems(block, { boards, opening, number, out })
-    boxProblems(model, block, { boards, numbers, out })
+    if (block.type === 'frame') sectionProblems(block, { boards, opening, number: number(block), out })
+    boxProblems(model, block, { boards, out })
   }
 
   for (const [id, n] of uses) {
@@ -149,12 +152,8 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
 }
 
 // A block's own box (rules/boxRules.ts): what its rules are set against must be in the piece (and
-// a board not a copy the rules made), and the numbers they read the piece's.
-function boxProblems(
-  model: Model,
-  block: Block,
-  { boards, numbers, out }: { boards: Map<string, Board>; numbers: Set<string>; out: string[] },
-): void {
+// a board not a copy the rules made), and the numbers they read ones the block's scope finds.
+function boxProblems(model: Model, block: Block, { boards, out }: { boards: Map<string, Board>; out: string[] }): void {
   for (const { of } of boxAnchors(block.box)) {
     if (of === 'piece') continue
     const here = of.startsWith('blk_')
@@ -171,7 +170,7 @@ function boxProblems(
     }
   }
   for (const name of new Set(boxExprs(block.box).flatMap((e) => namesIn(e)))) {
-    if (!numbers.has(name)) out.push(`${block.name}'s box reads ${name}, but the piece has no number named ${name}.`)
+    if (!findNumber(model, block.id, name)) out.push(`${block.name}'s box reads ${name}, but the piece has no number named ${name}.`)
   }
 }
 
@@ -254,14 +253,13 @@ function cornerFault(j: Joint, a: Board, b: Board, step: number): string | null 
 
 function cornerProblems(model: Model): string[] {
   const boards = new Map(model.boards.map((b) => [b.id, b]))
-  const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
   const out: string[] = []
   for (const block of model.blocks ?? []) {
     if (block.type !== 'frame') continue
     // The joints frame.ts steps are these, less the ones that can't step; a disabled joint is left
-    // out here (it carves nothing either way).
+    // out here (it carves nothing either way). The step is the rabbet depth the block's scope finds.
     for (const { joint: j, depth } of glassCornerJoints(model, block)) {
-      const step = value(depth)
+      const step = findNumber(model, block.id, depth)?.value ?? NaN
       if (j.enabled === false || !(step > 0)) continue
       const a = boards.get(j.a)
       const b = boards.get(j.b)

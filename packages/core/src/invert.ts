@@ -9,6 +9,7 @@ import type { Model } from './model.js'
 import type { Board } from './board.js'
 import type { Joint } from './joint.js'
 import type { SetNumberOp } from './rules/ops.js'
+import { opNumber } from './rules/scope.js'
 import { applyOps } from './apply.js'
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -204,11 +205,15 @@ function invertOne(op: Op, before: Model): Op[] {
           ...(op.from !== undefined ? { from: before.piece.from === null ? null : { ...before.piece.from } } : {}),
         },
       ]
+    // A number's key is its block and its name (rules/scope.ts): every inverse names the block of the
+    // number the op set or removed, so it reaches that number whatever other blocks have one too.
     case 'set_number': {
       if (!before.piece) return []
-      const prev = before.piece.numbers.find((n) => n.name === op.name)
-      if (!prev) return [{ op: 'remove_number', name: op.name }]
-      const inverse: SetNumberOp = { op: 'set_number', name: prev.name, value: prev.value }
+      const target = opNumber(before, op.name, op.block)
+      if ('several' in target) return [] // refused: it names no one number
+      const prev = target.number
+      if (!prev) return [{ op: 'remove_number', name: op.name, block: target.owner }]
+      const inverse: SetNumberOp = { op: 'set_number', name: prev.name, block: prev.block ?? null, value: prev.value }
       if (op.label !== undefined && op.label !== prev.label) inverse.label = prev.label
       // set_number can give a group but not take one away: a number that had none keeps the one
       // it was given.
@@ -221,25 +226,25 @@ function invertOne(op: Op, before: Model): Op[] {
         inverse.rule = clone(prev.rule ?? null)
         inverse.follows = prev.follows ?? true
       }
-      if (op.block !== undefined) inverse.block = prev.block ?? null
       if (op.source !== undefined) inverse.source = prev.source ?? null
       return [inverse]
     }
     case 'remove_number': {
-      const prev = before.piece?.numbers.find((n) => n.name === op.name)
+      const target = opNumber(before, op.name, op.block)
+      const prev = 'several' in target ? undefined : target.number
       if (!prev) return []
-      // A new number: the fields it would have by default (no rule, following, no block or
-      // source) are left out.
+      // A new number, made for its block: the fields it would have by default (no rule, following,
+      // no source) are left out.
       return [
         {
           op: 'set_number',
           name: prev.name,
+          block: prev.block ?? null,
           value: prev.value,
           label: prev.label,
           ...(prev.group !== undefined ? { group: prev.group } : {}),
           ...(prev.rule != null ? { rule: clone(prev.rule) } : {}),
           ...(prev.follows === false ? { follows: false } : {}),
-          ...(prev.block != null ? { block: prev.block } : {}),
           ...(prev.source != null ? { source: prev.source } : {}),
         },
       ]

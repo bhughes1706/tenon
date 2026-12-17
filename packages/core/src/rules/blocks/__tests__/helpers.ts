@@ -36,7 +36,8 @@ export function change(m: Model, ops: unknown[]): Model {
 export const build = (ops: unknown[], id = 'mdl_test'): Model => change(makeEmptyModel(id, 'Test'), ops)
 
 // A model less what every applied batch changes (the revision and the time), and less the order of
-// the lists an undo adds back to (add_board puts a board last, set_number a number).
+// the lists an undo adds back to (add_board puts a board last, set_number a number: numbers by name,
+// then by block, as two blocks may each have one of a name).
 const byId = <T extends { id: string }>(xs: T[]): T[] => [...xs].sort((p, q) => p.id.localeCompare(q.id))
 export const settled = (m: Model): Model => ({
   ...m,
@@ -46,7 +47,10 @@ export const settled = (m: Model): Model => ({
   openings: byId(m.openings),
   hardware: byId(m.hardware),
   blocks: byId(m.blocks),
-  piece: m.piece && { ...m.piece, numbers: [...m.piece.numbers].sort((p, q) => p.name.localeCompare(q.name)) },
+  piece: m.piece && {
+    ...m.piece,
+    numbers: [...m.piece.numbers].sort((p, q) => p.name.localeCompare(q.name) || (p.block ?? '').localeCompare(q.block ?? '')),
+  },
   meta: { ...m.meta, updated_at: '' },
 })
 

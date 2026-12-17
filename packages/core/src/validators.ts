@@ -29,6 +29,7 @@ import {
   updateBoardRefusals,
   type Missing,
 } from './rules/validate.js'
+import { opNumber, scopeName, whichBlockWords } from './rules/scope.js'
 
 export type ValidationResult = {
   ok: boolean
@@ -431,9 +432,16 @@ function checkOp(op: Op, sim: Sim): string[] {
     }
 
     case 'remove_number': {
-      if (!m.piece?.numbers.some((n) => n.name === op.name))
-        return [`the piece has no number named ${op.name} — ${knownNumbers(m)}.`]
-      const r = removeNumberRefusal(m, op.name)
+      // The number the op names: the block's when it gives one (null: the piece's own), else the one
+      // with that name (rules/scope.ts).
+      const target = opNumber(m, op.name, op.block)
+      if ('several' in target) return [whichBlockWords(m, target.several, 'remove')]
+      if (!target.number) {
+        return op.block === undefined
+          ? [`the piece has no number named ${op.name} — ${knownNumbers(m)}.`]
+          : [`${scopeName(m, op.block)} has no number named ${op.name} of its own — ${knownNumbers(m)}.`]
+      }
+      const r = removeNumberRefusal(m, target.number)
       return r ? [r] : []
     }
 

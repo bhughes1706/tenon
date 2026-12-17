@@ -9,10 +9,9 @@
 //   boxSizeFromNumbers — a block's size on one axis from the piece's size and numbers alone.
 
 import type { Model } from '../model.js'
-import type { Anchor } from './schema.js'
-import { AXES, ROOM_EPS, type Axis, type BoxOf } from './anchors.js'
+import type { Axis, BoxOf } from './anchors.js'
 import { evaluateRules } from './evaluate.js'
-import { evalExpr, type NumberExpr } from './numberRules.js'
+import { sizeFromNumbers } from './scope.js'
 import type { Box3 } from './boxRules.js'
 
 export type { Box3 }
@@ -36,36 +35,11 @@ export function boxesOf(model: Model): BoxOf {
 
 // ── From the numbers alone ───────────────────────────────────────────────────
 
-const FRACTION: Record<Anchor['at'], number> = { min: 0, mid: 0.5, max: 1 }
-
 // A block's size on one axis from the piece's size and numbers alone, before any board is placed:
 // an `at` box's size, or a span or a longest between two anchors on one box (the piece's, or a
-// block's worked out the same way). NaN when it needs a board's place (an anchor on a board or an
-// opening, or anchors on two different boxes), or can't be worked out.
+// block's worked out the same way), its expressions read in the block's scope (rules/scope.ts). NaN
+// when it needs a board's place (an anchor on a board or an opening, or anchors on two different
+// boxes), or can't be worked out.
 export function boxSizeFromNumbers(model: Model, blockId: string, axis: Axis): number {
-  return sizeOf(model, blockId, axis, new Set())
-}
-
-function sizeOf(model: Model, of: string, i: Axis, seen: Set<string>): number {
-  if (of === 'piece') return model.piece?.size[i] ?? NaN
-  const block = (model.blocks ?? []).find((b) => b.id === of)
-  if (!block || seen.has(of)) return NaN
-  if (block.box.kind === 'piece') return sizeOf(model, 'piece', i, seen)
-  const within = new Set(seen).add(of)
-  const read = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
-  const value = (e: NumberExpr): number => evalExpr(e, read, (k) => model.piece?.size[k] ?? NaN)
-  const between = (a: Anchor, b: Anchor): number =>
-    a.of === b.of && (a.of === 'piece' || a.of.startsWith('blk_')) ? (FRACTION[b.at] - FRACTION[a.at]) * sizeOf(model, a.of, i, within) : NaN
-  const rule = block.box[AXES[i]]
-  switch (rule.rule) {
-    case 'at':
-      return value(rule.size)
-    case 'span':
-      return between(rule.from, rule.to) + value(rule.extend[0]) + value(rule.extend[1])
-    case 'longest': {
-      const room = Math.abs(between(rule.to, rule.room_to)) - value(rule.clear)
-      if (!Number.isFinite(room)) return NaN
-      return rule.lengths.length === 0 ? room : ([...rule.lengths].reverse().find((l) => l <= room + ROOM_EPS) ?? NaN)
-    }
-  }
+  return sizeFromNumbers(model, blockId, axis)
 }

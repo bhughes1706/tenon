@@ -17,6 +17,7 @@ export {
   type SlabBlock,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
+export { blockBoards, blockOfBoard, blockById } from './tree.js'
 export {
   randomIds,
   seqIds,

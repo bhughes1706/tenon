@@ -36,6 +36,7 @@ import { fmtInches } from '../cutlist/format.js'
 import type { Anchor, AxisRule, Placement } from './schema.js'
 import type { Block } from './blocks/schema.js'
 import { applyLinks, badCount, linkedNumber } from './links.js'
+import { scopeOfBoard } from './scope.js'
 import { engagementAt } from './hidden.js'
 import {
   AXES,
@@ -419,7 +420,7 @@ function placeAt(
   const edge = a.value + (rule.offset ?? 0)
   const pos = rule.mine === 'min' ? edge + size / 2 : rule.mine === 'max' ? edge - size / 2 : edge
   const terms: ExplainTerm[] = [a.term]
-  const n = linkedNumber(st.model, board.links, offsetPath)
+  const n = linkedNumber(st.model, board.links, offsetPath, scopeOfBoard(st.model, board.id))
   if (n) terms.push({ kind: 'number', name: n.name, value: n.value })
   return { pos, explain: { rule: 'at', value: edge, terms } }
 }
@@ -715,7 +716,7 @@ function extendTerms(model: Model, board: Board, path: string, extend: [number, 
   ;(['lo', 'hi'] as const).forEach((end, k) => {
     if (extend[k] === 0) return
     terms.push({ kind: 'extend', end, value: extend[k] })
-    const n = linkedNumber(model, board.links, `${path}.${k}`)
+    const n = linkedNumber(model, board.links, `${path}.${k}`, scopeOfBoard(model, board.id))
     if (n) terms.push({ kind: 'number', name: n.name, value: n.value })
   })
   return terms

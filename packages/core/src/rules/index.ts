@@ -26,6 +26,20 @@ export {
 } from './evaluate.js'
 export { resolveOpenings, type ResolvedOpening } from './openings.js'
 export { blockBoxes, boxesOf, boxSizeFromNumbers, type Box3 } from './blockBoxes.js'
+export {
+  boardScopes,
+  findNumber,
+  numberKey,
+  numberLabel,
+  numbersNamed,
+  numbersOwnedBy,
+  scopeChain,
+  scopeName,
+  scopeOfBoard,
+  scopeOfJoint,
+  scopeOfOpening,
+  type Scope,
+} from './scope.js'
 export { tenonsMeet } from './tenons.js'
 export { divideLayout, type DivideLayout, type DivideProblem } from './divide.js'
 // The op types (RuleOp, SetNumberOp, …) are exported with the rest of the ops from ops.ts.

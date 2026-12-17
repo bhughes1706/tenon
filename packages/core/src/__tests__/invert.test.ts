@@ -34,14 +34,14 @@ describe('invertOps: named numbers that follow rules', () => {
     expect(number(before)).toMatchObject({ value: 2.6875, follows: true, rule: SIXTENTHS })
     const { after, inverse, restored } = undoes(before, [{ op: 'set_number', name: 'tenon_len', value: 2.5 }])
     expect(number(after)).toMatchObject({ value: 2.5, follows: false, rule: SIXTENTHS })
-    expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', value: 2.6875, rule: SIXTENTHS, follows: true }])
+    expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', block: null, value: 2.6875, rule: SIXTENTHS, follows: true }])
     expect(number(restored)).toMatchObject({ value: 2.6875, follows: true, rule: SIXTENTHS })
   })
 
   it('a value typed over a number that was already the user’s goes back to that value, still the user’s', () => {
     const before = start({ ...FOLLOWING, value: 2.5, follows: false })
     const { inverse } = undoes(before, [{ op: 'set_number', name: 'tenon_len', value: 1.5 }])
-    expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', value: 2.5, rule: SIXTENTHS, follows: false }])
+    expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', block: null, value: 2.5, rule: SIXTENTHS, follows: false }])
   })
 
   it('following the rule again, and keeping a value, are undone', () => {
@@ -54,16 +54,14 @@ describe('invertOps: named numbers that follow rules', () => {
     const plain = start(PLAIN)
     const { inverse, after } = undoes(plain, [{ op: 'set_number', name: 'tenon_len', rule: SIXTENTHS }])
     expect(number(after).value).toBe(2.6875)
-    expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', value: 3, rule: null, follows: true }])
+    expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', block: null, value: 3, rule: null, follows: true }])
     undoes(start(FOLLOWING), [{ op: 'set_number', name: 'tenon_len', rule: null }])
   })
 
-  it('the block and source a number was given are put back', () => {
+  it('the source a number was given is put back, and every inverse names the number’s block', () => {
     const before = start({ ...PLAIN })
-    const { inverse, after } = undoes(before, [
-      { op: 'set_number', name: 'tenon_len', value: 2, block: 'blk_door', source: 'how_i_build' },
-    ])
-    expect(number(after)).toMatchObject({ block: 'blk_door', source: 'how_i_build' })
+    const { inverse, after } = undoes(before, [{ op: 'set_number', name: 'tenon_len', value: 2, block: null, source: 'how_i_build' }])
+    expect(number(after)).toMatchObject({ block: null, source: 'how_i_build' })
     expect(inverse).toEqual([{ op: 'set_number', name: 'tenon_len', value: 3, block: null, source: null }])
   })
 
@@ -72,7 +70,7 @@ describe('invertOps: named numbers that follow rules', () => {
     const { inverse } = undoes(before, [
       { op: 'set_number', name: 'half_stile', label: 'Half stile', rule: { expr: { op: 'div', a: { n: 'stile_w' }, b: 2 }, round: 'none' } },
     ])
-    expect(inverse).toEqual([{ op: 'remove_number', name: 'half_stile' }])
+    expect(inverse).toEqual([{ op: 'remove_number', name: 'half_stile', block: null }])
   })
 
   it('a removed rule number comes back with its rule, its block and where it started', () => {

@@ -5,9 +5,10 @@
 // moves with it. Typing a value into it sets `follows` false: the number is the user's, and keeps
 // its rule so they can follow it again.
 //
-// A rule is a tree: a plain number, another named number, one of the piece's sizes, or two
-// sub-expressions joined by add, sub, mul, div, min or max; then a rounding. It reads only
-// numbers, never boards, so it is evaluated before the links write numbers into boards.
+// A rule is a tree: a plain number, another named number, one of the sizes of its block's box (the
+// piece's, for the piece's own numbers: rules/scope.ts), or two sub-expressions joined by add, sub,
+// mul, div, min or max; then a rounding. It reads only numbers, never boards, so it is evaluated
+// before the links write numbers into boards.
 
 import { z } from 'zod'
 import type { Model } from '../model.js'
@@ -15,13 +16,14 @@ import { fmtInches } from '../cutlist/format.js'
 import { listNames } from './anchors.js'
 import type { RuleError } from './evaluate.js'
 import type { NamedNumber } from './schema.js'
+import { findNumber, numberKey, numberLabel, scopeName, scopeSize, type Scope } from './scope.js'
 
 // ── The rule ─────────────────────────────────────────────────────────────────
 
 export type NumberExpr =
   | number
   | { n: string } // a named number
-  | { size: 0 | 1 | 2 } // the piece's width, height, thickness
+  | { size: 0 | 1 | 2 } // the width, height, thickness of its block's box (the piece's for its own)
   | { op: 'add' | 'sub' | 'mul' | 'div' | 'min' | 'max'; a: NumberExpr; b: NumberExpr }
 
 export type NumberRound = 'none' | 'down16' | 'near16'
@@ -91,32 +93,45 @@ export function evalExpr(e: NumberExpr, read: (name: string) => number, size: (a
   }
 }
 
-// The rule's value from the numbers as they stand in `model` (a number it reads that follows a
-// rule too must already hold its worked-out value: resolveNumberRules sees to that), or the names
-// it reads that the piece doesn't have. The value may be NaN, infinite or not above 0 (a division
-// by zero, say): resolveNumberRules refuses those.
-export function evalNumberRule(rule: NumberRule, model: Model): number | { missing: string[] } {
-  const numbers = model.piece?.numbers ?? []
-  const missing = [...new Set(namesIn(rule.expr))].filter((name) => !numbers.some((n) => n.name === name))
+// The sizes an expression reads (0, 1, 2), once for each time it reads one.
+export const sizesIn = (e: NumberExpr, out: (0 | 1 | 2)[] = []): (0 | 1 | 2)[] => {
+  if (typeof e === 'number' || 'n' in e) return out
+  if ('size' in e) out.push(e.size)
+  else {
+    sizesIn(e.a, out)
+    sizesIn(e.b, out)
+  }
+  return out
+}
+
+// The rule's value from the numbers as they stand in `model`, read in `scope` (rules/scope.ts; a
+// number's rule reads its own block's): a number it reads that follows a rule too must already
+// hold its worked-out value (resolveNumberRules sees to that), and a size is the size of the
+// scope's box (scopeSize). Or the names it reads that the scope can't find. The value may be NaN,
+// infinite or not above 0 (a division by zero, a size that follows an opening, say):
+// resolveNumberRules refuses those.
+export function evalNumberRule(rule: NumberRule, model: Model, scope: Scope = null): number | { missing: string[] } {
+  const missing = [...new Set(namesIn(rule.expr))].filter((name) => !findNumber(model, scope, name))
   if (missing.length > 0) return { missing }
-  const size = model.piece?.size
-  const read = (name: string): number => numbers.find((n) => n.name === name)!.value
-  return round(evalExpr(rule.expr, read, (i) => (size ? size[i] : NaN)), rule.round)
+  const read = (name: string): number => findNumber(model, scope, name)!.value
+  return round(evalExpr(rule.expr, read, (i) => scopeSize(model, scope, i)), rule.round)
 }
 
 // ── Resolving every following number ─────────────────────────────────────────
 
 // A copy of `model` in which each following number holds the value its rule gives, worked out in
-// the order they read each other (Tarjan's strongly connected components, as the evaluator orders
-// its ruled boards: each component comes out after everything it reads). The input is never
-// touched.
+// the order they read each other (Tarjan's strongly connected components over the numbers' keys,
+// numberKey, as the evaluator orders its ruled boards: each component comes out after everything
+// it reads). A rule reads the numbers its names find in the number's own block's scope, and through
+// each size it reads, the numbers the scope's box reads. The input is never touched.
 //
 // A refused number is left as it was, and so is everything that reads it (the first error
 // explains them, as for boards), so a refused batch never leaves a NaN or a non-positive number
 // behind:
 //   RULE_NUMBER_LOOP — numbers that follow each other in a circle, one error naming all of them.
-//   RULE_BAD_RULE    — a rule that names a number the piece doesn't have, divides by zero, or
-//                      comes to something that isn't more than 0.
+//   RULE_BAD_RULE    — a rule that names a number its scope can't find, reads the size of a block
+//                      that follows its opening, divides by zero, or comes to something that isn't
+//                      more than 0.
 export function resolveNumberRules(model: Model): { model: Model; errors: RuleError[] } {
   const m: Model = JSON.parse(JSON.stringify(model))
   const errors: RuleError[] = []
@@ -124,10 +139,18 @@ export function resolveNumberRules(model: Model): { model: Model; errors: RuleEr
   const following = numbers.filter(isFollowing)
   if (following.length === 0) return { model: m, errors }
 
-  const byName = new Map(numbers.map((n) => [n.name, n]))
-  const isFollower = new Set(following.map((n) => n.name))
-  const deps = new Map(following.map((n) => [n.name, [...new Set(namesIn(n.rule!.expr))].filter((d) => isFollower.has(d))]))
-  const labelOf = (name: string): string => byName.get(name)?.label ?? name
+  const byKey = new Map(following.map((n) => [numberKey(n), n]))
+  const reads = (n: NamedNumber): string[] => {
+    const scope = n.block ?? null
+    const keys: string[] = []
+    for (const name of namesIn(n.rule!.expr)) {
+      const x = findNumber(m, scope, name)
+      if (x) keys.push(numberKey(x))
+    }
+    for (const axis of new Set(sizesIn(n.rule!.expr))) scopeSize(m, scope, axis, (x) => keys.push(numberKey(x)))
+    return [...new Set(keys)]
+  }
+  const deps = new Map([...byKey].map(([key, n]) => [key, reads(n).filter((d) => byKey.has(d))]))
 
   const failed = new Set<string>()
   const order: string[] = []
@@ -160,29 +183,35 @@ export function resolveNumberRules(model: Model): { model: Model; errors: RuleEr
       component.add(w)
     } while (w !== v)
     if (component.size > 1 || deps.get(v)!.includes(v)) {
-      const members = following.filter((n) => component.has(n.name))
-      for (const n of members) failed.add(n.name)
-      errors.push(loopError(members))
+      const members = following.filter((n) => component.has(numberKey(n)))
+      for (const n of members) failed.add(numberKey(n))
+      errors.push(loopError(m, members))
     } else {
       order.push(v)
     }
   }
-  for (const n of following) if (!index.has(n.name)) visit(n.name)
+  for (const key of byKey.keys()) if (!index.has(key)) visit(key)
 
-  for (const name of order) {
-    const n = byName.get(name)!
-    if (deps.get(name)!.some((d) => failed.has(d))) {
-      failed.add(name) // the error that stopped what it reads already explains it
+  for (const key of order) {
+    const n = byKey.get(key)!
+    if (deps.get(key)!.some((d) => failed.has(d))) {
+      failed.add(key) // the error that stopped what it reads already explains it
       continue
     }
+    const scope = n.block ?? null
     const rule = n.rule!
-    const v = evalNumberRule(rule, m)
+    const text = ruleText(rule, (name) => findNumber(m, scope, name)?.label ?? name)
+    const v = evalNumberRule(rule, m, scope)
+    const lost = sizesIn(rule.expr).find((i) => !Number.isFinite(scopeSize(m, scope, i)))
     if (typeof v === 'object') {
-      failed.add(name)
-      errors.push(missingError(n, v.missing, ruleText(rule, labelOf)))
+      failed.add(key)
+      errors.push(missingError(m, n, v.missing, text))
+    } else if (lost !== undefined) {
+      failed.add(key)
+      errors.push(sizeError(m, n, lost))
     } else if (!Number.isFinite(v) || v <= 0) {
-      failed.add(name)
-      errors.push(badError(n, ruleText(rule, labelOf)))
+      failed.add(key)
+      errors.push(badError(m, n, text))
     } else {
       n.value = v
     }
@@ -190,29 +219,39 @@ export function resolveNumberRules(model: Model): { model: Model; errors: RuleEr
   return { model: m, errors }
 }
 
-function loopError(members: NamedNumber[]): RuleError {
+function loopError(m: Model, members: NamedNumber[]): RuleError {
   const names = members.map((n) => n.name)
   const msg =
     members.length === 1
-      ? `${members[0].label} follows itself in a loop: type a value into it.`
-      : `${listNames(members.map((n) => n.label))} follow each other in a loop: type a value into one of them.`
+      ? `${numberLabel(m, members[0])} follows itself in a loop: type a value into it.`
+      : `${listNames(members.map((n) => numberLabel(m, n)))} follow each other in a loop: type a value into one of them.`
   return { code: 'RULE_NUMBER_LOOP', numbers: names, msg }
 }
 
-function missingError(n: NamedNumber, missing: string[], text: string): RuleError {
+function missingError(m: Model, n: NamedNumber, missing: string[], text: string): RuleError {
+  const label = numberLabel(m, n)
   return {
     code: 'RULE_BAD_RULE',
     numbers: [n.name],
     msg:
-      `${n.label}'s rule (${text}) uses ${listNames(missing)}, but the piece has no number named ` +
-      `${listNames(missing)}. Add ${missing.length === 1 ? 'that number' : 'those numbers'}, or type a value into ${n.label}.`,
+      `${label}'s rule (${text}) uses ${listNames(missing)}, but the piece has no number named ` +
+      `${listNames(missing)}. Add ${missing.length === 1 ? 'that number' : 'those numbers'}, or type a value into ${label}.`,
   }
 }
 
-const badError = (n: NamedNumber, text: string): RuleError => ({
+const SIZE_NAMES = ['width', 'height', 'depth'] as const
+
+// A size of a block whose box follows its opening (or a board) can't be known from the numbers.
+const sizeError = (m: Model, n: NamedNumber, axis: 0 | 1 | 2): RuleError => ({
   code: 'RULE_BAD_RULE',
   numbers: [n.name],
-  msg: `${n.label} can't be worked out from its rule (${text}): type a value instead.`,
+  msg: `${numberLabel(m, n)} reads ${scopeName(m, n.block ?? null)}'s ${SIZE_NAMES[axis]}, which follows its opening: type a value instead.`,
+})
+
+const badError = (m: Model, n: NamedNumber, text: string): RuleError => ({
+  code: 'RULE_BAD_RULE',
+  numbers: [n.name],
+  msg: `${numberLabel(m, n)} can't be worked out from its rule (${text}): type a value instead.`,
 })
 
 // ── Words ────────────────────────────────────────────────────────────────────

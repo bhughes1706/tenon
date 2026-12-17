@@ -20,7 +20,10 @@ import type { Op } from '../../ops.js'
 import { SHOP_DEFAULTS, dividerTenonRule, mullionWidthRule, type ShopDefaults } from '../../shop.js'
 import { divideLayout, isDivideProblem } from '../divide.js'
 import { evalNumberRule, namesIn, type NumberRule } from '../numberRules.js'
-import type { Anchor, AxisRule, Placement, Spacing } from '../schema.js'
+import type { Anchor, AxisRule, NamedNumber, Placement, Spacing } from '../schema.js'
+import { linkTarget } from '../links.js'
+import { boxExprs } from '../boxRules.js'
+import { boardScopes, findNumber, numberKey, scopeOfOpening, type Scope } from '../scope.js'
 import {
   FLAT,
   THROUGH,
@@ -72,8 +75,10 @@ export function openDoor(model: Model, blockId: string, shop: ShopDefaults, ids:
   return { model, block, shop, ids, boards, places: sectionPlaces(block) }
 }
 
-export const numberValue = (model: Model, name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
-const hasNumber = (model: Model, name: string): boolean => (model.piece?.numbers ?? []).some((n) => n.name === name)
+// A number's value, and whether there is one, as a reader in `scope` finds it (rules/scope.ts): a
+// door's edits read the door block's scope.
+export const numberValue = (model: Model, scope: Scope, name: string): number => findNumber(model, scope, name)?.value ?? NaN
+const hasNumber = (model: Model, scope: Scope, name: string): boolean => findNumber(model, scope, name) !== undefined
 const withWords = (text: string, words: string): string => (words ? `${text}, ${words}` : text)
 
 // The two parts a split's dividers run between (their ends), low first, and the two they are spaced
@@ -91,17 +96,17 @@ const sectionsIn = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).f
 export type Num = { name: string; value: number; make: Op | null }
 
 // The split's k: the first one no div_w_<k>, div_tenon_<k> or pos_<k> (Task 8's set position) of
-// the door has, nor `taken` (numbers the batch makes before it), so a split's numbers share it and
-// none is reused while it is still there.
-export function freeK(model: Model, taken: ReadonlySet<string> = new Set()): number {
-  const used = (name: string) => hasNumber(model, name) || taken.has(name)
+// the door (block `scope`, reading its scope) has, nor `taken` (numbers the batch makes before it),
+// so a split's numbers share it and none is reused while it is still there.
+export function freeK(model: Model, scope: Scope, taken: ReadonlySet<string> = new Set()): number {
+  const used = (name: string) => hasNumber(model, scope, name) || taken.has(name)
   let k = 1
   while (used(`div_w_${k}`) || used(`div_tenon_${k}`) || used(`pos_${k}`)) k++
   return k
 }
 
 function makeNumber(door: Door, name: string, rule: NumberRule, label: string, group: string, source: 'piece' | 'how_i_build' | 'block'): Num {
-  const value = evalNumberRule(rule, door.model)
+  const value = evalNumberRule(rule, door.model, door.block.id)
   return {
     name,
     value: typeof value === 'number' ? value : NaN,
@@ -119,9 +124,9 @@ function splitWidth(door: Door, place: SectionPlace, dir: Dir, k: number): Num {
   if (dir === 'mullions') {
     return makeNumber(door, `div_w_${k}`, mullionWidthRule(door.shop), withWords('Mullion width', words), 'Frame', 'how_i_build')
   }
-  const mid = hasNumber(model, 'mid_rail_w')
+  const mid = hasNumber(model, door.block.id, 'mid_rail_w')
   if (!place.parent) {
-    if (mid) return { name: 'mid_rail_w', value: numberValue(model, 'mid_rail_w'), make: null }
+    if (mid) return { name: 'mid_rail_w', value: numberValue(model, door.block.id, 'mid_rail_w'), make: null }
     return makeNumber(door, 'mid_rail_w', follow('stile_w'), 'Middle rail width', 'Frame', 'block')
   }
   return makeNumber(door, `div_w_${k}`, follow(mid ? 'mid_rail_w' : 'stile_w'), withWords('Middle rail width', words), 'Frame', 'piece')
@@ -165,7 +170,7 @@ function endJoint(door: Door, template: Joint, id: string, end: End, divider: st
   const links: Record<string, string> = {}
   // The door's own tenon numbers where it has them (the split's tenon is made in the same batch).
   const link = (path: string, name: string) => {
-    if (hasNumber(door.model, name)) links[path] = name
+    if (hasNumber(door.model, door.block.id, name)) links[path] = name
   }
   const out: Record<string, unknown> = { ...params, haunch: 'none' }
   if (hasTenonLength(template)) {
@@ -218,9 +223,9 @@ export function splitTenonOps(
   const place = door?.places.find((p) => p.section.id === sectionId)
   const split = place?.section.split
   if (!door || !place || !split) return { ops: [], tenon: null, value: null }
-  if (split.tenon) return { ops: [], tenon: split.tenon, value: numberValue(model, split.tenon) }
+  if (split.tenon) return { ops: [], tenon: split.tenon, value: numberValue(model, blockId, split.tenon) }
   const own = /^div_w_(\d+)$/.exec(split.width)
-  const k = own && !hasNumber(model, `div_tenon_${own[1]}`) ? Number(own[1]) : freeK(model)
+  const k = own && !hasNumber(model, blockId, `div_tenon_${own[1]}`) ? Number(own[1]) : freeK(model, blockId)
   const tenon = shortTenon(door, endsOf(door, place.bounds, split.dir), k, place.words.join(', '))
   if (!tenon?.make) return { ops: [], tenon: null, value: null }
   const block = replaceSection(door.block, sectionId, { ...place.section, split: { ...split, tenon: tenon.name } })
@@ -238,7 +243,7 @@ type DoorGroove = { depth: number; width: number; links: { depth: string | null;
 function doorGroove(door: Door): DoorGroove | null {
   const cut = door.boards.get(door.block.parts.stile_l)?.edge_grooves[0]
   const size = (name: string, own: number | undefined): [number, string | null] =>
-    hasNumber(door.model, name) ? [numberValue(door.model, name), name] : [own ?? NaN, null]
+    hasNumber(door.model, door.block.id, name) ? [numberValue(door.model, door.block.id, name), name] : [own ?? NaN, null]
   const [depth, d] = size('groove_d', cut?.depth)
   const [width, w] = size('groove_w', cut?.width)
   return Number.isFinite(depth) && Number.isFinite(width) ? { depth, width, links: { depth: d, width: w } } : null
@@ -302,7 +307,7 @@ function panelBoard(
 ): BoardInput {
   if (like) template = like
   const upright = like ? Math.abs(like.transform.rot[2]) % 180 === 90 : up >= across
-  const n = (name: string) => startSize(numberValue(door.model, name))
+  const n = (name: string) => startSize(numberValue(door.model, door.block.id, name))
   const stile = door.boards.get(door.block.parts.stile_l)!
   const g = doorGroove(door) // for a panel that copies none
   const own = template && {
@@ -441,38 +446,55 @@ function openingReads(value: unknown, key = ''): string[] {
   return []
 }
 
-// Of `candidates`, the numbers `after` (the model as the batch leaves it, numbers still in) no
-// longer uses: none of its boards' or joints' links, openings, block records or other numbers'
-// rules reads it. Listed in an order they can be removed in: a number before those its rule reads.
-function unusedNumbers(after: Model, candidates: string[]): string[] {
+// Of `candidates`, the numbers of door `blockId` (as its scope finds them) that `after` (the model as
+// the batch leaves it, numbers still in) no longer uses: none of its boards' or joints' links (a
+// `-name` link reads `name`), openings, block records, blocks' boxes or other numbers' rules reads
+// it, each reading in its own scope (rules/scope.ts), so another block's number of the same name is
+// no use of this one. Listed in an order they can be removed in: a number before those its rule reads.
+function unusedNumbers(after: Model, blockId: string, candidates: string[]): NamedNumber[] {
   const numbers = after.piece?.numbers ?? []
+  const scopeOf = boardScopes(after)
+  const keyIn = (scope: Scope, name: string): string[] => {
+    const n = findNumber(after, scope, name)
+    return n ? [numberKey(n)] : []
+  }
+  const linked = (links: Record<string, string>, scope: Scope): string[] =>
+    Object.values(links).flatMap((link) => keyIn(scope, linkTarget(link).name))
   const reads = new Set<string>([
-    ...after.boards.filter((b) => !b.generated).flatMap((b) => Object.values(b.links)),
-    ...after.joints.filter((j) => !j.generated).flatMap((j) => Object.values(j.links)),
-    ...after.openings.flatMap((o) => openingReads(o)),
-    ...(after.blocks ?? []).flatMap((b) => (b.type === 'frame' ? splitNumbers(b.root) : [])),
+    ...after.boards.filter((b) => !b.generated).flatMap((b) => linked(b.links, scopeOf(b.id))),
+    ...after.joints.filter((j) => !j.generated).flatMap((j) => linked(j.links, scopeOf(j.a) ?? scopeOf(j.b))),
+    ...after.openings.flatMap((o) => openingReads(o).flatMap((name) => keyIn(scopeOfOpening(after, o.id), name))),
+    ...(after.blocks ?? []).flatMap((b) =>
+      [...(b.type === 'frame' ? splitNumbers(b.root) : []), ...boxExprs(b.box).flatMap((e) => namesIn(e))].flatMap((name) => keyIn(b.id, name)),
+    ),
   ])
-  let left = [...new Set(candidates)].filter((name) => numbers.some((n) => n.name === name) && !reads.has(name))
-  const gone: string[] = []
+  const unread = new Map<string, NamedNumber>()
+  for (const name of candidates) {
+    const n = findNumber(after, blockId, name)
+    if (n && !reads.has(numberKey(n))) unread.set(numberKey(n), n)
+  }
+  let left = [...unread.values()]
+  const gone: NamedNumber[] = []
   for (;;) {
-    const kept = numbers.filter((n) => !gone.includes(n.name))
-    const ruleReads = (name: string) => kept.some((n) => n.name !== name && n.rule && namesIn(n.rule.expr).includes(name))
-    const now = left.filter((name) => !ruleReads(name))
+    const kept = numbers.filter((n) => !gone.includes(n))
+    const ruleReads = (x: NamedNumber) =>
+      kept.some((n) => n !== x && n.rule && namesIn(n.rule.expr).some((name) => findNumber(after, n.block ?? null, name) === x))
+    const now = left.filter((x) => !ruleReads(x))
     if (now.length === 0) return gone
     gone.push(...now)
-    left = left.filter((name) => !now.includes(name))
+    left = left.filter((x) => !now.includes(x))
   }
 }
 
-// `ops`, with the split-owned numbers (SPLIT_OWNED) and the glass numbers (GLASS_NUMBERS) among
-// `candidates` they leave unused removed after `at` of them. The door's middle rail width is the
-// door's, not its root split's (R17): it stays.
-export function dropUnused(model: Model, ops: Op[], names: string[], at: number): Op[] {
+// `ops`, with the split-owned numbers (SPLIT_OWNED) and the glass numbers (GLASS_NUMBERS) of door
+// `blockId` among `candidates` they leave unused removed after `at` of them, each by its block. The
+// door's middle rail width is the door's, not its root split's (R17): it stays.
+export function dropUnused(model: Model, blockId: string, ops: Op[], names: string[], at: number): Op[] {
   const candidates = names.filter((name) => SPLIT_OWNED.test(name) || isGlassNumber(name))
   if (candidates.length === 0) return ops
   const after: Model = JSON.parse(JSON.stringify(model))
   for (const op of ops) applyOpInPlace(after, op, [])
-  const removes = unusedNumbers(after, candidates).map((name): Op => ({ op: 'remove_number', name }))
+  const removes = unusedNumbers(after, blockId, candidates).map((n): Op => ({ op: 'remove_number', name: n.name, block: n.block ?? null }))
   return [...ops.slice(0, at), ...removes, ...ops.slice(at)]
 }
 
@@ -540,9 +562,9 @@ export function splitSection(
   const door = openDoor(model, blockId, shop, ids)
   const place = door?.places.find((p) => p.section.id === sectionId)
   if (!door || !place?.section.fill || place.section.split || !Number.isInteger(count) || count < 1) return []
-  const made = splitOps(door, place, dir, count, freeK(model))
+  const made = splitOps(door, place, dir, count, freeK(model, blockId))
   const ops: Op[] = [...made.ops, { op: 'set_block', block: replaceSection(keptNames(door.block, made.ops), sectionId, made.section) }]
-  return withNames(model, dropUnused(model, ops, ownedNumbers(place.section), clearOps(place.section).length))
+  return withNames(model, dropUnused(model, blockId, ops, ownedNumbers(place.section), clearOps(place.section).length))
 }
 
 // The ops that split a filled section, and the section as they leave it (split, its id kept):
@@ -623,7 +645,7 @@ export function setSplitCount(
   const edge = low ? s[0] : s[n]
   const [oldNeighbour, newNeighbour] = low ? [d[0], dividers[0]] : [d[n - 1], dividers[count - 1]]
 
-  const width: Num = { name: split.width, value: numberValue(model, split.width), make: null }
+  const width: Num = { name: split.width, value: numberValue(model, blockId, split.width), make: null }
   const ops: Op[] = []
   // New dividers, each with the joints the split's first divider has (its joint choice).
   const like = model.joints.filter((j) => !j.generated && j.b === d[0] && alongBounds(bounds, split.dir).includes(j.a))
@@ -670,7 +692,7 @@ export function setSplitCount(
 
   const next: Split = { ...split, dividers, sections }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, { ...place.section, split: next }) })
-  const batch = dropUnused(model, ops, goneSections.flatMap(ownedNumbers), removedAt)
+  const batch = dropUnused(model, blockId, ops, goneSections.flatMap(ownedNumbers), removedAt)
   return withNames(model, batch)
 }
 
@@ -697,6 +719,6 @@ export function removeSplit(
   const made = newSection(door, panelTemplate(door, place.section), place.bounds, [x[1] - x[0], y[1] - y[0]], sectionId)
   ops.push(...made.ops)
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, made.section) })
-  const batch = dropUnused(model, ops, ownedNumbers(place.section), removedAt)
+  const batch = dropUnused(model, blockId, ops, ownedNumbers(place.section), removedAt)
   return withNames(model, batch)
 }

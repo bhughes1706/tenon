@@ -13,6 +13,7 @@ import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
 import type { Block, FrameBlock } from './schema.js'
 import { nestsIn, sectionPlaces, shoulderOps } from './frame.js'
+import { findNumber, numberKey } from '../scope.js'
 
 // A door taller than this is a passage door, whose middle rails are a lock rail and intermediate
 // rails; a lock rail's centre is this far from the bottom.
@@ -148,16 +149,20 @@ function renames(after: Model): Op[] {
 
 // A layout edit's batch, then the renames and relabels it brings (nameOps, labelOps) and the
 // stepped shoulders its glass calls for (shoulderOps), worked out on the one model it leaves. A
-// number the batch makes takes its label in the op that makes it.
+// number the batch makes takes its label in the op that makes it. Numbers are told apart by their
+// keys, their block and their name (rules/scope.ts).
 export function withNames(model: Model, batch: Op[]): Op[] {
   const after = settle(model, batch)
   if (!after) return batch
-  const had = new Set((model.piece?.numbers ?? []).map((n) => n.name))
+  const had = numberKeys(model)
   const labels = relabels(model, after)
-  const made = new Map(labels.filter((o) => !had.has(o.name)).map((o) => [o.name, o.label]))
-  const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(op.name) ? { ...op, label: made.get(op.name) } : op))
-  return [...labelled, ...renames(after), ...shoulderOps(after), ...labels.filter((o) => had.has(o.name))]
+  const key = (o: SetNumberOp): string => numberKey({ block: o.block ?? null, name: o.name })
+  const made = new Map(labels.filter((o) => !had.has(key(o))).map((o) => [key(o), o.label]))
+  const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(key(op)) ? { ...op, label: made.get(key(op)) } : op))
+  return [...labelled, ...renames(after), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
 }
+
+const numberKeys = (model: Model): Set<string> => new Set((model.piece?.numbers ?? []).map(numberKey))
 
 // The model `pending` leaves, evaluated; null when it would be refused.
 function settle(model: Model, pending: Op[]): Model | null {
@@ -183,7 +188,8 @@ function sharedWords(lists: string[][]): string[] {
 export const positionLabel = (name: string, dir: 'rails' | 'mullions'): string =>
   `${name}, centre from the ${dir === 'rails' ? 'bottom' : 'left'}`
 
-// The label each number a split owns takes from where it is:
+// The label each number a split owns takes from where it is, by its key (the number its block's
+// scope finds):
 //   - a divider width, "Mullion width" or "Middle rail width", and a divider tenon length, "Divider
 //     tenon length", with the words the sections of the splits that use it share: "Mullion width,
 //     top section"; a width every row's mullions share has none;
@@ -194,11 +200,16 @@ function splitLabels(model: Model): Map<string, string> {
   const labels = new Map<string, string>()
   const users = new Map<string, { text: string; words: string[][] }>()
   const boards = new Map(model.boards.map((b) => [b.id, b]))
-  const use = (name: string, text: string, words: string[]) => {
-    if (!SPLIT_OWNED.test(name)) return
-    const u = users.get(name) ?? { text, words: [] }
+  const keyIn = (block: string, name: string): string | null => {
+    const n = findNumber(model, block, name)
+    return n ? numberKey(n) : null
+  }
+  const use = (block: string, name: string, text: string, words: string[]) => {
+    const key = keyIn(block, name)
+    if (!SPLIT_OWNED.test(name) || key === null) return
+    const u = users.get(key) ?? { text, words: [] }
     u.words.push(words)
-    users.set(name, u)
+    users.set(key, u)
   }
   for (const block of model.blocks ?? []) {
     if (block.type !== 'frame') continue
@@ -206,12 +217,13 @@ function splitLabels(model: Model): Map<string, string> {
     for (const { section, words } of sectionPlaces(block)) {
       const split = section.split
       if (!split) continue
-      use(split.width, split.dir === 'mullions' ? 'Mullion width' : 'Middle rail width', words)
-      if (split.tenon) use(split.tenon, 'Divider tenon length', words)
-      if (split.spacing.kind === 'set' && SPLIT_OWNED.test(split.spacing.at)) {
+      use(block.id, split.width, split.dir === 'mullions' ? 'Mullion width' : 'Middle rail width', words)
+      if (split.tenon) use(block.id, split.tenon, 'Divider tenon length', words)
+      const at = split.spacing.kind === 'set' && SPLIT_OWNED.test(split.spacing.at) ? keyIn(block.id, split.spacing.at) : null
+      if (at !== null) {
         const b = boards.get(split.dividers[0])
         const name = b?.locked ? b.name : (names[split.dividers[0]] ?? b?.name ?? split.dividers[0])
-        labels.set(split.spacing.at, positionLabel(name, split.dir))
+        labels.set(at, positionLabel(name, split.dir))
       }
     }
   }
@@ -234,12 +246,12 @@ export function labelOps(model: Model, pending: Op[]): Op[] {
 
 function relabels(model: Model, after: Model): SetNumberOp[] {
   const was = splitLabels(model)
-  const had = new Set((model.piece?.numbers ?? []).map((n) => n.name))
+  const had = numberKeys(model)
   const out: SetNumberOp[] = []
-  for (const [name, label] of splitLabels(after)) {
-    const n = after.piece?.numbers.find((x) => x.name === name)
-    if (!n || n.label === label || (had.has(name) && was.get(name) === label)) continue
-    out.push({ op: 'set_number', name, label, value: n.value, ...(n.rule ? { follows: n.follows } : {}) })
+  for (const [key, label] of splitLabels(after)) {
+    const n = after.piece?.numbers.find((x) => numberKey(x) === key)
+    if (!n || n.label === label || (had.has(key) && was.get(key) === label)) continue
+    out.push({ op: 'set_number', name: n.name, block: n.block ?? null, label, value: n.value, ...(n.rule ? { follows: n.follows } : {}) })
   }
   return out
 }

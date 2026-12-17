@@ -16,6 +16,7 @@ import type { Model } from '../../model.js'
 import type { Op } from '../../ops.js'
 import type { ShopDefaults } from '../../shop.js'
 import { evalNumberRule, type NumberExpr, type NumberRule } from '../numberRules.js'
+import { findNumber } from '../scope.js'
 import type { AxisRule, NamedNumber, OpeningRabbet } from '../schema.js'
 import {
   FLAT,
@@ -77,22 +78,24 @@ const READS: Record<GlassHeld, readonly GlassNumber[]> = {
   in_groove: ['glass_t', 'glass_clear', 'glass_seat'],
 }
 
-// The glass numbers a way reads that the door lacks, made door-wide (owned by the block), and the
-// value each number will have (NaN where the rules won't take it: validateOps refuses that batch).
+// The glass numbers a way reads that the door lacks (in its block's scope), made door-wide (owned by
+// the block), and the value each number will have (NaN where the rules won't take it: validateOps
+// refuses that batch).
 function glassNumbers(door: Door, held: GlassHeld): { ops: Op[]; value: (name: GlassNumber) => number } {
+  const blk = door.block.id
   const numbers: NamedNumber[] = [...(door.model.piece?.numbers ?? [])]
   const scratch: Model = { ...door.model, piece: door.model.piece && { ...door.model.piece, numbers } }
   const ops: Op[] = []
   for (const name of READS[held]) {
-    if (numbers.some((n) => n.name === name)) continue
+    if (findNumber(scratch, blk, name)) continue
     const { label, from } = GLASS[name]
     const start = from(door.shop)
-    const made = { op: 'set_number', name, label, group: 'Panels', block: door.block.id } as const
+    const made = { op: 'set_number', name, label, group: 'Panels', block: blk } as const
     ops.push(typeof start === 'number' ? { ...made, value: start, source: 'how_i_build' } : { ...made, rule: start, source: 'block' })
-    const value = typeof start === 'number' ? start : evalNumberRule(start, scratch)
-    numbers.push({ name, label, value: typeof value === 'number' ? value : NaN, rule: null, follows: true, block: null, source: null })
+    const value = typeof start === 'number' ? start : evalNumberRule(start, scratch, blk)
+    numbers.push({ name, label, value: typeof value === 'number' ? value : NaN, rule: null, follows: true, block: blk, source: null })
   }
-  return { ops, value: (name) => numberValue(scratch, name) }
+  return { ops, value: (name) => numberValue(scratch, blk, name) }
 }
 
 // ── Parts ────────────────────────────────────────────────────────────────────
@@ -147,7 +150,7 @@ function glassBoard(door: Door, id: string, bounds: SectionBounds, held: GlassHe
 function stopBoards(door: Door, ids: string[], b: SectionBounds, value: (name: GlassNumber) => number): BoardInput[] {
   const { x, y } = openingSize(door, b)
   const [across, up] = [x[1] - x[0], y[1] - y[0]]
-  const depth = orZero(numberValue(door.model, 'groove_d'))
+  const depth = orZero(numberValue(door.model, door.block.id, 'groove_d'))
   const species = door.boards.get(door.block.parts.stile_l)!.species
   const back: AxisRule = { rule: 'at', mine: 'min', to: face(door.block.id, 'min'), offset: 0 }
   const against = (mine: 'min' | 'max', of: string): AxisRule => ({ rule: 'at', mine, to: face(of, mine), offset: 0 })
@@ -223,5 +226,5 @@ export function setSectionFill(
     next = { kind: 'glass', board: glass, opening, held: fill.held, stops }
   }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, { id: sectionId, split: null, fill: next }) })
-  return withNames(model, dropUnused(model, ops, ownedNumbers(place.section), removedAt))
+  return withNames(model, dropUnused(model, blockId, ops, ownedNumbers(place.section), removedAt))
 }

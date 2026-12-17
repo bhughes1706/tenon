@@ -403,12 +403,15 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       '(label required when new, and a new number needs a value or a rule). value sets it; on a number that follows a ' +
       'rule it makes the number its own (follows turns false, the rule is kept). rule {expr, round} makes the number ' +
       'follow a rule, worked out again whenever what it reads moves: expr is a plain number, {n: "name"} (another ' +
-      'named number), {size: 0|1|2} (the piece\'s width, height or thickness) or {op: "add"|"sub"|"mul"|"div"|"min"|' +
-      '"max", a, b} with an expr on each side; round is "none", "down16" or "near16" (to 1/16″); rule null drops it. ' +
-      'follows true works the value out from the rule again; false keeps the value as it is. block {blk_…} and ' +
-      'source ("how_i_build", "piece" or "block") say which door owns the number and where its starting value came ' +
-      'from; null clears them. A door split\'s width is a number like this: get_door_layout names it.\n' +
-      '- remove_number {name}: refused while a part or joint still follows it.\n' +
+      'named number), {size: 0|1|2} (the width, height or thickness of the box of the block that owns the ' +
+      'number; the piece\'s for its own) or {op: "add"|"sub"|"mul"|"div"|"min"|"max", a, b} with an expr on each ' +
+      'side; round is "none", "down16" or "near16" (to 1/16″); rule null drops it. ' +
+      'follows true works the value out from the rule again; false keeps the value as it is. A number belongs to a ' +
+      'block, and a name is unique within a block: block {blk_…} names the number that block owns (null: the ' +
+      'piece\'s own), made for it when it has none; left out, the one number with that name (refused, naming the ' +
+      'blocks, when several have one). source ("how_i_build", "piece" or "block") says where its starting value ' +
+      'came from; null clears it. A door split\'s width is a number like this: get_door_layout names it.\n' +
+      '- remove_number {name, block?}: the number as set_number names it; refused while a part or joint still follows it.\n' +
       '- set_placement {id: brd_…, place | null}: where a board goes (axes, mirror or fills); null sets it free, keeping its sizes. ' +
       'In axes, each of x, y and z has one rule: at {rule: "at", mine: "min"|"max"|"mid", to: anchor, offset?}; ' +
       'span {rule: "span", from: anchor, to: anchor, extend?: [a, b]}, where the board runs from one anchor to the ' +

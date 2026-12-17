@@ -12,8 +12,8 @@
 // The evaluator (rules/evaluate.ts) is the one caller of evaluateBlockBox: it works out each block's
 // box in dependency order with the boards, and a block it refuses, or that waits on a board or block
 // it refuses, has no box. Everything outside the evaluator reads the boxes it gives
-// (rules/blockBoxes.ts), so nothing works a box out any other way. The box's numbers are read by
-// name from the piece's numbers.
+// (rules/blockBoxes.ts), so nothing works a box out any other way. The box's numbers are read in
+// the block's scope (rules/scope.ts): its own, its partner's, its parents', then the piece's.
 
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'
@@ -35,6 +35,7 @@ import {
   type Located,
 } from './anchors.js'
 import { evalExpr, namesIn, ruleText, type NumberExpr } from './numberRules.js'
+import { findNumber } from './scope.js'
 
 export type Box3 = { min: [number, number, number]; max: [number, number, number] }
 
@@ -67,8 +68,7 @@ export function evaluateBlockBox(model: Model, block: Block, find: Find, boxOf: 
   const box = block.box
   if (box.kind === 'piece') return model.piece ? { box: wholePiece(model.piece.size), explain: {} } : { errors: [noPiece(block)] }
 
-  const numbers = model.piece?.numbers ?? []
-  const missing = [...new Set(boxExprs(box).flatMap((e) => namesIn(e)))].filter((name) => !numbers.some((n) => n.name === name))
+  const missing = [...new Set(boxExprs(box).flatMap((e) => namesIn(e)))].filter((name) => !findNumber(model, block.id, name))
   if (missing.length > 0) return { errors: [unknownNumbers(block, missing)] }
 
   const min: [number, number, number] = [0, 0, 0]
@@ -99,8 +99,8 @@ function boxAxis(model: Model, block: Block, box: AxesBox, i: Axis, find: Find, 
   // span: from, to; at: to; longest: to, room_to
   const [first, second] = located as Located[]
 
-  const labelOf = (name: string): string => model.piece?.numbers.find((n) => n.name === name)?.label ?? name
-  const read = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
+  const labelOf = (name: string): string => findNumber(model, block.id, name)?.label ?? name
+  const read = (name: string): number => findNumber(model, block.id, name)?.value ?? NaN
   const size = (k: Axis): number => model.piece?.size[k] ?? NaN
   const exprs = ruleExprs(rule).map((e) => ({ value: evalExpr(e, read, size), text: ruleText({ expr: e, round: 'none' }, labelOf) }))
   const bad = exprs.find((e) => !Number.isFinite(e.value))

@@ -20,6 +20,7 @@ import { face, nestsIn, randomIds, replaceSection, rowOf, type IdMaker, type Sec
 import { positionLabel, withNames } from './names.js'
 import type { Section, Split } from './schema.js'
 import { acrossBounds, dropUnused, freeK, keptNames, numberValue, openDoor, ownedNumbers, splitOps, type Door, type Num } from './split.js'
+import { findNumber } from '../scope.js'
 
 type Dir = Split['dir']
 const EVEN: Spacing = { kind: 'even' }
@@ -93,11 +94,13 @@ export function setDividerPosition(
 
   if (split.spacing.kind === 'set') {
     const at = split.spacing.at
-    return numberValue(model, at) === centre ? [] : withNames(model, [{ op: 'set_number', name: at, value: centre }])
+    const n = findNumber(model, blockId, at)
+    if (n?.value === centre) return []
+    return withNames(model, [{ op: 'set_number', name: at, ...(n ? { block: n.block ?? null } : {}), value: centre }])
   }
 
   const { dir } = split
-  const pos = `pos_${freeK(model)}`
+  const pos = `pos_${freeK(model, blockId)}`
   const i = split.dividers.indexOf(dividerId)
   const [low, high] = [split.dividers.slice(0, i), split.dividers.slice(i + 1)]
   const [lo, hi] = acrossBounds(place.bounds, dir)
@@ -186,7 +189,7 @@ export function spaceEvenly(model: Model, blockId: string, dividerId: string): O
   ]
   const removedAt = ops.length
   ops.push({ op: 'set_block', block: replaceSection(door.block, top.section.id, made) })
-  return withNames(model, dropUnused(model, ops, [split.spacing.at], removedAt))
+  return withNames(model, dropUnused(model, blockId, ops, [split.spacing.at], removedAt))
 }
 
 // ── Spacing ──────────────────────────────────────────────────────────────────
@@ -262,17 +265,17 @@ export function sameInSiblings(
   if (!door || !place || !split) return []
 
   const count = rowOf(place.section).length - 1
-  const width: Num = { name: split.width, value: numberValue(model, split.width), make: null }
+  const width: Num = { name: split.width, value: numberValue(model, blockId, split.width), make: null }
   const ops: Op[] = []
   let block = door.block
   const siblings = rowmates(door, place).filter((p) => p.section.fill)
   for (const sibling of siblings) {
     const taken = new Set(ops.flatMap((o) => (o.op === 'set_number' ? [o.name] : [])))
-    const made = splitOps(door, sibling, split.dir, count, freeK(model, taken), width)
+    const made = splitOps(door, sibling, split.dir, count, freeK(model, blockId, taken), width)
     ops.push(...made.ops)
     block = replaceSection(block, sibling.section.id, made.section)
   }
   if (ops.length === 0) return []
   ops.push({ op: 'set_block', block: keptNames(block, ops) })
-  return withNames(model, dropUnused(model, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length))
+  return withNames(model, dropUnused(model, blockId, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length))
 }

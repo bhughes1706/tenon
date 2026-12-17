@@ -355,14 +355,14 @@ describe('undo round-trips each rule op', () => {
     it('puts back the label and group it changed, and only those', () => {
       const ops: Op[] = [{ op: 'set_number', name: 'spare', value: 2, label: 'Spare two', group: 'Panels' }]
       const { inverse } = undoes(m, ops)
-      expect(inverse).toEqual([{ op: 'set_number', name: 'spare', value: 1, label: 'Spare', group: 'Extras' }])
-      expect(invertOps([{ op: 'set_number', name: 'spare', value: 2 }], m)).toEqual([{ op: 'set_number', name: 'spare', value: 1 }])
+      expect(inverse).toEqual([{ op: 'set_number', name: 'spare', block: null, value: 1, label: 'Spare', group: 'Extras' }])
+      expect(invertOps([{ op: 'set_number', name: 'spare', value: 2 }], m)).toEqual([{ op: 'set_number', name: 'spare', block: null, value: 1 }])
     })
 
     it('removes a number it created', () => {
       const ops: Op[] = [{ op: 'set_number', name: 'fresh', value: 4, label: 'Fresh', group: 'Frame' }]
       const { inverse } = undoes(m, ops)
-      expect(inverse).toEqual([{ op: 'remove_number', name: 'fresh' }])
+      expect(inverse).toEqual([{ op: 'remove_number', name: 'fresh', block: null }])
     })
 
     it('puts the value back on a number that had no group, leaving the group it was given (a group cannot be cleared)', () => {
@@ -373,19 +373,19 @@ describe('undo round-trips each rule op', () => {
       })
       // …but giving it a group is the one change set_number cannot take back exactly
       const grouped = invertOps([{ op: 'set_number', name: 'loose_end', value: 9, group: 'Frame' }], m)
-      expect(grouped).toEqual([{ op: 'set_number', name: 'loose_end', value: 7 }])
+      expect(grouped).toEqual([{ op: 'set_number', name: 'loose_end', block: null, value: 7 }])
     })
   })
 
   describe('remove_number', () => {
     it('brings back the value, label and group', () => {
       const { inverse } = undoes(m, [{ op: 'remove_number', name: 'spare' }])
-      expect(inverse).toEqual([{ op: 'set_number', name: 'spare', value: 1, label: 'Spare', group: 'Extras' }])
+      expect(inverse).toEqual([{ op: 'set_number', name: 'spare', block: null, value: 1, label: 'Spare', group: 'Extras' }])
     })
 
     it('brings back a number that had no group without one', () => {
       const { inverse } = undoes(m, [{ op: 'remove_number', name: 'loose_end' }])
-      expect(inverse).toEqual([{ op: 'set_number', name: 'loose_end', value: 7, label: 'Loose end' }])
+      expect(inverse).toEqual([{ op: 'set_number', name: 'loose_end', block: null, value: 7, label: 'Loose end' }])
     })
 
     it('undoes unlinking and removing a number that was in use, in the right order', () => {

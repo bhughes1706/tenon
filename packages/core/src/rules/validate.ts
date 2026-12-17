@@ -13,11 +13,25 @@ import type { Joint } from '../joint.js'
 import type { BoardPatch } from '../ops.js'
 import { eulerXYZToMat3, isAxisAligned, localAxisAlong } from '../geometry/aabb.js'
 import { fmtInches } from '../cutlist/format.js'
-import type { Anchor, AxisRule, Opening, Placement } from './schema.js'
+import type { Anchor, AxisRule, NamedNumber, Opening, Placement } from './schema.js'
 import { MIRROR_FIELDS } from './evaluate.js'
 import { isLinkPath, linkableParams, linkTarget } from './links.js'
 import type { OpeningInput, SetNumberOp } from './ops.js'
 import { AXES, DIM_KEYS, EDGE_WORDS, listNames, type Axis, type AxisKey } from './anchors.js'
+import {
+  boardScopes,
+  findNumber,
+  numberKey,
+  numberRef,
+  numbersNamed,
+  opNumber,
+  outOfReach,
+  scopeOfBoard,
+  scopeOfJoint,
+  scopeOfOpening,
+  whichBlockWords,
+  type Scope,
+} from './scope.js'
 
 const EPS = 1e-9 // in — a value sent back this close to what it is counts as unchanged
 
@@ -33,9 +47,12 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 // "the joint between Top rail and Left stile": b (the inserting part) first, as in links.ts.
 export const jointWords = (m: Model, j: Joint): string => `the joint between ${boardName(m, j.b)} and ${boardName(m, j.a)}`
 
-const numberRef = (m: Model, name: string): string => {
-  const n = m.piece?.numbers.find((x) => x.name === name)
-  return n ? `${n.label} (${n.name})` : name
+// The number a link in `scope` follows, as a refusal names it: "Stile width (stile_w)", "the negative
+// of Toe-kick depth (base_setback)" for a `-name` link; its name alone when the reader can't find it.
+const followedRef = (m: Model, scope: Scope, link: string): string => {
+  const { name, negated } = linkTarget(link)
+  const n = findNumber(m, scope, name)
+  return `${negated ? 'the negative of ' : ''}${n ? numberRef(m, n) : name}`
 }
 
 const setFree = (b: Board): string => `set_placement {"id": "${b.id}", "place": null}`
@@ -243,11 +260,13 @@ export function placementRefusals(m: Model, p: Placement, self: string | undefin
   }
 }
 
-// A rect opening's rabbet (round glass) reads two numbers the piece must have.
+// A rect opening's rabbet (round glass) reads two numbers the piece must have. Which block's: the
+// block whose fill names the opening, which a batch may write after the opening, so here only that
+// some block (or the piece) has one; the rules find it in the block's scope when the batch ends.
 export const openingRefusals = (m: Model, o: OpeningInput, missing: Missing): string[] => [
   ...boardRefs(m, o.kind === 'rect' ? [...o.lo, ...o.hi].map((a) => a.of) : [o.of], missing),
   ...(o.kind === 'rect' && o.rabbet ? [...new Set([o.rabbet.depth, o.rabbet.width])] : [])
-    .filter((name) => !m.piece?.numbers.some((n) => n.name === name))
+    .filter((name) => numbersNamed(m, name).length === 0)
     .map(
       (name) =>
         `the opening “${o.name}” has a rabbet that reads ${name}, but the piece has no number named ${name} — ` +
@@ -361,8 +380,13 @@ function valueAt(obj: unknown, path: string): unknown {
   return v
 }
 
-const changeNumber = (name: string): string =>
-  `change it with set_number {"name": "${name}", "value": …} instead (everything that follows ${name} changes with it)`
+// The set_number that changes what a reader in `scope` follows: with the number's block when another
+// block has a number of that name too.
+const changeNumber = (m: Model, scope: Scope, name: string): string => {
+  const n = findNumber(m, scope, name)
+  const block = n && numbersNamed(m, name).length > 1 ? `, "block": ${JSON.stringify(n.block ?? null)}` : ''
+  return `change it with set_number {"name": "${name}"${block}, "value": …} instead (everything that follows ${name} changes with it)`
+}
 
 // update_board on a board: refused when the patch changes what its placement sets (its
 // position and turn, a span's or an opening's size), a linked field, or on a mirror, a field it
@@ -381,11 +405,13 @@ export function updateBoardRefusals(m: Model, b: Board, patch: BoardPatch): stri
   }
 
   const linked = new Set<string>()
-  for (const [path, name] of Object.entries(links)) {
+  const scope = scopeOfBoard(m, b.id)
+  for (const [path, link] of Object.entries(links)) {
     if (!(path.split('.')[0] in patch) || same(valueAt(after, path), valueAt(b, path))) continue
     linked.add(path)
+    const { name } = linkTarget(link)
     out.push(
-      `${b.name}'s ${path} follows ${numberRef(m, name)}; ${changeNumber(name)}, or unlink it first with ` +
+      `${b.name}'s ${path} follows ${followedRef(m, scope, link)}; ${changeNumber(m, scope, name)}, or unlink it first with ` +
         `set_links {"target": "${b.id}", "links": {"${path}": null}}.`,
     )
   }
@@ -424,12 +450,14 @@ export function updateBoardRefusals(m: Model, b: Board, patch: BoardPatch): stri
 export function jointParamRefusals(m: Model, j: Joint, params: Record<string, unknown>): string[] {
   const out: string[] = []
   const own = j.params as Record<string, unknown>
+  const scope = scopeOfJoint(m, j)
   for (const [key, value] of Object.entries(params)) {
-    const name = j.links?.[`params.${key}`]
-    if (value === undefined || !name || (value !== null && same(value, own[key]))) continue
+    const link = j.links?.[`params.${key}`]
+    if (value === undefined || !link || (value !== null && same(value, own[key]))) continue
+    const { name } = linkTarget(link)
     out.push(
-      `${cap(jointWords(m, j))} follows ${numberRef(m, name)} for its ${key.replace(/_/g, ' ')}; ` +
-        `${changeNumber(name)}, or unlink it first with set_links {"target": "${j.id}", "links": {"params.${key}": null}}.`,
+      `${cap(jointWords(m, j))} follows ${followedRef(m, scope, link)} for its ${key.replace(/_/g, ' ')}; ` +
+        `${changeNumber(m, scope, name)}, or unlink it first with set_links {"target": "${j.id}", "links": {"params.${key}": null}}.`,
     )
   }
   return out
@@ -494,24 +522,32 @@ export function removeBoardRefusal(m: Model, b: Board): string | null {
 }
 
 // remove_number of a number still linked, listing each user once with the fields it links: a part,
-// a joint, or an opening's rabbet.
-export function removeNumberRefusal(m: Model, name: string): string | null {
+// a joint, or an opening's rabbet, each reading it in its own scope (rules/scope.ts), so a link to
+// another block's number of the same name is no use of this one.
+export function removeNumberRefusal(m: Model, number: NamedNumber): string | null {
+  const key = numberKey(number)
+  const scopeOf = boardScopes(m)
   const users: string[] = []
-  const add = (who: string, links: Record<string, string> | undefined) => {
+  const add = (who: string, links: Record<string, string> | undefined, scope: Scope) => {
     const paths = Object.entries(links ?? {})
-      .filter(([, link]) => linkTarget(link).name === name)
+      .filter(([, link]) => {
+        const n = findNumber(m, scope, linkTarget(link).name)
+        return n !== undefined && numberKey(n) === key
+      })
       .map(([p]) => p)
     if (paths.length > 0) users.push(`${who} (${paths.join(', ')})`)
   }
-  for (const b of m.boards) if (!b.generated) add(b.name, b.links)
-  for (const j of m.joints) if (!j.generated) add(jointWords(m, j), j.links)
+  for (const b of m.boards) if (!b.generated) add(b.name, b.links, scopeOf(b.id))
+  for (const j of m.joints) if (!j.generated) add(jointWords(m, j), j.links, scopeOf(j.a) ?? scopeOf(j.b))
   for (const o of m.openings) {
-    if (o.kind === 'rect' && o.rabbet) add(`the opening “${o.name}”`, { 'rabbet.depth': o.rabbet.depth, 'rabbet.width': o.rabbet.width })
+    if (o.kind === 'rect' && o.rabbet) {
+      add(`the opening “${o.name}”`, { 'rabbet.depth': o.rabbet.depth, 'rabbet.width': o.rabbet.width }, scopeOfOpening(m, o.id))
+    }
   }
   if (users.length === 0) return null
   return (
-    `${numberRef(m, name)} is still used by ${listNames(users)}. Remove those links first with set_links ` +
-    `(a null removes one), earlier in this same batch if you like; then remove ${name}.`
+    `${numberRef(m, number)} is still used by ${listNames(users)}. Remove those links first with set_links ` +
+    `(a null removes one), earlier in this same batch if you like; then remove ${number.name}.`
   )
 }
 
@@ -528,7 +564,7 @@ export function removeOpeningRefusal(m: Model, o: Opening): string | null {
 // ── Numbers and links ────────────────────────────────────────────────────────
 
 export const knownNumbers = (m: Model): string => {
-  const list = m.piece?.numbers.map((n) => n.name) ?? []
+  const list = [...new Set(m.piece?.numbers.map((n) => n.name) ?? [])]
   return list.length === 0 ? 'the piece has no numbers yet' : `its numbers are ${list.join(', ')}`
 }
 
@@ -546,7 +582,9 @@ export function setNumberRefusal(m: Model, op: SetNumberOp): string | null {
       `or "follows" (true to follow its rule again, false to keep its value).`
     )
   }
-  const prev = m.piece.numbers.find((n) => n.name === name)
+  const target = opNumber(m, name, op.block)
+  if ('several' in target) return whichBlockWords(m, target.several, 'change')
+  const prev = target.number
   if (!prev) {
     if (op.label === undefined) {
       return (
@@ -558,17 +596,20 @@ export function setNumberRefusal(m: Model, op: SetNumberOp): string | null {
       return `${name} is a new number, so it needs a value or a rule to follow. Add "value" or "rule" to the op.`
     }
   } else if (op.follows === true && op.rule === undefined && !prev.rule) {
-    return `${numberRef(m, name)} has no rule to follow. Give it one with "rule", or type a value with "value".`
+    return `${numberRef(m, prev)} has no rule to follow. Give it one with "rule", or type a value with "value".`
   }
   return null
 }
 
+// Each number linked must be one the target can read: in its block's scope (rules/scope.ts).
 export function setLinksRefusals(
   m: Model,
   target: { kind: 'board'; board: Board } | { kind: 'joint'; joint: Joint },
   links: Record<string, string | null>,
 ): string[] {
   const out: string[] = []
+  const scope = target.kind === 'board' ? scopeOfBoard(m, target.board.id) : scopeOfJoint(m, target.joint)
+  const who = target.kind === 'board' ? target.board.name : jointWords(m, target.joint)
   for (const [path, name] of Object.entries(links)) {
     if (target.kind === 'board' && !isLinkPath('board', path)) {
       out.push(
@@ -586,12 +627,15 @@ export function setLinksRefusals(
       )
     }
     const number = name === null ? null : linkTarget(name).name
-    if (number !== null && !m.piece?.numbers.some((n) => n.name === number)) {
-      out.push(
-        `the piece has no number named ${number} — ${knownNumbers(m)}. Add it first with set_number (a new ` +
-          `number needs a label), earlier in this same batch if you like.`,
-      )
-    }
+    if (number === null || findNumber(m, scope, number)) continue
+    const unreachable = outOfReach(m, scope, number, who)
+    out.push(
+      unreachable
+        ? `${cap(unreachable)}. Link it to a number it can read, or make one it can (set_number with its "block"), ` +
+            `earlier in this same batch if you like.`
+        : `the piece has no number named ${number} — ${knownNumbers(m)}. Add it first with set_number (a new ` +
+            `number needs a label), earlier in this same batch if you like.`,
+    )
   }
   return out
 }

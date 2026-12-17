@@ -19,6 +19,7 @@ import type { Model } from '../model.js'
 import { isAxisAligned, worldAABB, worldBoxToLocal, type AABB, type Vec3 } from '../geometry/aabb.js'
 import { openingDetails, type OpeningDetail } from '../rules/openings.js'
 import { boxesOf } from '../rules/blockBoxes.js'
+import { findNumber, scopeOfOpening } from '../rules/scope.js'
 import { sectionPlaces } from '../rules/blocks/frame.js'
 import type { CutterBox, CutterFrustum, CutterProfile } from './types.js'
 import { frustumCorners, frustumRectAxes } from './types.js'
@@ -284,7 +285,6 @@ const RABBET_EPS = 1e-9
 
 export function openingRabbets(model: Model): Map<string, AABB[]> {
   const out = new Map<string, AABB[]>()
-  const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
   const add = (board: Board, box: AABB): void => {
     const cut = clip(box, worldAABB(board))
     if (!cut) return
@@ -296,6 +296,9 @@ export function openingRabbets(model: Model): Map<string, AABB[]> {
   const boxOf = boxesOf(model)
   for (const opening of model.openings ?? []) {
     if (opening.kind !== 'rect' || !opening.rabbet) continue
+    // Its numbers as the block whose fill names the opening reads them (rules/scope.ts).
+    const scope = scopeOfOpening(model, opening.id)
+    const value = (name: string): number => findNumber(model, scope, name)?.value ?? NaN
     const depth = value(opening.rabbet.depth)
     const width = value(opening.rabbet.width)
     if (!(depth > 0) || !(width > 0)) continue

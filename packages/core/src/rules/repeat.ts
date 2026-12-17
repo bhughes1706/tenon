@@ -18,6 +18,7 @@ import { fmtInches } from '../cutlist/format.js'
 import type { ExplainTerm, RuleError } from './evaluate.js'
 import { AXES, DIM_KEYS, DIM_SMALLER, ROOM_EPS, boardsOf, describeBound, listNames, type Axis, type Located } from './anchors.js'
 import { linkedNumber } from './links.js'
+import { numberRef, scopeOfBoard } from './scope.js'
 
 export const MAX_BOARDS = 100 // spec §6 performance contract (Brian kept the cap, 2026-12-14)
 
@@ -69,8 +70,8 @@ export const repeatTerms = (from: Located, to: Located, lay: RepeatLayout): Expl
 
 // How to tell someone to change the count: by its number when it follows one.
 function countRef(model: Model, board: Board, along: Axis): string {
-  const n = linkedNumber(model, board.links, `place.${AXES[along]}.count`)
-  return n ? `${n.label} (${n.name})` : `${board.name}'s count`
+  const n = linkedNumber(model, board.links, `place.${AXES[along]}.count`, scopeOfBoard(model, board.id))
+  return n ? numberRef(model, n) : `${board.name}'s count`
 }
 
 export function repeatNeedsSpan(board: Board, p: RepeatProblem): RuleError {

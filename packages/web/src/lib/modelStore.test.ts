@@ -21,6 +21,8 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 const door = (id: string, name: Parameters<typeof starter>[0] = 'Three-panel door'): Model => ({ ...starter(name), id })
 const stileW = (m: Model | null) => m?.piece?.numbers.find((n) => n.name === 'stile_w')?.value
 const setStile = (value: number): Op[] => [{ op: 'set_number', name: 'stile_w', value }]
+// An undo's set_number names the number's block (core invertOps): the starter door's.
+const unsetStile = (value: number): Op[] => [{ op: 'set_number', name: 'stile_w', block: 'blk_three_panel_1', value }]
 const entry = (from: number, to: number): UndoEntry => ({ forward: setStile(to), inverse: setStile(from) })
 const accepted = (rev: number): OpResult => ({ ok: true, rev, applied: [], warnings: [], errors: [], rule_errors: [] })
 const turnedDown = (rev: number, errors: string[], rule_errors: RuleError[] = []): OpResult =>
@@ -147,7 +149,7 @@ describe('posts run one at a time, in order', () => {
     expect(post.mock.calls.map((c) => c[2])).toEqual(steps.map(setStile))
     expect(most).toBe(1)
     expect(store().undoStack).toHaveLength(5)
-    expect(store().undoStack.map((e) => e.inverse)).toEqual([5, ...steps.slice(0, 4)].map(setStile))
+    expect(store().undoStack.map((e) => e.inverse)).toEqual([5, ...steps.slice(0, 4)].map(unsetStile))
     expect(stileW(store().model)).toBe(5.3125)
     expect(store().model!.rev).toBe(6)
     expect(store().saving).toBe(false)
@@ -270,7 +272,7 @@ describe('undo and redo', () => {
     await store().undo()
     expect(store().commit.kind).toBe('undo')
     expect(stileW(store().model)).toBe(5)
-    expect(post).toHaveBeenLastCalledWith('mdl_a', 2, setStile(5))
+    expect(post).toHaveBeenLastCalledWith('mdl_a', 2, unsetStile(5))
     expect(store().undoStack).toHaveLength(0)
     expect(store().redoStack).toHaveLength(1)
 
