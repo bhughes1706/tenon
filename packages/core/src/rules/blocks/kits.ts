@@ -26,10 +26,11 @@ import type { Model } from '../../model.js'
 import type { Op } from '../../ops.js'
 import { mullionWidthRule, type ShopDefaults } from '../../shop.js'
 import { boxesOf } from '../blockBoxes.js'
+import { divideLayout, isDivideProblem } from '../divide.js'
 import type { NumberRule } from '../numberRules.js'
 import type { AxisRule, Spacing } from '../schema.js'
 import { sizeFromNumbers } from '../scope.js'
-import { positionDivider, standing } from './arrange.js'
+import { positionDivider, setApart, setSplitSpacing, standing } from './arrange.js'
 import { LAID, STANDING, caseJoint, faceFrameJoint, faceFrameJointOf, isTenoned } from './case.js'
 import {
   FLAT,
@@ -601,13 +602,52 @@ export function setShelves(model: Model, caseId: string, sectionId: string, coun
 
 // ── An opening's size ────────────────────────────────────────────────────────
 
+// Where each section of `section` and the splits across the row's direction (`dir`) in it lies along
+// the row, [low face, high face] by section id, as the rules lay it out: `section` from `a` to `b`, a
+// spaced split's sections between its dividers as divideLayout spaces them, a set position's two
+// either side of its divider, centred `origin` (the block box's low face) + its number. `num` reads a
+// number in the block's scope. NaN where a split can't be laid out.
+function layOut(
+  section: Section,
+  a: number,
+  b: number,
+  dir: Dir,
+  num: (name: string) => number,
+  origin: number,
+  out = new Map<string, [number, number]>(),
+): Map<string, [number, number]> {
+  out.set(section.id, [a, b])
+  const split = section.split
+  if (!split || split.dir !== dir) return out
+  const w = num(split.width)
+  if (split.spacing.kind === 'set') {
+    const p = origin + num(split.spacing.at)
+    layOut(split.sections[0], a, p - w / 2, dir, num, origin, out)
+    layOut(split.sections[1], p + w / 2, b, dir, num, origin, out)
+    return out
+  }
+  const k = split.dividers.length
+  const lay = divideLayout(a, b, k, w, split.spacing)
+  split.sections.forEach((s, j) => {
+    if (isDivideProblem(lay)) layOut(s, NaN, NaN, dir, num, origin, out)
+    else layOut(s, j === 0 ? a : lay.lo[j - 1] + w, j === k ? b : lay.lo[j], dir, num, origin, out)
+  })
+  return out
+}
+
 // Section `sectionId` → `size` along its row (its height in a row of rails, its width in a row of
-// mullions), by setting one divider beside it at a position (arrange.ts positionDivider: build 1's
-// set position, the rest of the row keeping its spacing either side): for the row's last section
-// (the top or right one), the divider below or left of it; for any other, the divider above or right
-// of it. A size the row has no room for is refused by validateOps, and the block stays as it was.
-// [] for a size that isn't one, a section that isn't in a row (the root, a side nested in a row), or
-// one the block lacks.
+// mullions), the rest of the row keeping its spacing (build 1's nesting), one batch:
+//   - where a split of set opening sizes holds the section in a size of its own (the deepest such
+//     split it is in, along the row), that size, so the section comes to `size` (setSplitSpacing);
+//   - otherwise one divider beside it set at a position (arrange.ts positionDivider, each side of it
+//     keeping the split's spacing): for the row's last section (the top or right one) the divider
+//     below or left of it, for any other the divider above or right of it. The position is the one
+//     that leaves the section `size` once the sections on its side are spaced again: the row is laid
+//     out as it will be (layOut), and the section's size follows the position in a straight line.
+// A size the row has no room for is refused by validateOps (an opening with no room, openings that
+// can't be spaced as set), and the block stays as it was. [] for a size that isn't one, the size the
+// section has, a section that isn't in a row (the root, a side nested in a row), or one the block
+// lacks.
 export function setOpeningSize(model: Model, blockId: string, sectionId: string, size: number, shop: ShopDefaults, ids: IdMaker = randomIds): Op[] {
   const laid = openBlock(model, blockId, shop, ids)
   const place = laid?.places.find((p) => p.section.id === sectionId)
@@ -615,22 +655,77 @@ export function setOpeningSize(model: Model, blockId: string, sectionId: string,
   const top = standing(laid, place.parent.id)
   const row = top ? rowOf(top.section) : []
   const at = row.indexOf(place.section)
-  if (at < 0) return []
+  if (!top || at < 0) return []
 
   const dir = place.parent.split.dir
   const axis = dir === 'rails' ? 1 : 0
-  const [lo, hi] = acrossBounds(place.bounds, dir)
-  const last = at === row.length - 1
-  const [divider, fixed] = last ? [lo, hi] : [hi, lo]
   const box = (id: string) => {
     const b = laid.boards.get(id)
     return b ? worldAABB(b) : null
   }
-  const [d, f] = [box(divider), box(fixed)]
-  if (!d || !f) return []
-  const half = (d.max[axis] - d.min[axis]) / 2
-  const centre = last ? f.min[axis] - size - half : f.max[axis] + size + half
+  const [rowLo, rowHi] = acrossBounds(top.bounds, dir).map(box)
   const origin = laid.block.box.kind === 'piece' ? 0 : (boxesOf(model)(blockId)?.min[axis] ?? NaN)
-  if (!Number.isFinite(origin)) return []
-  return positionDivider(model, blockId, divider, centre - origin, shop, ids, true)
+  if (!rowLo || !rowHi || !Number.isFinite(origin)) return []
+  const value = (name: string) => numberValue(model, blockId, name)
+
+  // The section's size with the block's sections `root` and the numbers `num`.
+  const sizeIn = (root: Section, num: (name: string) => number): number => {
+    const rowTop = sectionsIn(root).find((s) => s.id === top.section.id)
+    const r = rowTop && layOut(rowTop, rowLo.max[axis], rowHi.min[axis], dir, num, origin).get(sectionId)
+    return r ? r[1] - r[0] : NaN
+  }
+  if (Math.abs(sizeIn(laid.block.root, value) - size) < 1e-9) return []
+  // The x that makes the section `size`, from its size at x0 and a little either side of it as
+  // `trial` lays the row out (it follows x in a straight line, wherever the row can be laid out);
+  // null when x doesn't change it. To a billionth of an inch.
+  const solve = (x0: number, trial: (x: number) => Parameters<typeof sizeIn>): number | null => {
+    const f0 = sizeIn(...trial(x0))
+    for (const dx of [1 / 64, -1 / 64]) {
+      const slope = (sizeIn(...trial(x0 + dx)) - f0) / dx
+      if (!Number.isFinite(slope)) continue
+      return Math.abs(slope) > 1e-9 ? Math.round((x0 + (size - f0) / slope) * 1e9) / 1e9 : null
+    }
+    return null
+  }
+
+  // A size of its own in a split of set opening sizes: the splits holding the section, up its row
+  // from the nearest. A size given from the max end is every section's but the lowest; from the min
+  // end, every one's but the highest (divide.ts).
+  let p: SectionPlace = place
+  for (;;) {
+    const child = p
+    const up = laid.places.find((q) => q.section === child.parent)
+    const split = up?.section.split
+    if (!up || !split) break
+    if (split.spacing.kind === 'openings') {
+      const spacing = split.spacing
+      const k = split.dividers.length
+      const slot = spacing.from === 'max' ? (child.index >= 1 ? k - child.index : -1) : child.index < k ? child.index : -1
+      const sized = (v: number): Spacing => ({ ...spacing, sizes: spacing.sizes.map((o, j) => (j === slot ? v : o)) })
+      const trial = (v: number): Parameters<typeof sizeIn> => [
+        replaceSection(laid.block, up.section.id, { ...up.section, split: { ...split, spacing: sized(v) } }).root,
+        value,
+      ]
+      const v = slot >= 0 ? solve(spacing.sizes[slot], trial) : null
+      if (v !== null) return setSplitSpacing(model, blockId, up.section.id, sized(v))
+    }
+    if (up.section === top.section) break
+    p = up
+  }
+
+  // The divider beside it, set where the row as it will be leaves the section `size`.
+  const [lo, hi] = acrossBounds(place.bounds, dir)
+  const divider = at === row.length - 1 ? lo : hi
+  const holder = laid.places.find((q) => q.section.split?.dividers.includes(divider))
+  const split = holder?.section.split
+  const d = box(divider)
+  if (!holder || !split || !d) return []
+  const trialPos = split.spacing.kind === 'set' ? split.spacing.at : ' position'
+  let n = 0
+  const apart = split.spacing.kind === 'set' ? split : setApart({ ...split, spacing: split.spacing }, divider, trialPos, true, () => `sec_trial${n++}`).next
+  const root = replaceSection(laid.block, holder.section.id, { ...holder.section, split: apart }).root
+  const trial = (x: number): Parameters<typeof sizeIn> => [root, (name) => (name === trialPos ? x - origin : value(name))]
+  const x = solve((d.min[axis] + d.max[axis]) / 2, trial)
+  if (x === null) return []
+  return positionDivider(model, blockId, divider, x - origin, shop, ids, true)
 }

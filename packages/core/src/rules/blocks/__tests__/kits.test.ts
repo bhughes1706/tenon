@@ -409,6 +409,65 @@ describe('setOpeningSize', () => {
     const m = edit(m0, setOpeningSize(m0, c.ffId, sectionAt(faceFrameOf(m0), 0).id, 12, shop, c.ids))
     expect(fromTop(m, c.ffId)).toEqual([5, 7.5, 12])
   })
+
+  // A middle opening (fix round 1): B18's face frame with two rails spaced each way, its middle
+  // opening set to 10″. The openings come to 24 1/2″ between the top and bottom rails.
+  type Spacing = Parameters<typeof setSplitSpacing>[3]
+  function twoRails(spacing: Spacing | null): Cabinet {
+    const c = cabinet(B18, 'mid')
+    const root = faceFrameOf(c.m).root.id
+    const split = edit(c.m, splitSection(c.m, c.ffId, root, 'rails', 2, shop, c.ids))
+    return { ...c, m: spacing ? edit(split, setSplitSpacing(split, c.ffId, root, spacing)) : split }
+  }
+  const middle = (m: Model): string => sectionAt(faceFrameOf(m), 1).id
+
+  it('a middle opening set to 10″, even: the rail above it set, the opening below it the same', () => {
+    const c = twoRails(null)
+    const m = edit(c.m, setOpeningSize(c.m, c.ffId, middle(c.m), 10, shop, c.ids))
+    expect(fromTop(m, c.ffId)).toEqual([4.5, 10, 10])
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it('a middle opening set to 10″, graduated: the opening below it a step bigger', () => {
+    const c = twoRails({ kind: 'graduated', step: 1, from: 'max' })
+    expect(fromTop(c.m, c.ffId)).toEqual([7.166667, 8.166667, 9.166667])
+    const m = edit(c.m, setOpeningSize(c.m, c.ffId, middle(c.m), 10, shop, c.ids))
+    expect(fromTop(m, c.ffId)).toEqual([3.5, 10, 11])
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it('a middle opening set to 10″, set opening sizes: its size typed in its place, the top kept', () => {
+    const c = twoRails({ kind: 'openings', sizes: [5, 6], from: 'max' })
+    const m = edit(c.m, setOpeningSize(c.m, c.ffId, middle(c.m), 10, shop, c.ids))
+    expect(fromTop(m, c.ffId)).toEqual([5, 10, 9.5])
+    expect(faceFrameOf(m).root.split!.spacing).toEqual({ kind: 'openings', sizes: [5, 10], from: 'max' })
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it("a middle opening whose rail above is set already: the drawer bank's second drawer", () => {
+    const c = cabinet(B18, 'db18')
+    const root = faceFrameOf(c.m).root.id
+    const split = edit(c.m, splitSection(c.m, c.ffId, root, 'rails', 3, shop, c.ids))
+    const db = edit(split, setSplitSpacing(split, c.ffId, root, { kind: 'graduated', step: 1, from: 'max' }))
+    const m0 = edit(db, setOpeningSize(db, c.ffId, sectionAt(faceFrameOf(db), 3).id, 5, shop, c.ids))
+    expect(fromTop(m0, c.ffId)).toEqual([5, 5, 6, 7])
+    // The second from the top: the last of the graduated openings under the set rail.
+    const second = sectionAt(faceFrameOf(m0), 0, 2).id
+    const m = edit(m0, setOpeningSize(m0, c.ffId, second, 5.5, shop, c.ids))
+    expect(fromTop(m, c.ffId)).toEqual([3.5, 5.5, 6.5, 7.5])
+    expect(faceFrameOf(m).root.split!.dividers).toEqual(faceFrameOf(m0).root.split!.dividers)
+  })
+
+  it('a middle opening too big for the row is refused, each spacing, and nothing changes', () => {
+    const spacings: (Spacing | null)[] = [null, { kind: 'graduated', step: 1, from: 'max' }, { kind: 'openings', sizes: [5, 6], from: 'max' }]
+    for (const spacing of spacings) {
+      const c = twoRails(spacing)
+      const ops = setOpeningSize(c.m, c.ffId, middle(c.m), 20, shop, c.ids)
+      const v = validateOps(ops, c.m)
+      expect(v.ok, JSON.stringify(spacing)).toBe(false)
+      expect(v.errors.join(' ')).toMatch(/room|spaced/)
+    }
+  })
 })
 
 describe("the case's choices see the parts its interior holds", () => {

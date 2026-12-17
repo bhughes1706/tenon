@@ -120,8 +120,8 @@ export function positionDivider(
   const i = split.dividers.indexOf(dividerId)
   const [low, high] = [split.dividers.slice(0, i), split.dividers.slice(i + 1)]
   const [lo, hi] = acrossBounds(place.bounds, dir)
-  const n = split.dividers.length
-  const [lowSpacing, highSpacing] = keep ? [keptSpacing(split.spacing, n, 0, i), keptSpacing(split.spacing, n, i + 1, n)] : [EVEN, EVEN]
+  const { next, spacings } = setApart({ ...split, spacing: split.spacing }, dividerId, pos, keep, () => ids('sec_'))
+  const [lowSpacing, highSpacing] = spacings
   const group = door.block.type === 'case' ? 'Case' : 'Frame'
   const ops: Op[] = [
     { op: 'set_number', name: pos, value: centre, label: positionLabel(board.name, dir), group, block: blockId, source: 'piece' },
@@ -130,17 +130,38 @@ export function positionDivider(
     ...low.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, low.length, lo, dividerId, lowSpacing))),
     ...high.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, high.length, dividerId, hi, highSpacing))),
   ]
+  ops.push({ op: 'set_block', block: replaceSection(door.block, place.section.id, { ...place.section, split: next }) })
+  return withNames(model, ops)
+}
 
+// The split that divider `dividerId` set at position `pos` makes of `split` (one spaced, not set):
+// a split of one at that set position, keeping its width and tenon numbers. The dividers below or
+// left of it become a split nested in its first section, those above or right one in its second,
+// each spaced evenly, or with `keep` as the split had them (keptSpacing); a side with none holds its
+// one section as it was. `newId` gives each nested side its section id, the low side's first.
+// Shared with setOpeningSize (kits.ts), which lays the row out this way before it sets the position.
+export function setApart(
+  split: Split & { spacing: Exclude<Spacing, { kind: 'set' }> },
+  dividerId: string,
+  pos: string,
+  keep: boolean,
+  newId: () => string,
+): { next: Split; spacings: [Spacing, Spacing] } {
+  const i = split.dividers.indexOf(dividerId)
+  const n = split.dividers.length
+  const spacings: [Spacing, Spacing] = keep ? [keptSpacing(split.spacing, n, 0, i), keptSpacing(split.spacing, n, i + 1, n)] : [EVEN, EVEN]
   const side = (dividers: string[], sections: Section[], spacing: Spacing): Section =>
-    dividers.length === 0 ? sections[0] : { id: ids('sec_'), split: { ...split, dividers, spacing, sections }, fill: null }
+    dividers.length === 0 ? sections[0] : { id: newId(), split: { ...split, dividers, spacing, sections }, fill: null }
   const next: Split = {
     ...split,
     dividers: [dividerId],
     spacing: { kind: 'set', at: pos },
-    sections: [side(low, split.sections.slice(0, i + 1), lowSpacing), side(high, split.sections.slice(i + 1), highSpacing)],
+    sections: [
+      side(split.dividers.slice(0, i), split.sections.slice(0, i + 1), spacings[0]),
+      side(split.dividers.slice(i + 1), split.sections.slice(i + 1), spacings[1]),
+    ],
   }
-  ops.push({ op: 'set_block', block: replaceSection(door.block, place.section.id, { ...place.section, split: next }) })
-  return withNames(model, ops)
+  return { next, spacings }
 }
 
 // The spacing a side of a divider set at a position keeps, the side holding the split's sections

@@ -17,7 +17,9 @@ import { blockBoards, blockSections, heldBlocks, isFaceFrame } from './tree.js'
 import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
 import { boxAnchors, boxExprs } from '../boxRules.js'
-import { listNames } from '../anchors.js'
+import { listNames, type BoxOf } from '../anchors.js'
+import type { RuleError } from '../evaluate.js'
+import { openingDetails } from '../openings.js'
 import { namesIn } from '../numberRules.js'
 import { findNumber } from '../scope.js'
 
@@ -371,6 +373,34 @@ function cornerProblems(model: Model): string[] {
     }
   }
   return [...new Set(out)]
+}
+
+// ── Openings with no room (build 2a, Task 10) ────────────────────────────────
+
+// The openings with no room (RULE_OPENING_EMPTY) among those a block's sections hold something other
+// than a panel or glass in: a face frame's opening, a case's interior. A panel or a pane fills its
+// opening, and the rules refuse one with no room as they fill it; nothing fills these, so a divider
+// set past the part across from one (setOpeningSize, setDividerPosition) would leave it with none,
+// unrefused. Read on `model` as the rules leave it, `boxOf` giving its blocks' boxes.
+function emptyOpenings(model: Model, boxOf: BoxOf): RuleError[] {
+  const out: RuleError[] = []
+  for (const block of model.blocks ?? []) {
+    for (const { fill } of blockSections(block)) {
+      if (!fill || fill.kind === 'panel' || fill.kind === 'glass') continue
+      const o = model.openings.find((x) => x.id === fill.opening)
+      if (o) out.push(...openingDetails(model, o, boxOf).errors.filter((e) => e.code === 'RULE_OPENING_EMPTY'))
+    }
+  }
+  return out
+}
+
+// The refusals of a batch that takes `before` to `after`, both as the rules leave them (evaluated):
+// an opening of a face frame or a case with no room that `after` has and `before` didn't (the same
+// parts around it), in the rules' words (emptyOpenings).
+export function emptyOpeningRefusals(before: Model, beforeBoxes: BoxOf, after: Model, afterBoxes: BoxOf): RuleError[] {
+  const key = (e: RuleError): string => [...(e.boards ?? [])].sort().join(',')
+  const had = new Set(emptyOpenings(before, beforeBoxes).map(key))
+  return emptyOpenings(after, afterBoxes).filter((e) => !had.has(key(e)))
 }
 
 // The refusals of a batch that takes `before` to `after`, both as the rules leave them (evaluated):

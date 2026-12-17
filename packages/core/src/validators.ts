@@ -9,7 +9,8 @@ import { checkJointPrecondition } from './geometry/preconditions.js'
 import { checkEdgeProfiles } from './geometry/edgeProfiles.js'
 import { applyOpInPlace } from './apply.js'
 import { evaluateRules, type RuleError } from './rules/evaluate.js'
-import { blockRefusals, glassCornerRefusals } from './rules/blocks/validate.js'
+import { blockRefusals, emptyOpeningRefusals, glassCornerRefusals } from './rules/blocks/validate.js'
+import { boxesOf } from './rules/blockBoxes.js'
 import {
   boardCopyRefusal,
   copyIdRefusals,
@@ -128,6 +129,11 @@ export function validateOps(ops: unknown[], model: Model): ValidationResult {
     if (fresh.length > 0) return refused(fresh.map(e => `${e.code}: ${e.msg}`), [...fresh, ...had])
     ruleErrors = had
   }
+
+  // A face frame's opening or a case's interior left with no room (a divider set past the part
+  // across from it): nothing fills it for the rules to refuse, so it is refused here in their words.
+  const empty = emptyOpeningRefusals(model, boxesOf(model), evaluated.model, (id) => evaluated.boxes[id])
+  if (empty.length > 0) return refused(empty.map(e => `${e.code}: ${e.msg}`), [...empty, ...ruleErrors])
 
   // Rabbet-first glass (R23): every joint at its corners must take long-and-short shoulders, read
   // on the model as the rules leave it, where the joints have their sizes (rules/blocks).
