@@ -33,6 +33,7 @@ function frameBlock(): FrameBlock {
   return {
     id: 'blk_door',
     type: 'frame',
+    use: 'door',
     name: 'Door',
     box: { kind: 'piece' },
     parent: null,

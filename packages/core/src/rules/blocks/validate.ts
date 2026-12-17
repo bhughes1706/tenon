@@ -11,34 +11,33 @@ import type { Model } from '../../model.js'
 import type { Board } from '../../board.js'
 import type { Joint } from '../../joint.js'
 import type { Anchor } from '../schema.js'
-import type { Block, FrameBlock, Section, Split } from './schema.js'
+import type { Block, CaseBlock, Fill, FrameBlock, Section, Split } from './schema.js'
 import { glassCornerJoints, sectionPlaces, wellShaped, type SectionBounds } from './frame.js'
+import { blockBoards, blockSections, heldBlocks } from './tree.js'
 import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
 import { boxAnchors, boxExprs } from '../boxRules.js'
+import { listNames } from '../anchors.js'
 import { namesIn } from '../numberRules.js'
 import { findNumber } from '../scope.js'
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
 
-// Every section of a frame block's tree, parents before the sections they hold.
-function sectionsOf(root: Section): Section[] {
-  return [root, ...(root.split?.sections ?? []).flatMap(sectionsOf)]
-}
+// The boards a block's layout names: every use (a board used twice shows twice, tree.ts
+// blockBoards), and the boards it only remembers the name of.
+const namedBoards = (block: Block): string[] => [...blockBoards(block), ...block.renamed]
 
-// The boards a block's layout uses, once for each use (a board used twice shows twice), and the
-// boards it only remembers the name of.
-function usesOf(block: Block): string[] {
-  if (block.type === 'slab') return [block.parts.slab]
-  const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
-  const fromSections = sectionsOf(block.root).flatMap((s) => [
-    ...(s.split?.dividers ?? []),
-    ...(s.fill ? [s.fill.board, ...(s.fill.kind === 'glass' ? s.fill.stops : [])] : []),
-  ])
-  return [stile_l, stile_r, rail_top, rail_bottom, ...fromSections]
+// How a refusal names a block's record, and where Brian changes one of its parts: a door's layout
+// (a frame door or a slab), the face frame, the case.
+type Layout = { the: string; of: string; change: string }
+const DOOR: Layout = { the: "The door's layout", of: "the door's layout", change: 'pick it on the door and use Remove there' }
+function layoutOf(block: Block): Layout {
+  if (block.type === 'case') return { the: 'The case', of: 'the case', change: 'pick the case and change it there' }
+  if (block.type === 'frame' && block.use === 'face_frame') {
+    return { the: 'The face frame', of: 'the face frame', change: 'pick the face frame and change it there' }
+  }
+  return DOOR
 }
-
-const namedBoards = (block: Block): string[] => [...usesOf(block), ...block.renamed]
 
 // What the problems of one model are. `was` is the model before the batch: a board it names that
 // the batch took away is told as a part of the layout, by its name.
@@ -50,78 +49,149 @@ function problems(model: Model, was: Model): string[] {
   const wasNamed = new Set((was.blocks ?? []).flatMap(namedBoards))
   const out: string[] = []
 
-  const lacks = (id: string): string => `The door's layout names ${id}, which isn't in the piece.`
-  const board = (id: string): void => {
+  const board = (id: string, layout: Layout): void => {
     const here = boards.get(id)
     if (here?.generated) {
       // The rules make a copy again on every change and strip it when its repeat shrinks, so the
       // layout would come to name a board that isn't there. (Told by `generated`, never by the id.)
       const source = boards.get(here.generated.from)?.name ?? here.generated.from
       out.push(
-        `${here.name} is copy ${here.generated.index} of ${source}, made by the rules, and the door's layout ` +
+        `${here.name} is copy ${here.generated.index} of ${source}, made by the rules, and ${layout.of} ` +
           `can't name a copy (the rules make it again on every change). Name ${source} instead.`,
       )
       return
     }
     if (here) return
     const gone = wasNamed.has(id) ? wasBoards.get(id) : undefined
-    out.push(gone ? `${gone.name} is part of the door's layout: pick it on the door and use Remove there.` : lacks(id))
+    out.push(gone ? `${gone.name} is part of ${layout.of}: ${layout.change}.` : `${layout.the} names ${id}, which isn't in the piece.`)
   }
-  const opening = (id: string): void => {
-    if (!openings.has(id)) out.push(lacks(id))
-  }
-  // A number a block's record names, as the block's scope finds it (rules/scope.ts).
-  const number =
-    (block: Block) =>
-    (name: string | null): void => {
-      if (name !== null && !findNumber(model, block.id, name)) out.push(lacks(name))
-    }
 
   const blockIds = new Set<string>()
   const uses = new Map<string, number>()
+  const usedBy = new Map<string, Layout>() // each board's first block, whose words tell a second use
   for (const block of blocks) {
-    if (blockIds.has(block.id)) out.push(`The door's layout has two blocks called ${block.id}.`)
+    const layout = layoutOf(block)
+    if (blockIds.has(block.id)) out.push(`${layout.the} has two blocks called ${block.id}.`)
     blockIds.add(block.id)
-    for (const id of namedBoards(block)) board(id)
-    for (const id of usesOf(block)) uses.set(id, (uses.get(id) ?? 0) + 1)
-    if (block.type === 'frame') sectionProblems(block, { boards, opening, number: number(block), out })
+    for (const id of namedBoards(block)) board(id, layout)
+    for (const id of blockBoards(block)) {
+      uses.set(id, (uses.get(id) ?? 0) + 1)
+      if (!usedBy.has(id)) usedBy.set(id, layout)
+    }
+    if (block.type !== 'slab') {
+      const lacks = (id: string): void => void out.push(`${layout.the} names ${id}, which isn't in the piece.`)
+      sectionProblems(model, block, {
+        boards,
+        layout,
+        opening: (id) => (openings.has(id) ? undefined : lacks(id)),
+        // A number a block's record names, as the block's scope finds it (rules/scope.ts).
+        number: (name) => (name === null || findNumber(model, block.id, name) ? undefined : lacks(name)),
+        out,
+      })
+    }
     boxProblems(model, block, { boards, out })
   }
 
   for (const [id, n] of uses) {
-    if (n > 1 && boards.has(id)) out.push(`The door's layout uses ${boards.get(id)!.name} in two places.`)
+    if (n > 1 && boards.has(id)) out.push(`${usedBy.get(id)!.the} uses ${boards.get(id)!.name} in two places.`)
   }
   for (const block of blocks) if (block.type === 'frame') anchorProblems(block, boards, uses, out)
+  out.push(...loopProblems(model))
   return [...new Set(out)]
 }
 
-// What the checks of one model share: its boards, what to say about an opening or a number it
-// lacks, and the problems found so far.
+// What the checks of one model share: its boards, the words for the block's record, what to say
+// about an opening or a number it lacks, and the problems found so far.
 type Checks = {
   boards: Map<string, Board>
+  layout: Layout
   opening: (id: string) => void
   number: (name: string | null) => void
   out: string[]
 }
 
-// One frame block's sections: the shape of each, and what each names that isn't a part.
-function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Checks): void {
+// ── Fills ────────────────────────────────────────────────────────────────────
+
+// A fill as a sentence names what it holds.
+const FILL_WORDS: Record<Fill['kind'], string> = {
+  panel: 'a panel',
+  glass: 'glass',
+  open: 'nothing',
+  door: 'a door',
+  pair: 'a pair of doors',
+  drawer: 'a drawer',
+  fixed: 'a fixed front',
+  shelves: 'adjustable shelves',
+}
+
+// Why a fill doesn't suit the block whose section holds it, or null when it does: a door's section
+// holds a panel or glass; a face frame's opening a door, a pair, a drawer, a fixed front or nothing;
+// a case's interior adjustable shelves or nothing.
+function fillMisfit(block: FrameBlock | CaseBlock, kind: Fill['kind']): string | null {
+  if (block.type === 'case') {
+    return kind === 'open' || kind === 'shelves'
+      ? null
+      : `The case's interior can't hold ${FILL_WORDS[kind]}: give it adjustable shelves or nothing.`
+  }
+  if (block.use === 'face_frame') {
+    return kind === 'panel' || kind === 'glass' || kind === 'shelves'
+      ? `A face frame opening can't hold ${FILL_WORDS[kind]}: give it a door, a drawer or nothing.`
+      : null
+  }
+  if (kind === 'panel' || kind === 'glass') return null
+  return kind === 'open'
+    ? "A door's section can't be left open: give it a panel or glass."
+    : `A door's section can't hold ${FILL_WORDS[kind]}: give it a panel or glass.`
+}
+
+// What a fill names that isn't a part: its opening; a panel or glass board of the right kind; each
+// block it holds in the piece, sitting in the block whose opening holds it.
+function fillProblems(model: Model, block: FrameBlock | CaseBlock, fill: Fill, { boards, opening, out }: Checks): void {
+  opening(fill.opening)
+  const misfit = fillMisfit(block, fill.kind)
+  if (misfit) out.push(misfit)
+  if (fill.kind === 'panel' || fill.kind === 'glass') {
+    const b = boards.get(fill.board)
+    if (b && fill.kind === 'panel' && b.kind !== 'panel') {
+      out.push(`${b.name} fills a section as a panel, but it isn't a panel board. Use a panel board there.`)
+    }
+    if (b && fill.kind === 'glass' && b.kind !== 'glass') {
+      out.push(`${b.name} fills a section as glass, but it isn't a glass board. Use a glass board there.`)
+    }
+  }
+  const blocks = model.blocks ?? []
+  for (const id of heldBlocks(fill)) {
+    const child = blocks.find((b) => b.id === id)
+    if (!child) {
+      out.push(`${block.name}'s opening holds a block (${id}) that isn't in the piece.`)
+    } else if (child.parent !== block.id) {
+      const sits = child.parent === null ? 'the piece' : (blocks.find((b) => b.id === child.parent)?.name ?? child.parent)
+      out.push(`${child.name} fills an opening in ${block.name}, but sits in ${sits}: a block in an opening sits in that opening's block.`)
+    }
+  }
+}
+
+// ── Sections ─────────────────────────────────────────────────────────────────
+
+// One frame's or case's sections: the shape of each, and what each names that isn't a part.
+function sectionProblems(model: Model, block: FrameBlock | CaseBlock, checks: Checks): void {
+  const { layout, number, out } = checks
   const seen = new Set<string>()
-  for (const s of sectionsOf(block.root)) {
-    if (seen.has(s.id)) out.push(`The door's layout has two sections called ${s.id}.`)
+  for (const s of blockSections(block)) {
+    if (seen.has(s.id)) out.push(`${layout.the} has two sections called ${s.id}.`)
     seen.add(s.id)
 
     if (s.split && s.fill) {
-      out.push(`The door's layout has a section (${s.id}) that is both split and filled: a section is one or the other.`)
+      out.push(`${layout.the} has a section (${s.id}) that is both split and filled: a section is one or the other.`)
     } else if (!s.split && !s.fill) {
-      out.push(`The door's layout has a section (${s.id}) that is neither split nor filled: a section is one or the other.`)
+      out.push(`${layout.the} has a section (${s.id}) that is neither split nor filled: a section is one or the other.`)
     }
 
     if (s.split) {
       const { dividers, sections, spacing, width, tenon } = s.split
       if (sections.length !== dividers.length + 1) {
         out.push(
-          `The door's layout has a split of ${plural(dividers.length, 'divider')} with ${plural(sections.length, 'section')}: ` +
+          `${layout.the} has a split of ${plural(dividers.length, 'divider')} with ${plural(sections.length, 'section')}: ` +
             `a split has one more section than it has dividers.`,
         )
       }
@@ -129,7 +199,7 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
         number(spacing.at)
         if (dividers.length > 1) {
           out.push(
-            `The door's layout puts a set position on ${plural(dividers.length, 'divider')}: ` +
+            `${layout.the} puts a set position on ${plural(dividers.length, 'divider')}: ` +
               `a set position is for a split of one divider.`,
           )
         }
@@ -138,17 +208,38 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
       number(tenon)
     }
 
-    if (s.fill) {
-      opening(s.fill.opening)
-      const b = boards.get(s.fill.board)
-      if (b && s.fill.kind === 'panel' && b.kind !== 'panel') {
-        out.push(`${b.name} fills a section as a panel, but it isn't a panel board. Use a panel board there.`)
-      }
-      if (b && s.fill.kind === 'glass' && b.kind !== 'glass') {
-        out.push(`${b.name} fills a section as glass, but it isn't a glass board. Use a glass board there.`)
-      }
-    }
+    if (s.fill) fillProblems(model, block, s.fill, checks)
   }
+}
+
+// ── Blocks in blocks ─────────────────────────────────────────────────────────
+
+// Each ring of blocks that sit inside each other (a parent chain that comes back to where it began),
+// told once, its blocks in the model's order.
+function loopProblems(model: Model): string[] {
+  const blocks = model.blocks ?? []
+  const byId = new Map(blocks.map((b) => [b.id, b]))
+  const told = new Set<string>()
+  const out: string[] = []
+  for (const start of blocks) {
+    const ring = new Set<string>([start.id])
+    let at = start.parent
+    while (at !== null && at !== start.id && !ring.has(at) && byId.has(at)) {
+      ring.add(at)
+      at = byId.get(at)!.parent
+    }
+    if (at !== start.id) continue // the chain ends in the piece, or runs into a ring it isn't part of
+    const names = blocks.filter((b) => ring.has(b.id)).map((b) => b.name)
+    const key = blocks.filter((b) => ring.has(b.id)).map((b) => b.id).join(' ')
+    if (told.has(key)) continue
+    told.add(key)
+    out.push(
+      names.length === 1
+        ? `${names[0]} sits inside itself: a block can't sit inside itself. Set it in the piece.`
+        : `${listNames(names)} sit inside each other: a block can't sit inside itself. Set one of them in the piece.`,
+    )
+  }
+  return out
 }
 
 // A block's own box (rules/boxRules.ts): what its rules are set against must be in the piece (and
@@ -224,7 +315,12 @@ function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map
 //   - has a section that is split and filled, or neither;
 //   - has a split without one more section than dividers, or a set position on several dividers;
 //   - fills a section as a panel with a board that isn't one, or as glass with one that isn't;
-//   - puts a divider in a section it isn't fixed to (anchored to other parts than the section's own).
+//   - fills a section with what its block doesn't hold: a door's sections hold a panel or glass, a
+//     face frame's openings a door, a pair, a drawer, a fixed front or nothing, a case's interior
+//     adjustable shelves or nothing;
+//   - fills a section with a block the piece lacks, or one that doesn't sit in it (its parent);
+//   - puts a divider in a section it isn't fixed to (anchored to other parts than the section's own);
+//   - sits inside itself, through its parents.
 // A board `before`'s blocks name and `after` lacks is told by its name: it is a part of the layout.
 export function blockRefusals(before: Model, after: Model): string[] {
   const had = new Set(problems(before, before))

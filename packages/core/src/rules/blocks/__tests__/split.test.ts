@@ -19,7 +19,7 @@ import {
 } from '../../../index.js'
 import type { Board, FrameBlock, FrameDoorSpec, IdMaker, Model, Op, Section } from '../../../index.js'
 import { THREE_PANEL_DOOR_OPS } from '../legacy/threePanelDoor.js'
-import { OPTS, build, change, roundTrip } from './helpers.js'
+import { OPTS, build, change, fillBoard, roundTrip } from './helpers.js'
 
 // Splitting a section (build 1, Task 7; door design §5.3-5.5): any panel of a door takes N middle
 // rails or mullions, the count changes, the split comes out again. Each edit is one batch of
@@ -490,7 +490,7 @@ describe('setSplitCount', () => {
       for (const id of split.dividers) expect(jointsOf(d, id)).toHaveLength(2)
       // The first rail and the top section's panel stay put; the end of the split changes.
       expect(split.dividers[0]).toBe(first)
-      expect(split.sections[count].fill?.board).toBe(top.fill!.board)
+      expect(fillBoard(split.sections[count].fill)).toBe(fillBoard(top.fill))
     }
     // Nothing to change.
     expect(setSplitCount(d, blk, root, 2, shop, ids)).toEqual([])
@@ -578,11 +578,11 @@ describe('setSplitCount', () => {
     d = edit(d, setSplitCount(d, blk, root, 3, shop, ids))
     const next = blockOf(d).root.split!
     expect(next.dividers.slice(1)).toEqual(split.dividers)
-    expect(next.sections[0].fill?.board).toBe(bottom.fill!.board)
+    expect(fillBoard(next.sections[0].fill)).toBe(fillBoard(bottom.fill))
     next.dividers.forEach((id, k) => expect(board(d, id).place).toMatchObject({ y: { index: k, count: 3, spacing } }))
     d = edit(d, setSplitCount(d, blk, root, 1, shop, ids))
     expect(blockOf(d).root.split!.dividers).toEqual([split.dividers[1]])
-    expect(sectionAt(d, 0).fill?.board).toBe(bottom.fill!.board)
+    expect(fillBoard(sectionAt(d, 0).fill)).toBe(fillBoard(bottom.fill))
   })
 
   // R41b: a panel a split edit makes with the same opening as a panel the split keeps is made like
@@ -670,7 +670,7 @@ describe('removeSplit', () => {
     expect(one.openings).toHaveLength(1)
     expect(blockOf(one).root).toEqual({ id: root, split: null, fill: { kind: 'panel', board: panels(one)[0].id, opening: one.openings[0].id } })
     const panel = panels(one)[0]
-    expect(panel.dims).toEqual(board(m, blockOf(m).root.fill!.board).dims)
+    expect(panel.dims).toEqual(board(m, fillBoard(blockOf(m).root.fill)).dims)
     expect(panel.name).toBe('Panel')
     expect(panel.glue_up).toEqual({ max_strip_width: 5.5, strips: 6 })
     // And the numbers the splits made that nothing else reads: the mullion's. The door's middle rail
@@ -690,7 +690,7 @@ describe('removeSplit', () => {
         { op: 'set_block', block: { ...blockOf(x), renamed: [...blockOf(x).renamed, id] } },
       ])
     // A renamed panel, split.
-    const named = rename(m, blockOf(m).root.fill!.board, 'Raised panel')
+    const named = rename(m, fillBoard(blockOf(m).root.fill), 'Raised panel')
     let d = edit(named, splitSection(named, blk, root, 'rails', 1, shop, ids))
     expect(blockOf(d).renamed).toEqual([])
     // A renamed mullion and rail, in a split that comes out; a renamed part that stays keeps its name.

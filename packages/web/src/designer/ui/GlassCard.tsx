@@ -49,7 +49,7 @@ export function glassSub(part: DoorPart): string {
 function pickFill(blockId: string, sectionId: string): void {
   const block = useModelStore.getState().model?.blocks.find((b) => b.id === blockId)
   const fill = block?.type === 'frame' ? findSection(block, sectionId)?.section.fill : null
-  if (fill) useScreenStore.getState().set({ pick: { part: fill.board }, noteEdit: false })
+  if (fill?.kind === 'panel' || fill?.kind === 'glass') useScreenStore.getState().set({ pick: { part: fill.board }, noteEdit: false })
 }
 
 // "Holds   Panel | Glass". Glass is held the way the shop's How I build says.

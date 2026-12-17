@@ -11,18 +11,60 @@ import type { Block, Fill, FrameBlock, Section, Split } from './schema.js'
 // Every section of a tree, parents before the sections they hold.
 const sectionsOf = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).flatMap(sectionsOf)]
 
-// Every section a block's record holds: a frame's tree; none for a slab.
-export const blockSections = (block: Block): Section[] => (block.type === 'frame' ? sectionsOf(block.root) : [])
+// Every section a block's record holds: a frame's or a case's tree; none for a slab.
+export const blockSections = (block: Block): Section[] => (block.type === 'slab' ? [] : sectionsOf(block.root))
 
-// Every board the record names: its parts, and in its sections the dividers, the fills and their
-// stops. Not `renamed`, which only remembers the names Brian chose for some of them.
+// The boards a block's parts are, each once for each use: a frame's stiles and rails, a slab's board,
+// a case's sides, bottom, back, top or stretchers, nailer, base parts and slide supports (not the
+// face frame mullions the supports are behind, which are the face frame's).
+export function blockParts(block: Block): string[] {
+  switch (block.type) {
+    case 'frame':
+      return [block.parts.stile_l, block.parts.stile_r, block.parts.rail_top, block.parts.rail_bottom]
+    case 'slab':
+      return [block.parts.slab]
+    case 'case': {
+      const p = block.parts
+      const some = (id: string | null): string[] => (id === null ? [] : [id])
+      return [
+        p.side_l,
+        p.side_r,
+        p.bottom,
+        ...some(p.back),
+        ...some(p.top),
+        ...(p.stretchers ?? []),
+        ...some(p.nailer),
+        ...p.base,
+        ...p.supports.map((s) => s.board),
+      ]
+    }
+  }
+}
+
+// The boards a fill is: a panel, glass and its stops, adjustable shelves; none for a fill that is
+// nothing or holds blocks.
+export function fillBoards(fill: Fill): string[] {
+  switch (fill.kind) {
+    case 'panel':
+      return [fill.board]
+    case 'glass':
+      return [fill.board, ...fill.stops]
+    case 'shelves':
+      return [...fill.boards]
+    case 'open':
+    case 'door':
+    case 'pair':
+    case 'drawer':
+    case 'fixed':
+      return []
+  }
+}
+
+// Every board the record names: its parts, and in its sections the dividers and the fills' boards,
+// each once for each use. Not `renamed`, which only remembers the names Brian chose for some of them.
 export function blockBoards(block: Block): string[] {
-  const parts = Object.values(block.parts)
-  const inSections = blockSections(block).flatMap((s) => [
-    ...(s.split?.dividers ?? []),
-    ...(s.fill ? [s.fill.board, ...(s.fill.kind === 'glass' ? s.fill.stops : [])] : []),
-  ])
-  return [...parts, ...inSections]
+  const inSections = blockSections(block).flatMap((s) => [...(s.split?.dividers ?? []), ...(s.fill ? fillBoards(s.fill) : [])])
+  return [...blockParts(block), ...inSections]
 }
 
 // The openings the record names: each fill's.
@@ -47,12 +89,21 @@ export const childBlocks = (model: Model, id: string): Block[] => (model.blocks 
 // The blocks that sit in no other block: the piece's own, in the model's order.
 export const topBlocks = (model: Model): Block[] => (model.blocks ?? []).filter((b) => !b.parent)
 
-// The child blocks a fill holds: none for a door's panel or glass. Each fill that holds blocks (a
-// face frame opening's door, pair, drawer or fixed front) names them here.
-function heldBlocks(fill: Fill): string[] {
+// The child blocks a fill holds: a face frame opening's door, the two doors of a pair, a drawer's
+// front and box, a fixed front; none for any other fill.
+export function heldBlocks(fill: Fill): string[] {
   switch (fill.kind) {
+    case 'door':
+    case 'fixed':
+      return [fill.block]
+    case 'pair':
+      return [...fill.blocks]
+    case 'drawer':
+      return [fill.front, fill.box]
     case 'panel':
     case 'glass':
+    case 'open':
+    case 'shelves':
       return []
   }
 }

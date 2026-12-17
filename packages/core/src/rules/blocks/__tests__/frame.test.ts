@@ -17,7 +17,7 @@ import {
 import type { Board, FrameBlock, FrameDoorSpec, Model, Op } from '../../../index.js'
 import { SHAKER_CABINET_DOOR_OPS } from '../legacy/shakerCabinetDoor.js'
 import { SLAB_DOOR_OPS } from '../legacy/slabDoor.js'
-import { OPTS, build, change, handSplit, roundTrip } from './helpers.js'
+import { OPTS, build, change, fillBoard, handSplit, roundTrip } from './helpers.js'
 
 // The Frame block (build 1, Task 6): makeFrameDoorOps makes a whole frame-and-panel door from an
 // empty piece as one batch, the block record naming its parts; the section helpers read the
@@ -146,6 +146,7 @@ describe('makeFrameDoorOps', () => {
     expect(block).toEqual({
       id: 'blk_shaker_1',
       type: 'frame',
+      use: 'door',
       name: 'Shaker cabinet door',
       box: { kind: 'piece' },
       parent: null,
@@ -330,7 +331,7 @@ describe('sections', () => {
     const roles = partRoles(b2)
     expect(roles.get(rail)).toEqual({ role: 'divider', dir: 'rails', section: 'sec_t_1', index: 0 })
     expect(roles.get(mullion)).toEqual({ role: 'divider', dir: 'mullions', section: upper, index: 0 })
-    expect(roles.get(right.fill!.board)).toEqual({ role: 'panel', section: right.id })
+    expect(roles.get(fillBoard(right.fill))).toEqual({ role: 'panel', section: right.id })
     expect(roles.size).toBe(4 + 2 + 3) // the frame, two dividers, three panels
   })
 

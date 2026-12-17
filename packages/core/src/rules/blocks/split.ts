@@ -48,6 +48,7 @@ import {
 } from './frame.js'
 import { SPLIT_OWNED, withNames } from './names.js'
 import type { FrameBlock, Section, Split } from './schema.js'
+import { fillBoards } from './tree.js'
 
 type Dir = Split['dir']
 const EVEN: Spacing = { kind: 'even' }
@@ -396,7 +397,7 @@ function keptLike(door: Door, kept: { section: Section; at: number }[], sizes: [
     .filter((k) => k.section.fill?.kind === 'panel' && sizes[k.at] && same(sizes[k.at], sizes[at]))
     .sort((p, q) => Math.abs(p.at - at) - Math.abs(q.at - at) || p.at - q.at)
   const fill = near[0]?.section.fill
-  return (fill && door.boards.get(fill.board)) ?? null
+  return fill?.kind === 'panel' ? (door.boards.get(fill.board) ?? null) : null
 }
 
 // ── Taking parts out ─────────────────────────────────────────────────────────
@@ -408,7 +409,7 @@ export function clearOps(section: Section): Op[] {
   const leaves = sectionsIn(section).flatMap((s) => (s.fill ? [s.fill] : []))
   const dividers = (s: Section): string[] => [...(s.split?.sections ?? []).flatMap(dividers), ...(s.split?.dividers ?? [])]
   return [
-    ...leaves.flatMap((f): Op[] => [f.board, ...(f.kind === 'glass' ? f.stops : [])].map((id) => ({ op: 'remove_board', id }))),
+    ...leaves.flatMap((f): Op[] => fillBoards(f).map((id) => ({ op: 'remove_board', id }))),
     ...leaves.map((f): Op => ({ op: 'remove_opening', id: f.opening })),
     ...dividers(section).map((id): Op => ({ op: 'remove_board', id })),
   ]
@@ -516,7 +517,7 @@ function moveSection(door: Door, section: Section, from: string, to: string): { 
   const swap = (a: Anchor): Anchor => (a.of === from ? { ...a, of: to } : a)
   const swapRule = (r: AxisRule): AxisRule => (r.rule === 'at' ? { ...r, to: swap(r.to) } : { ...r, from: swap(r.from), to: swap(r.to) })
   const all = sectionsIn(section)
-  const parts = new Set(all.flatMap((s) => [...(s.split?.dividers ?? []), ...(s.fill ? [s.fill.board, ...(s.fill.kind === 'glass' ? s.fill.stops : [])] : [])]))
+  const parts = new Set(all.flatMap((s) => [...(s.split?.dividers ?? []), ...(s.fill ? fillBoards(s.fill) : [])]))
 
   const ops: Op[] = []
   const openings = new Map<string, string>() // old opening id → new

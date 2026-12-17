@@ -4,10 +4,14 @@
 // the ids the layout tools take; the finders say which block a section, a divider or a board
 // belongs to. It reads what the engine evaluated and works nothing out: every size it gives is a
 // board's or a named number's as stored.
-import { findNumber, findSection, partRoles, sectionWords } from '@tenon/core'
-import type { Block, FrameBlock, Model, Section } from '@tenon/core'
+import { blockBoards, findNumber, findSection, partRoles, sectionWords } from '@tenon/core'
+import type { Block, FrameBlock, Model, Section, SlabBlock } from '@tenon/core'
 
-const frames = (model: Model): FrameBlock[] => (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame')
+// The doors: a frame made as a door (not a cabinet's face frame) and a slab. A case and its face
+// frame are a cabinet's, which these door tools leave alone.
+const isDoor = (b: Block): b is FrameBlock | SlabBlock => b.type === 'slab' || (b.type === 'frame' && b.use === 'door')
+const frames = (model: Model): FrameBlock[] =>
+  (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame' && b.use === 'door')
 
 // The frame that has section `id` in its tree, or null.
 export const frameWithSection = (model: Model, id: string): FrameBlock | null =>
@@ -17,10 +21,10 @@ export const frameWithSection = (model: Model, id: string): FrameBlock | null =>
 export const frameWithDivider = (model: Model, id: string): FrameBlock | null =>
   frames(model).find((b) => partRoles(b).get(id)?.role === 'divider') ?? null
 
-// The block that names board `id` (a stile, a rail, a divider, a panel or glass or a stop, a slab),
-// or null when no door does.
+// The block that names board `id` (a stile, a rail, a divider, a panel or glass or a stop, a slab,
+// or a part of a cabinet's case or face frame), or null when no block does.
 export const blockNaming = (model: Model, id: string): Block | null =>
-  (model.blocks ?? []).find((b) => partRoles(b).has(id) || Object.values(b.parts).includes(id)) ?? null
+  (model.blocks ?? []).find((b) => blockBoards(b).includes(id)) ?? null
 
 // ── The tree ─────────────────────────────────────────────────────────────────
 
@@ -60,7 +64,7 @@ export function getDoorLayout(model: Model): DoorOut[] {
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const named = (id: string): Named => ({ board_id: id, name: boards.get(id)?.name ?? null })
 
-  return (model.blocks ?? []).map((block): DoorOut => {
+  return (model.blocks ?? []).filter(isDoor).map((block): DoorOut => {
     if (block.type === 'slab') return { block_id: block.id, name: block.name, type: 'slab', parts: { slab: named(block.parts.slab) } }
 
     const section = (s: Section): SectionOut => {
@@ -69,12 +73,8 @@ export function getDoorLayout(model: Model): DoorOut[] {
       if (s === block.root) out.where = 'whole door'
       else if (words) out.where = words
       const fill = s.fill
-      if (fill) {
-        out.fill =
-          fill.kind === 'panel'
-            ? { kind: 'panel', ...named(fill.board) }
-            : { kind: 'glass', ...named(fill.board), held: fill.held, stops: fill.stops.length }
-      }
+      if (fill?.kind === 'panel') out.fill = { kind: 'panel', ...named(fill.board) }
+      else if (fill?.kind === 'glass') out.fill = { kind: 'glass', ...named(fill.board), held: fill.held, stops: fill.stops.length }
       const split = s.split
       if (split) {
         const width = findNumber(model, block.id, split.width) // as the door's own scope reads it

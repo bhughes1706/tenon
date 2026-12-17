@@ -15,7 +15,7 @@ import {
   splitSection,
 } from '../../../index.js'
 import type { FrameBlock, FrameDoorSpec, IdMaker, Model, Op, Section } from '../../../index.js'
-import { build, change, handSplit, roundTrip } from './helpers.js'
+import { build, change, fillBoard, handSplit, roundTrip } from './helpers.js'
 
 // Part names (build 1, Task 6; door design §5.2): what a part of a door is called follows from
 // where it is in the layout. nameOps gives the renames a layout edit brings; a part Brian renamed
@@ -76,7 +76,7 @@ describe('part names', () => {
       [block.parts.stile_r]: 'Right stile',
       [block.parts.rail_top]: 'Top rail',
       [block.parts.rail_bottom]: 'Bottom rail',
-      [block.root.fill!.board]: 'Panel',
+      [fillBoard(block.root.fill)]: 'Panel',
     })
     // The door is made with its names, so there is nothing to rename.
     expect(nameOps(m, [])).toEqual([])
@@ -144,13 +144,13 @@ describe('part names', () => {
     const root = blockOf(m).root.id
     const one = split(m, root, 'mullions', 1, ids)
     expect(nameOf(one, blockOf(one).root.split!.dividers[0])).toBe('Mullion')
-    expect(nameOf(one, sectionAt(one, 0).fill!.board)).toBe('Panel, left section')
-    expect(nameOf(one, sectionAt(one, 1).fill!.board)).toBe('Panel, right section')
+    expect(nameOf(one, fillBoard(sectionAt(one, 0).fill))).toBe('Panel, left section')
+    expect(nameOf(one, fillBoard(sectionAt(one, 1).fill))).toBe('Panel, right section')
 
     const two = split(m, root, 'mullions', 2, seqIds('two'))
     // All of one split alike, so the cut list can say "Mullion ×2".
     expect(blockOf(two).root.split!.dividers.map((id) => nameOf(two, id))).toEqual(['Mullion', 'Mullion'])
-    expect([0, 1, 2].map((k) => nameOf(two, sectionAt(two, k).fill!.board))).toEqual([
+    expect([0, 1, 2].map((k) => nameOf(two, fillBoard(sectionAt(two, k).fill)))).toEqual([
       'Panel, left section',
       'Panel, middle section',
       'Panel, right section',
@@ -164,9 +164,9 @@ describe('part names', () => {
     expect(nameOf(both, sectionAt(both, 2).split!.dividers[0])).toBe('Mullion, top section')
     expect(nameOf(both, sectionAt(both, 0).split!.dividers[0])).toBe('Mullion, bottom section')
     // The panels, each with its section, outside in.
-    expect(nameOf(both, sectionAt(both, 2, 0).fill!.board)).toBe('Panel, top section, left section')
-    expect(nameOf(both, sectionAt(both, 1).fill!.board)).toBe('Panel, middle section')
-    expect(nameOf(both, sectionAt(both, 0, 1).fill!.board)).toBe('Panel, bottom section, right section')
+    expect(nameOf(both, fillBoard(sectionAt(both, 2, 0).fill))).toBe('Panel, top section, left section')
+    expect(nameOf(both, fillBoard(sectionAt(both, 1).fill))).toBe('Panel, middle section')
+    expect(nameOf(both, fillBoard(sectionAt(both, 0, 1).fill))).toBe('Panel, bottom section, right section')
     // The rails keep theirs.
     expect(blockOf(both).root.split!.dividers.map((id) => nameOf(both, id))).toEqual(['Middle rail 2', 'Middle rail 1'])
     expect(names(both).filter((n) => n.startsWith('Panel'))).toHaveLength(5)
@@ -214,25 +214,25 @@ describe('part names', () => {
       const block = blockOf(m1)
       const section = block.root.split!.sections[k]
       const fill = section.fill!
-      const pane = m1.boards.find((b) => b.id === fill.board)!
+      const pane = m1.boards.find((b) => b.id === fillBoard(fill))!
       pane.kind = 'glass'
       pane.panel_fit = null
       const stops = [1, 2, 3, 4].map((n) => `brd_${tag}_stop_${n}`)
       for (const id of stops) m1.boards.push({ ...pane, id, kind: 'board', name: 'Strip', place: null })
-      section.fill = { kind: 'glass', board: fill.board, opening: fill.opening, held: 'rout_after', stops }
+      section.fill = { kind: 'glass', board: fillBoard(fill), opening: fill.opening, held: 'rout_after', stops }
       return m1
     }
     const left = glazed(two, 0, 'l')
     const leftNames = partNames(left, blockOf(left))
-    expect(leftNames[sectionAt(left, 0).fill!.board]).toBe('Glass')
+    expect(leftNames[fillBoard(sectionAt(left, 0).fill)]).toBe('Glass')
     expect([1, 2, 3, 4].map((n) => leftNames[`brd_l_stop_${n}`])).toEqual(Array(4).fill('Glass stop'))
     // One panel is left: no section for it.
-    expect(leftNames[sectionAt(left, 1).fill!.board]).toBe('Panel')
+    expect(leftNames[fillBoard(sectionAt(left, 1).fill)]).toBe('Panel')
 
     const both = glazed(left, 1, 'r')
     const bothNames = partNames(both, blockOf(both))
-    expect(bothNames[sectionAt(both, 0).fill!.board]).toBe('Glass, left section')
-    expect(bothNames[sectionAt(both, 1).fill!.board]).toBe('Glass, right section')
+    expect(bothNames[fillBoard(sectionAt(both, 0).fill)]).toBe('Glass, left section')
+    expect(bothNames[fillBoard(sectionAt(both, 1).fill)]).toBe('Glass, right section')
     expect(bothNames.brd_l_stop_1).toBe('Glass stop, left section')
     expect(bothNames.brd_r_stop_4).toBe('Glass stop, right section')
   })
@@ -303,8 +303,8 @@ describe('nameOps', () => {
     const after = change(m, ops)
     const [lower, upper] = blockOf(after).root.split!.sections
     expect(renames).toEqual([
-      { op: 'update_board', id: lower.fill!.board, patch: { name: 'Panel, lower section' } },
-      { op: 'update_board', id: upper.fill!.board, patch: { name: 'Panel, upper section' } },
+      { op: 'update_board', id: fillBoard(lower.fill), patch: { name: 'Panel, lower section' } },
+      { op: 'update_board', id: fillBoard(upper.fill), patch: { name: 'Panel, upper section' } },
     ])
     // With them, the batch is one undo step back to the door it came from.
     const named = roundTrip(m, [...ops, ...renames])

@@ -54,7 +54,7 @@ export function upgradeDoc(doc: unknown): UpgradeResult {
 
 // The door in the block form, evaluated; null when the model isn't a door the old screen read, the
 // block form can't hold it as it is, or it already has a block.
-function convertDoor(model: Model): { doc: Model; block: Block } | null {
+function convertDoor(model: Model): { doc: Model; block: FrameBlock | SlabBlock } | null {
   if (!model.piece || (model.blocks ?? []).length > 0) return null
   // A stored document may hold no copies (a library item is kept without them): the rules make them.
   const before = evaluateRules(model)
@@ -195,6 +195,7 @@ function frameDoorBlock(m: Model): FrameBlock | null {
   return {
     id: BLOCK,
     type: 'frame',
+    use: 'door',
     name: m.name,
     box: { kind: 'piece' },
     parent: null,

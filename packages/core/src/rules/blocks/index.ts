@@ -15,6 +15,9 @@ export {
   type Block,
   type FrameBlock,
   type SlabBlock,
+  type CaseBlock,
+  type CaseParts,
+  type CaseChoices,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
 export { blockBoards, blockOfBoard, blockById, childBlocks, topBlocks, holderOf, blockWords } from './tree.js'
@@ -37,6 +40,7 @@ export {
   type FrameDoorSpec,
   type SectionBounds,
   type BlockPartRole,
+  type CaseBasePart,
 } from './frame.js'
 export { partNames, nameOps, labelOps, withNames, SPLIT_OWNED } from './names.js'
 export { splitSection, setSplitCount, removeSplit, splitTenonOps } from './split.js'
@@ -44,3 +48,4 @@ export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, sibli
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
 export { placeDoorOps, extractDoor, type PlaceInto } from './place.js'
+export { makeCabinetOps, type CabinetSpec } from './case.js'

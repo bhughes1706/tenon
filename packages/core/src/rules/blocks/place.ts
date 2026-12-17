@@ -172,6 +172,7 @@ const numberOp = (n: NamedNumber, block: string): SetNumberOp => ({
 export function placeDoorOps(model: Model, door: Model, into: PlaceInto, ids: IdMaker): { ops: Op[]; block: string } {
   const all = door.blocks ?? []
   const src = all.length === 1 ? topBlocks(door)[0] : undefined
+  if (all.some((b) => b.type === 'case')) throw new Error("That library entry is a cabinet, not a door: pick a door from the Doors shelf.")
   if (!src || (src.type !== 'frame' && src.type !== 'slab')) {
     throw new Error(`That library entry isn't a door: it holds ${all.length} block${all.length === 1 ? '' : 's'}.`)
   }
@@ -208,6 +209,9 @@ export function placeDoorOps(model: Model, door: Model, into: PlaceInto, ids: Id
         return { ...f, board: re(f.board), opening: re(f.opening) }
       case 'glass':
         return { ...f, board: re(f.board), opening: re(f.opening), stops: f.stops.map(re) }
+      default:
+        // A door's sections hold panels and glass only (blockRefusals refuses any other fill in one).
+        throw new Error(`placeDoorOps: a door's section holds a panel or glass, not ${f.kind}.`)
     }
   }
   const section = (s: Section): Section => ({
@@ -229,6 +233,7 @@ export function placeDoorOps(model: Model, door: Model, into: PlaceInto, ids: Id
       ? {
           ...base,
           type: 'frame',
+          use: 'door',
           parts: { stile_l: re(src.parts.stile_l), stile_r: re(src.parts.stile_r), rail_top: re(src.parts.rail_top), rail_bottom: re(src.parts.rail_bottom) },
           root: section(src.root),
         }
@@ -283,7 +288,7 @@ export function placeDoorOps(model: Model, door: Model, into: PlaceInto, ids: Id
 export function extractDoor(model: Model, blockId: string, id: string, name: string): Model {
   const { model: m, boxes } = evaluateRules(model)
   const block = blockById(m, blockId)
-  if (!block || (block.type !== 'frame' && block.type !== 'slab')) throw new Error(`extractDoor: the piece has no door ${blockId}.`)
+  if (!block || block.type === 'case' || (block.type === 'frame' && block.use !== 'door')) throw new Error(`extractDoor: the piece has no door ${blockId}.`)
   const box = boxes[blockId]
   if (!box) throw new Error(`${block.name}'s size can't be worked out, so it can't be taken out as a door: fix what the piece refuses first.`)
   const door = doorOf(m, block)

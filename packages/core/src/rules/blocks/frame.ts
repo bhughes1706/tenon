@@ -25,8 +25,8 @@ import type { Op } from '../../ops.js'
 import { tenonLenRule, tenonThickRule, type ShopDefaults } from '../../shop.js'
 import type { NumberRule } from '../numberRules.js'
 import type { Anchor, AxisRule } from '../schema.js'
-import type { Block, BlockBox, FrameBlock, Section } from './schema.js'
-import { sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
+import type { Block, BlockBox, CaseBlock, FrameBlock, Section } from './schema.js'
+import { blockSections, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
 
 // The section tree's readers live with what a block holds (tree.ts); the layout edits find them here.
 export { childBounds, nestsIn, rowOf, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
@@ -296,6 +296,7 @@ export function makeFrameDoorOps(spec: FrameDoorSpec, shop: ShopDefaults, ids: I
   const block: FrameBlock = {
     id: blk,
     type: 'frame',
+    use: 'door',
     name: spec.name,
     box: at.box,
     parent: at.parent,
@@ -356,12 +357,12 @@ export function makeSlabDoorOps(
 
 // ── Sections ─────────────────────────────────────────────────────────────────
 
-// The frame block `id`; with no id, the model's first door: its first frame block that sits in no
-// other block (build 1's one door, a door on its own), not one held in a cabinet's opening. Null
-// when there is no such frame.
+// The frame block `id`; with no id, the model's first door: its first frame block that is a door and
+// sits in no other block (build 1's one door, a door on its own), not a cabinet's face frame nor a
+// door held in its opening. Null when there is no such frame.
 export function frameBlock(model: Model, id?: string): FrameBlock | null {
   const frames = (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame')
-  return (id === undefined ? frames.find((b) => !b.parent) : frames.find((b) => b.id === id)) ?? null
+  return (id === undefined ? frames.find((b) => !b.parent && b.use === 'door') : frames.find((b) => b.id === id)) ?? null
 }
 
 // Whether every section is split or filled, and every split has one more section than dividers:
@@ -476,26 +477,48 @@ export function shoulderOps(model: Model): Op[] {
 
 // ── Roles ────────────────────────────────────────────────────────────────────
 
-// The part a board plays in its block (furniture design §5.1). Named apart from the web's own
-// PartRole (Task 14).
+// The part a board plays in its block (furniture design §5.1; cabinets design §5.2). Named apart from
+// the web's own PartRole (Task 14).
+//   - a frame's (a door's or a face frame's): stiles, rails, dividers, and a door's panels, glass and stops;
+//   - a case's: its sides, bottom, back, top or stretchers, nailer, base parts and slide supports
+//     (each with the face frame mullion it is behind), its dividers (fixed shelves and partitions)
+//     and its adjustable shelves.
 export type BlockPartRole =
   | { role: 'stile'; side: 'left' | 'right' }
   | { role: 'rail'; which: 'top' | 'bottom' }
   | { role: 'divider'; dir: 'rails' | 'mullions'; section: string; index: number }
   | { role: 'panel' | 'glass' | 'stop'; section: string }
+  | { role: 'side'; side: 'left' | 'right' }
+  | { role: 'bottom' | 'back' | 'top' | 'nailer' }
+  | { role: 'stretcher'; which: 'front' | 'back' }
+  | { role: 'base'; which: CaseBasePart }
+  | { role: 'support'; mullion: string }
+  | { role: 'shelf'; section: string }
 
-// Each board a frame block names, by id, with its role: a divider by the section its split divides
-// and its place among the split's dividers, a fill by the section it fills. A slab block's one board
-// is the door itself and has no frame role (an empty map).
+// What each board of a case's `base` is, by the base it is (rules/blocks/schema.ts CasePartsSchema).
+export type CaseBasePart = 'front' | 'back' | 'left_rail' | 'right_rail' | 'toe_kick'
+export const BASE_PARTS: Record<CaseBlock['choices']['base'], CaseBasePart[]> = {
+  separate: ['front', 'back', 'left_rail', 'right_rail'],
+  notched: ['toe_kick'],
+  none: [],
+}
+
+// Each board a frame or case block names, by id, with its role: a divider by the section its split
+// divides and its place among the split's dividers, a fill by the section it fills. A face frame's
+// openings hold blocks, not boards, so its fills have no roles. A slab block's one board is the door
+// itself and has no frame role (an empty map).
 export function partRoles(block: Block): Map<string, BlockPartRole> {
   const roles = new Map<string, BlockPartRole>()
-  if (block.type !== 'frame') return roles
-  const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
-  roles.set(stile_l, { role: 'stile', side: 'left' })
-  roles.set(stile_r, { role: 'stile', side: 'right' })
-  roles.set(rail_top, { role: 'rail', which: 'top' })
-  roles.set(rail_bottom, { role: 'rail', which: 'bottom' })
-  for (const { section } of sectionPlaces(block)) {
+  if (block.type === 'slab') return roles
+  if (block.type === 'case') caseRoles(block, roles)
+  else {
+    const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
+    roles.set(stile_l, { role: 'stile', side: 'left' })
+    roles.set(stile_r, { role: 'stile', side: 'right' })
+    roles.set(rail_top, { role: 'rail', which: 'top' })
+    roles.set(rail_bottom, { role: 'rail', which: 'bottom' })
+  }
+  for (const section of blockSections(block)) {
     section.split?.dividers.forEach((id, index) => roles.set(id, { role: 'divider', dir: section.split!.dir, section: section.id, index }))
     const fill = section.fill
     if (fill?.kind === 'panel') roles.set(fill.board, { role: 'panel', section: section.id })
@@ -503,6 +526,26 @@ export function partRoles(block: Block): Map<string, BlockPartRole> {
       roles.set(fill.board, { role: 'glass', section: section.id })
       for (const stop of fill.stops) roles.set(stop, { role: 'stop', section: section.id })
     }
+    if (fill?.kind === 'shelves') for (const id of fill.boards) roles.set(id, { role: 'shelf', section: section.id })
   }
   return roles
+}
+
+function caseRoles(block: CaseBlock, roles: Map<string, BlockPartRole>): void {
+  const p = block.parts
+  roles.set(p.side_l, { role: 'side', side: 'left' })
+  roles.set(p.side_r, { role: 'side', side: 'right' })
+  roles.set(p.bottom, { role: 'bottom' })
+  if (p.back) roles.set(p.back, { role: 'back' })
+  if (p.top) roles.set(p.top, { role: 'top' })
+  if (p.stretchers) {
+    roles.set(p.stretchers[0], { role: 'stretcher', which: 'front' })
+    roles.set(p.stretchers[1], { role: 'stretcher', which: 'back' })
+  }
+  if (p.nailer) roles.set(p.nailer, { role: 'nailer' })
+  const base = BASE_PARTS[block.choices.base]
+  p.base.forEach((id, k) => {
+    if (base[k]) roles.set(id, { role: 'base', which: base[k] })
+  })
+  for (const s of p.supports) roles.set(s.board, { role: 'support', mullion: s.mullion })
 }

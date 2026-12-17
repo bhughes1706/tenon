@@ -18,7 +18,7 @@ import {
   worldAABB,
 } from '../../../index.js'
 import type { Board, FrameBlock, FrameDoorSpec, IdMaker, Model, Op, Section } from '../../../index.js'
-import { build, roundTrip, settled } from './helpers.js'
+import { build, fillBoard, roundTrip, settled } from './helpers.js'
 
 // Positions, spacing and "the same in the other panels" (build 1, Task 8; door design §5.3): a
 // divider set to a typed position from the door's edge, spaced evenly again, a split's spacing
@@ -344,7 +344,7 @@ describe('sameInSiblings', () => {
       ['bottom section', 'middle section', 'top section'].map((w) => `Divider tenon length, ${w}`),
     )
     expect(splits.map((x) => board(s, x.dividers[0]).name)).toEqual(['bottom', 'middle', 'top'].map((w) => `Mullion, ${w} section`))
-    expect(rows.flatMap((r) => r.split!.sections.map((c) => board(s, c.fill!.board).name))).toEqual(
+    expect(rows.flatMap((r) => r.split!.sections.map((c) => board(s, fillBoard(c.fill)).name))).toEqual(
       ['bottom', 'middle', 'top'].flatMap((w) => [`Panel, ${w} section, left section`, `Panel, ${w} section, right section`]),
     )
     expect([board(s, lock).name, board(s, frieze).name]).toEqual(['Lock rail', 'Intermediate rail'])

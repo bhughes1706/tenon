@@ -173,6 +173,7 @@ describe('upgradeDoc', () => {
       {
         id: 'blk_door',
         type: 'frame',
+        use: 'door',
         name: was.name,
         box: { kind: 'piece' },
         parent: null,
@@ -274,6 +275,7 @@ describe('upgradeDoc', () => {
     expect(blockOf(s.doc)).toEqual({
       id: 'blk_door',
       type: 'frame',
+      use: 'door',
       name: shaker.name,
       box: { kind: 'piece' },
       parent: null,

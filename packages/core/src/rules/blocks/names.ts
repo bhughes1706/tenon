@@ -11,8 +11,8 @@ import type { Model } from '../../model.js'
 import type { Op, SetNumberOp } from '../../ops.js'
 import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
-import type { Block, FrameBlock } from './schema.js'
-import { nestsIn, sectionPlaces, shoulderOps } from './frame.js'
+import type { Block, CaseBlock, FrameBlock } from './schema.js'
+import { nestsIn, partRoles, sectionPlaces, shoulderOps, type BlockPartRole } from './frame.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
@@ -39,11 +39,18 @@ const EPS = 1e-9
 //     section words of their split when the door has more than one mullion split: "Mullion, top section";
 //   - fills: "Panel", "Glass" and "Glass stop", with their section's words when the door has more
 //     than one of that kind: "Panel, upper section".
-// A slab block's board is the "Door". `boxOf` gives the boxes of the model's blocks (the evaluated
-// model's, rules/blockBoxes.ts), worked out only for a block with a box of its own.
+// A face frame's parts are named as a door's (build 1's frame names), but its stiles are always the
+// left and the right, and its middle rails never a lock rail. A slab block's board is the "Door".
+// A case's parts are named by their role (caseNames). `boxOf` gives the boxes of the model's blocks
+// (the evaluated model's, rules/blockBoxes.ts), worked out only for a block with a box of its own.
 export function partNames(model: Model, block: Block, boxOf: BoxOf = boxesOf(model)): Record<string, string> {
   const renamed = new Set(block.renamed)
-  const names = block.type === 'slab' ? { [block.parts.slab]: 'Door' } : frameNames(model, block, renamed, boxOf)
+  const names =
+    block.type === 'slab'
+      ? { [block.parts.slab]: 'Door' }
+      : block.type === 'case'
+        ? caseNames(block)
+        : frameNames(model, block, renamed, boxOf)
   for (const id of Object.keys(names)) {
     const own = renamed.has(id) ? model.boards.find((b) => b.id === id)?.name : undefined
     if (own !== undefined) names[id] = own
@@ -66,7 +73,8 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
 
-  const hinged = [stile_l, stile_r].filter((id) => (model.hardware ?? []).some((h) => h.on === id && isHinge(h.type)))
+  const door = block.use === 'door'
+  const hinged = door ? [stile_l, stile_r].filter((id) => (model.hardware ?? []).some((h) => h.on === id && isHinge(h.type))) : []
   const stileName = (id: string, side: string): string =>
     hinged.length === 1 ? (hinged[0] === id ? 'Hinge stile' : 'Lock stile') : `${side} stile`
   names[stile_l] = stileName(stile_l, 'Left')
@@ -87,7 +95,7 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf
   const centre = (id: string, axis: 0 | 1): number => boards.get(id)?.transform.pos[axis] ?? 0
   const box = boxOfBlock(model, block, boxOf)
   const bottom = box?.min[1] ?? 0
-  const passage = (box ? box.max[1] - box.min[1] : 0) > PASSAGE_HEIGHT
+  const passage = door && (box ? box.max[1] - box.min[1] : 0) > PASSAGE_HEIGHT
   // Each rail divider not renamed: its name before any words, and the words of its split's section.
   const rails: { id: string; base: string; words: string[] }[] = []
 
@@ -138,6 +146,48 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf
     names[r.id] = full(r, counted.get(text))
   }
   return names
+}
+
+// A case's parts, by their role (cabinets design §5.2): "Left side", "Right side", "Bottom", "Back",
+// "Top", "Front stretcher", "Back stretcher", "Nailer"; the base's "Base front", "Base back", "Left
+// base rail", "Right base rail" or "Toe kick"; a "Slide support"; a fixed "Shelf" or a "Partition"
+// dividing the interior; an "Adjustable shelf".
+function caseNames(block: CaseBlock): Record<string, string> {
+  const names: Record<string, string> = {}
+  for (const [id, role] of partRoles(block)) {
+    const name = caseRoleName(role)
+    if (name !== null) names[id] = name
+  }
+  return names
+}
+
+const BASE_NAMES = { front: 'Base front', back: 'Base back', left_rail: 'Left base rail', right_rail: 'Right base rail', toe_kick: 'Toe kick' }
+
+function caseRoleName(r: BlockPartRole): string | null {
+  switch (r.role) {
+    case 'side':
+      return r.side === 'left' ? 'Left side' : 'Right side'
+    case 'bottom':
+      return 'Bottom'
+    case 'back':
+      return 'Back'
+    case 'top':
+      return 'Top'
+    case 'stretcher':
+      return r.which === 'front' ? 'Front stretcher' : 'Back stretcher'
+    case 'nailer':
+      return 'Nailer'
+    case 'base':
+      return BASE_NAMES[r.which]
+    case 'support':
+      return 'Slide support'
+    case 'divider':
+      return r.dir === 'rails' ? 'Shelf' : 'Partition'
+    case 'shelf':
+      return 'Adjustable shelf'
+    default:
+      return null // a frame's roles: never a case's
+  }
 }
 
 // The renames `pending` brings: once it applies, each board of a block whose name partNames gives

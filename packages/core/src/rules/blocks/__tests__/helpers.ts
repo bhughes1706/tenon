@@ -13,7 +13,7 @@ import {
   sectionBounds,
   validateOps,
 } from '../../../index.js'
-import type { CutlistOpts, CutlistSpecies, FrameBlock, IdMaker, Model, Op, Section } from '../../../index.js'
+import type { CutlistOpts, CutlistSpecies, Fill, FrameBlock, IdMaker, Model, Op, Section } from '../../../index.js'
 
 const OAK: CutlistSpecies = { kind: 'solid', cost_bf: 6.5, common_name: 'White Oak', shrink_tan_pct: 10.5, shrink_rad_pct: 5.6 }
 const CHERRY: CutlistSpecies = { kind: 'solid', cost_bf: 8, common_name: 'Black Cherry', shrink_tan_pct: 7.1, shrink_rad_pct: 3.7 }
@@ -22,6 +22,12 @@ export const OPTS: CutlistOpts = {
   wasteFactorSolid: 0.2,
   wasteFactorSheet: 0.1,
   mcSwing: 4,
+}
+
+// The board a door's panel or glass fill is (a fill of a cabinet's opening holds a block, not a board).
+export function fillBoard(fill: Fill | null): string {
+  if (fill?.kind !== 'panel' && fill?.kind !== 'glass') throw new Error(`not a panel or glass fill: ${fill?.kind ?? 'none'}`)
+  return fill.board
 }
 
 // A batch as the server takes it: validated against the model, then applied as validated. Throws,
