@@ -218,5 +218,5 @@ export function setSectionFill(
     next = { kind: 'glass', board: glass, opening, held: fill.held, stops }
   }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(door.block, ops), sectionId, { id: sectionId, split: null, fill: next }) })
-  return withNames(model, dropUnused(model, blockId, ops, ownedNumbers(place.section), removedAt))
+  return withNames(model, dropUnused(model, blockId, ops, ownedNumbers(place.section), removedAt), ids)
 }

@@ -115,9 +115,10 @@ function freshIds(model: Model, ids: IdMaker): IdMaker {
 
 // The door's boards and openings, each after those it is set against, in the door's own order
 // otherwise: validateOps finds what an op names only once an earlier op has made it. A cycle (the
-// rules refuse it, in words) keeps the door's order.
-type Part = { board: Board } | { opening: Opening }
-function inOrder(door: Door): Part[] {
+// rules refuse it, in words) keeps the door's order. Taken out, they go in the reverse order
+// (openingFill.ts clearFillOps).
+export type Part = { board: Board } | { opening: Opening }
+export function inOrder(door: Pick<Door, 'boards' | 'openings'>): Part[] {
   const items = new Map<string, { item: Part; reads: string[] }>([
     ...door.boards.map((board) => [board.id, { item: { board }, reads: placeReads(board.place) }] as const),
     ...door.openings.map((opening) => [opening.id, { item: { opening }, reads: openingReads(opening) }] as const),
@@ -155,6 +156,31 @@ const numberOp = (n: NamedNumber, block: string): SetNumberOp => ({
 
 // ── placeDoorOps ─────────────────────────────────────────────────────────────
 
+// The one door a library entry holds, the frame or slab block of a model holding one block; or why
+// it can't be placed, in shop words: a cabinet, more than one block, or a part set against something
+// that isn't the door's (doorOf). The screen and the connector say it before placing one; an edit
+// that places one (openingFill.ts) changes nothing for an entry that isn't one door.
+const CABINET_ENTRY = 'That library entry is a cabinet, not a door: pick a door from the Doors shelf.'
+function entryDoor(door: Model): { src: DoorBlock; own: Door } | { refusal: string } {
+  const all = door.blocks ?? []
+  const src = all.length === 1 ? topBlocks(door)[0] : undefined
+  if (all.some((b) => b.type === 'case')) return { refusal: CABINET_ENTRY }
+  if (!src || (src.type !== 'frame' && src.type !== 'slab')) {
+    return { refusal: `That library entry isn't a door: it holds ${all.length} block${all.length === 1 ? '' : 's'}.` }
+  }
+  try {
+    return { src, own: doorOf(door, src) }
+  } catch (e) {
+    return { refusal: (e as Error).message }
+  }
+}
+
+// Why `door` can't be placed as a door (entryDoor), or null when it can.
+export function doorEntryRefusal(door: Model): string | null {
+  const entry = entryDoor(door)
+  return 'refusal' in entry ? entry.refusal : null
+}
+
 // A stand-alone door (`door`: a model holding one block, a frame or a slab) → the ops that copy it
 // into `model`, one batch: the block record first, with the box, parent, partner and name `into`
 // gives (validateOps finds a block an anchor names only once it is made); its numbers; its boards
@@ -170,13 +196,9 @@ const numberOp = (n: NamedNumber, block: string): SetNumberOp => ({
 // second door) has none of its own: only `into.numbers`, when given. Throws when `door` isn't one
 // door, or a part of it is set against something that isn't the door's.
 export function placeDoorOps(model: Model, door: Model, into: PlaceInto, ids: IdMaker): { ops: Op[]; block: string } {
-  const all = door.blocks ?? []
-  const src = all.length === 1 ? topBlocks(door)[0] : undefined
-  if (all.some((b) => b.type === 'case')) throw new Error("That library entry is a cabinet, not a door: pick a door from the Doors shelf.")
-  if (!src || (src.type !== 'frame' && src.type !== 'slab')) {
-    throw new Error(`That library entry isn't a door: it holds ${all.length} block${all.length === 1 ? '' : 's'}.`)
-  }
-  const own = doorOf(door, src)
+  const entry = entryDoor(door)
+  if ('refusal' in entry) throw new Error(entry.refusal)
+  const { src, own } = entry
 
   const fresh = freshIds(model, ids)
   const blk = fresh('blk_')

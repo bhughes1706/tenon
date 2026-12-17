@@ -32,6 +32,7 @@ import type { AxisRule, Spacing } from '../schema.js'
 import { sizeFromNumbers } from '../scope.js'
 import { positionDivider, setApart, setSplitSpacing, standing } from './arrange.js'
 import { LAID, STANDING, caseJoint, faceFrameJoint, faceFrameJointOf, isTenoned } from './case.js'
+import { registerFill, registeredFill } from './fillRegistry.js'
 import {
   FLAT,
   UPRIGHT,
@@ -63,6 +64,7 @@ import {
   keptNames,
   makeNumber,
   numberValue,
+  ownsNumber,
   sectionsIn,
   shortTenon,
   withWords,
@@ -121,21 +123,27 @@ export type SectionKit = {
 }
 type Made = { board: BoardInput & { id: string }; joints: JointInput[] }
 
-const FILLS = new Map<Fill['kind'], FillHooks>()
-
-// Fill kind `kind` is made, cleared and moved by `hooks` (Tasks 11 and 12 register theirs).
-export function registerFill(kind: Fill['kind'], hooks: FillHooks): void {
-  FILLS.set(kind, hooks)
-}
+// Fill kind `kind` is made, cleared and moved by `hooks` (Tasks 11 and 12 register theirs). The
+// registry is a module of its own (fillRegistry.ts), ready before any module that registers a kind
+// runs, however they load.
+export { registerFill }
 
 // A fill kind's hooks; one not registered yet holds only its boards, and a new section of its kind
-// holds what its block's holds with nothing to copy.
-export const hooksOf = (kind: Fill['kind']): FillHooks => FILLS.get(kind) ?? PLAIN
+// holds what its block's holds with nothing to copy. A kind that holds blocks (a door, a pair, a
+// drawer, a fixed front) has hooks of its own: with none registered it throws, a programming error,
+// rather than leave its blocks behind.
+const HOLDS_BLOCKS: readonly Fill['kind'][] = ['door', 'pair', 'drawer', 'fixed']
+export function hooksOf(kind: Fill['kind']): FillHooks {
+  const hooks = registeredFill(kind)
+  if (hooks) return hooks
+  if (HOLDS_BLOCKS.includes(kind)) throw new Error(`no fill hook for ${kind}`)
+  return PLAIN
+}
 
 const clearBoards = (_laid: Laid, fill: Fill): Op[] => fillBoards(fill).map((id): Op => ({ op: 'remove_board', id }))
 const PLAIN: FillHooks = {
   fillNew: (laid, _template, bounds, opening, room) => {
-    const empty = FILLS.get(laid.kit.emptyFill) ?? OPEN
+    const empty = registeredFill(laid.kit.emptyFill) ?? OPEN
     return empty.fillNew(laid, null, bounds, opening, room)
   },
   clear: clearBoards,
@@ -183,7 +191,7 @@ function splitWidth(door: Laid, place: SectionPlace, dir: Dir, k: number): Num {
   if (dir === 'mullions') {
     return makeNumber(door, `div_w_${k}`, mullionWidthRule(door.shop), withWords('Mullion width', words), 'Frame', 'how_i_build')
   }
-  const mid = hasNumber(model, door.block.id, 'mid_rail_w')
+  const mid = ownsNumber(model, door.block.id, 'mid_rail_w')
   if (!place.parent) {
     if (mid) return { name: 'mid_rail_w', value: numberValue(model, door.block.id, 'mid_rail_w'), make: null }
     return makeNumber(door, 'mid_rail_w', follow('stile_w'), 'Middle rail width', 'Frame', 'block')
@@ -406,7 +414,7 @@ function faceFrameWidth(laid: Laid, place: SectionPlace, dir: Dir, k: number): N
   const { model } = laid
   const words = place.words.join(', ')
   if (dir === 'mullions') return makeNumber(laid, `div_w_${k}`, follow('stile_w'), withWords('Mullion width', words), 'Frame', 'block')
-  const mid = hasNumber(model, laid.block.id, 'mid_rail_w')
+  const mid = ownsNumber(model, laid.block.id, 'mid_rail_w')
   if (!place.parent) {
     if (mid) return { name: 'mid_rail_w', value: numberValue(model, laid.block.id, 'mid_rail_w'), make: null }
     return makeNumber(laid, 'mid_rail_w', follow('stile_w'), 'Middle rail width', 'Frame', 'block')
@@ -597,7 +605,7 @@ export function setShelves(model: Model, caseId: string, sectionId: string, coun
   ops.push(...had.slice(count).map((id): Op => ({ op: 'remove_board', id })))
   const next: Fill = count === 0 ? { kind: 'open', opening: fill.opening } : { kind: 'shelves', opening: fill.opening, boards: [...kept, ...fresh.map((b) => b.id!)] }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(laid.block, ops), sectionId, { ...place.section, fill: next }) })
-  return withNames(model, ops)
+  return withNames(model, ops, ids)
 }
 
 // ── An opening's size ────────────────────────────────────────────────────────

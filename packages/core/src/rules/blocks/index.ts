@@ -44,9 +44,20 @@ export {
 } from './frame.js'
 export { partNames, nameOps, labelOps, withNames, SPLIT_OWNED } from './names.js'
 export { splitSection, setSplitCount, removeSplit, splitTenonOps } from './split.js'
-export { setShelves, setOpeningSize, registerFill, kitOf, openBlock, type Laid, type FillHooks, type SectionKit } from './kits.js'
+export { setShelves, setOpeningSize, registerFill, hooksOf, kitOf, openBlock, type Laid, type FillHooks, type SectionKit } from './kits.js'
+export {
+  setOpeningFill,
+  setFit,
+  setHinged,
+  setDoorStyle,
+  hingeOps,
+  hingeNote,
+  fillBlocks,
+  clearFillOps,
+  type OpeningChoice,
+} from './openingFill.js'
 export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, siblingsToMatch } from './arrange.js'
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
-export { placeDoorOps, extractDoor, type PlaceInto } from './place.js'
+export { placeDoorOps, extractDoor, doorEntryRefusal, type PlaceInto } from './place.js'
 export { makeCabinetOps, setCaseTop, setCaseBack, setCaseBase, setCaseJoint, setFaceFrameJoint, type CabinetSpec } from './case.js'

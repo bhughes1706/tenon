@@ -5,15 +5,18 @@
 // `renamed` and keeps his name. The numbers a split owns are labelled with the same words
 // ("Mullion width, top section"), and labelOps keeps them in step the same way. withNames, which
 // every layout edit ends with, also brings the stepped shoulders at rabbet-first glass corners into
-// line with the layout (frame.ts shoulderOps).
+// line with the layout (frame.ts shoulderOps), a cabinet's hinges into line with its doors
+// (openingFill.ts hingeWork), and the name of each block an opening holds into line with where it is
+// (tree.ts blockWords: "Door, lower").
 
 import type { Model } from '../../model.js'
 import type { Op, SetNumberOp } from '../../ops.js'
 import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
-import type { Block, CaseBlock, FrameBlock } from './schema.js'
-import { nestsIn, partRoles, sectionPlaces, shoulderOps, type BlockPartRole } from './frame.js'
-import { isFaceFrame } from './tree.js'
+import type { Block, CaseBlock, FrameBlock, SlabBlock } from './schema.js'
+import { nestsIn, partRoles, randomIds, sectionPlaces, shoulderOps, type BlockPartRole, type IdMaker } from './frame.js'
+import { blockWords, holderOf, isFaceFrame } from './tree.js'
+import { hingeWork } from './openingFill.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
@@ -41,14 +44,15 @@ const EPS = 1e-9
 //   - fills: "Panel", "Glass" and "Glass stop", with their section's words when the door has more
 //     than one of that kind: "Panel, upper section".
 // A face frame's parts are named as a door's (build 1's frame names), but its stiles are always the
-// left and the right, and its middle rails never a lock rail. A slab block's board is the "Door".
+// left and the right, and its middle rails never a lock rail. A slab block's board is the "Door", or
+// in an opening the "Fixed front" or the "Drawer front".
 // A case's parts are named by their role (caseNames). `boxOf` gives the boxes of the model's blocks
 // (the evaluated model's, rules/blockBoxes.ts), worked out only for a block with a box of its own.
 export function partNames(model: Model, block: Block, boxOf: BoxOf = boxesOf(model)): Record<string, string> {
   const renamed = new Set(block.renamed)
   const names =
     block.type === 'slab'
-      ? { [block.parts.slab]: 'Door' }
+      ? { [block.parts.slab]: slabName(model, block) }
       : block.type === 'case'
         ? caseNames(block)
         : frameNames(model, block, renamed, boxOf)
@@ -57,6 +61,13 @@ export function partNames(model: Model, block: Block, boxOf: BoxOf = boxesOf(mod
     if (own !== undefined) names[id] = own
   }
   return names
+}
+
+function slabName(model: Model, block: SlabBlock): string {
+  const fill = holderOf(model, block.id)?.section.fill
+  if (fill?.kind === 'fixed') return 'Fixed front'
+  if (fill?.kind === 'drawer' && fill.front === block.id) return 'Drawer front'
+  return 'Door'
 }
 
 // A block's box: the piece's for a block whose box is the piece's; else as `boxOf` has it (none for
@@ -200,6 +211,8 @@ export function nameOps(model: Model, pending: Op[]): Op[] {
   return after ? renames(after) : []
 }
 
+// Then each block an opening holds whose name isn't the one blockWords gives it, the record with its
+// new name.
 function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
   const boards = new Map(after.boards.map((b) => [b.id, b]))
   const out: Op[] = []
@@ -211,23 +224,30 @@ function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
       out.push({ op: 'update_board', id, patch: { name } })
     }
   }
+  for (const block of after.blocks ?? []) {
+    const name = blockWords(after, block.id)
+    if (name !== block.name) out.push({ op: 'set_block', block: { ...block, name } })
+  }
   return out
 }
 
-// A layout edit's batch, then the renames and relabels it brings (nameOps, labelOps) and the
-// stepped shoulders its glass calls for (shoulderOps), worked out on the one model it leaves. A
-// number the batch makes takes its label in the op that makes it. Numbers are told apart by their
-// keys, their block and their name (rules/scope.ts).
-export function withNames(model: Model, batch: Op[]): Op[] {
-  const after = settle(model, batch)
-  if (!after) return batch
-  const boxOf = boxesOf(after) // the boxes of the blocks as the batch leaves them, worked out once
+// A layout edit's batch, then the hinges it moves, adds or takes away (openingFill.ts hingeWork: new
+// ones take their ids from `ids`), the renames and relabels it brings (nameOps, labelOps) and the
+// stepped shoulders its glass calls for (shoulderOps), worked out on the one model it leaves (the
+// hinges change nothing but its hardware). A number the batch makes takes its label in the op that
+// makes it. Numbers are told apart by their keys, their block and their name (rules/scope.ts).
+export function withNames(model: Model, batch: Op[], ids: IdMaker = randomIds): Op[] {
+  const settled = settle(model, batch)
+  if (!settled) return batch
+  const boxOf = boxesOf(settled) // the boxes of the blocks as the batch leaves them, worked out once
+  const hinges = hingeWork(settled, boxOf, ids)
+  const after = hinges.ops.length > 0 ? { ...settled, hardware: hinges.hardware } : settled
   const had = numberKeys(model)
   const labels = relabels(model, after, boxOf)
   const key = (o: SetNumberOp): string => numberKey({ block: o.block ?? null, name: o.name })
   const made = new Map(labels.filter((o) => !had.has(key(o))).map((o) => [key(o), o.label]))
   const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(key(op)) ? { ...op, label: made.get(key(op)) } : op))
-  return [...labelled, ...renames(after, boxOf), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
+  return [...labelled, ...hinges.ops, ...renames(after, boxOf), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
 }
 
 const numberKeys = (model: Model): Set<string> => new Set((model.piece?.numbers ?? []).map(numberKey))

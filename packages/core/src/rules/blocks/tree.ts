@@ -129,12 +129,32 @@ export function holderOf(model: Model, id: string): { block: Block; section: Sec
   return null
 }
 
-// A block as the cards and the cut list name it:
-//   - a block a frame's section holds: its role word, then where the section is, each place's
-//     words without " section": "Door, lower", "Drawer, top", "Left door, left, upper" (the role
-//     word alone for the root section);
+// What a block a fill holds is, in a word: a door's "Door"; a pair's "Left door" and "Right door"; a
+// drawer's "Drawer front" and "Drawer box"; a "Fixed front". Null for a block the fill doesn't hold.
+export function roleWord(fill: Fill, id: string): string | null {
+  if (!heldBlocks(fill).includes(id)) return null
+  switch (fill.kind) {
+    case 'door':
+      return 'Door'
+    case 'pair':
+      return fill.blocks[0] === id ? 'Left door' : 'Right door'
+    case 'drawer':
+      return fill.front === id ? 'Drawer front' : 'Drawer box'
+    case 'fixed':
+      return 'Fixed front'
+    default:
+      return null
+  }
+}
+
+// A role word, then where its section is, each place's words without " section": "Door, lower".
+export const heldName = (role: string, words: string[]): string => [role, ...words.map((w) => w.replace(/ section$/, ''))].join(', ')
+
+// A block as the cards and the cut list name it, and as its name follows (names.ts withNames):
+//   - a block a frame's section holds: its role word (roleWord), then where the section is
+//     (heldName): "Door, lower", "Drawer front, top", "Left door, left, upper" (the role word alone
+//     for the root section);
 //   - any other block, a top-level one among them: its name.
-// The role word is the block's name for now: the fills that hold blocks give their own (Task 11).
 // A block the model lacks is told by its id.
 export function blockWords(model: Model, id: string): string {
   const block = blockById(model, id)
@@ -142,7 +162,7 @@ export function blockWords(model: Model, id: string): string {
   const holder = holderOf(model, id)
   if (!holder || holder.block.type !== 'frame') return block.name
   const words = sectionPlaces(holder.block).find((p) => p.section.id === holder.section.id)?.words ?? []
-  return [block.name, ...words.map((w) => w.replace(/ section$/, ''))].join(', ')
+  return heldName(roleWord(holder.section.fill!, id) ?? block.name, words)
 }
 
 // ── A frame's or a case's sections ───────────────────────────────────────────

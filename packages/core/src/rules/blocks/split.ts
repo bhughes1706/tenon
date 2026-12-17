@@ -28,7 +28,7 @@ import { childBounds, face, randomIds, replaceSection, type IdMaker, type Sectio
 import { hooksOf, onFrame, openBlock, type FrameLaid, type Laid } from './kits.js'
 import { SPLIT_OWNED, withNames } from './names.js'
 import type { CaseBlock, Fill, FrameBlock, Section, Split } from './schema.js'
-import { fillBoards } from './tree.js'
+import { blockById, fillBoards } from './tree.js'
 
 type Dir = Split['dir']
 const EVEN: Spacing = { kind: 'even' }
@@ -51,6 +51,18 @@ export type Door = {
 // block's edits read the block's scope.
 export const numberValue = (model: Model, scope: Scope, name: string): number => findNumber(model, scope, name)?.value ?? NaN
 export const hasNumber = (model: Model, scope: Scope, name: string): boolean => findNumber(model, scope, name) !== undefined
+// Whether the number `name` block `blockId` reads is its own: its block's, its partner's (a pair's
+// second door reads the first's), or for a block in no other block the piece's (a stored door's
+// numbers are the piece's). A number of a block it sits in (a face frame's, for a door in its opening)
+// isn't: a number an edit makes when the block lacks it is made in the block's own scope rather than
+// read from there, so the door's middle rail never follows the face frame's.
+export function ownsNumber(model: Model, blockId: string, name: string): boolean {
+  const n = findNumber(model, blockId, name)
+  const block = blockById(model, blockId)
+  if (!n || !block) return false
+  const owner = n.block ?? null
+  return owner === blockId || (owner !== null && owner === block.shares) || (owner === null && !block.parent)
+}
 export const withWords = (text: string, words: string): string => (words ? `${text}, ${words}` : text)
 
 // The two parts a split's dividers run between (their ends), low first, and the two they are spaced
@@ -388,7 +400,7 @@ export function splitSection(
   if (!laid || !place?.section.fill || place.section.split || !Number.isInteger(count) || count < 1) return []
   const made = splitOps(laid, place, dir, count, freeK(model, blockId))
   const ops: Op[] = [...made.ops, { op: 'set_block', block: replaceSection(keptNames(laid.block, made.ops), sectionId, made.section) }]
-  return withNames(model, dropUnused(model, blockId, ops, ownedNumbers(place.section), clearOps(laid, place.section).length))
+  return withNames(model, dropUnused(model, blockId, ops, ownedNumbers(place.section), clearOps(laid, place.section).length), ids)
 }
 
 // The ops that split a filled section, and the section as they leave it (split, its id kept):
@@ -511,7 +523,7 @@ export function setSplitCount(
   const next: Split = { ...split, dividers, sections }
   ops.push({ op: 'set_block', block: replaceSection(keptNames(laid.block, ops), sectionId, { ...place.section, split: next }) })
   const batch = dropUnused(model, blockId, ops, goneSections.flatMap(ownedNumbers), removedAt)
-  return withNames(model, batch)
+  return withNames(model, batch, ids)
 }
 
 // A split section → filled again: everything inside it comes out (its dividers and their joints,
@@ -539,5 +551,5 @@ export function removeSplit(
   ops.push(...made.ops)
   ops.push({ op: 'set_block', block: replaceSection(keptNames(laid.block, ops), sectionId, made.section) })
   const batch = dropUnused(model, blockId, ops, ownedNumbers(place.section), removedAt)
-  return withNames(model, batch)
+  return withNames(model, batch, ids)
 }

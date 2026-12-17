@@ -1,0 +1,467 @@
+import { describe, it, expect, vi } from 'vitest'
+import {
+  SHOP_DEFAULTS,
+  blockBoards,
+  blockById,
+  blockWords,
+  boxesOf,
+  buildStarterPieces,
+  builtInSources,
+  doorEntryRefusal,
+  fillBlocks,
+  generateCutlist,
+  hardwareBox,
+  hingeNote,
+  hingeOps,
+  makeCabinetOps,
+  numbersOwnedBy,
+  seqIds,
+  setDoorStyle,
+  setFit,
+  setHinged,
+  setOpeningFill,
+  setSplitCount,
+  setSplitSpacing,
+  splitSection,
+  validateOps,
+  withNames,
+} from '../../../index.js'
+import type { Board, CabinetSpec, Fill, FrameBlock, HardwarePlacement, IdMaker, Model, Op, Section } from '../../../index.js'
+import { OPTS, build, change, roundTrip, settled } from './helpers.js'
+
+// Doors, pairs and fixed fronts in a face frame's openings (build 2a, Task 11; cabinets design §5.4,
+// plan D4 and D5): a Doors shelf entry placed into a box the opening and the fit give, hinged on one
+// side with hinges the fill places, a pair sharing its left door's numbers, and a slab fixed front.
+// Every size is the plan's D4 table: the 18″ base cabinet (B18) split into a drawer opening over a
+// door opening (Task 10's first test), and the 30″ wall cabinet (W3030) with one opening.
+
+const shop = SHOP_DEFAULTS
+const sources = builtInSources(shop)
+const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: 'separate', nailer: true }
+const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: 'none', nailer: true }
+const TWO_SIDE = buildStarterPieces(shop).find((s) => s.key === 'two_side')!.doc
+
+// A cabinet, with the ids its edits go on taking (so no id is made twice), and its face frame.
+type Cabinet = { m: Model; ids: IdMaker; ffId: string }
+function cabinet(spec: CabinetSpec, tag: string): Cabinet {
+  const ids = seqIds(tag)
+  const m = build(makeCabinetOps(spec, shop, ids))
+  return { m, ids, ffId: faceFrameOf(m).id }
+}
+const faceFrameOf = (m: Model): FrameBlock => {
+  const b = (m.blocks ?? []).find((x): x is FrameBlock => x.type === 'frame' && x.use === 'face_frame')
+  if (!b) throw new Error('no face frame block')
+  return b
+}
+const sectionAt = (block: FrameBlock, ...path: number[]): Section => path.reduce<Section>((s, k) => s.split!.sections[k], block.root)
+
+// An edit as the screen sends it: accepted with no refusal and no rule error, written as validateOps
+// hands it over (so undo inverts exactly what was sent), and undone exactly.
+function edit(m: Model, ops: Op[]): Model {
+  expect(ops.length).toBeGreaterThan(0)
+  const v = validateOps(ops, m)
+  expect(v.errors).toEqual([])
+  expect(v.rule_errors).toEqual([])
+  expect(v.ops).toEqual(ops)
+  return roundTrip(m, ops)
+}
+
+// B18's face frame split into its drawer opening (upper, 15 × 5) over its door opening (lower, 15 × 21).
+type B18Cabinet = Cabinet & { lower: string; upper: string }
+function b18(tag = 'b18'): B18Cabinet {
+  const c = cabinet(B18, tag)
+  const root = faceFrameOf(c.m).root.id
+  const split = edit(c.m, splitSection(c.m, c.ffId, root, 'rails', 1, shop, c.ids))
+  const m = edit(split, setSplitSpacing(split, c.ffId, root, { kind: 'openings', sizes: [5], from: 'max' }))
+  const [lower, upper] = faceFrameOf(m).root.split!.sections.map((s) => s.id)
+  return { ...c, m, lower, upper }
+}
+
+// B18 with the built-in door (the Shaker cabinet door) in its lower opening.
+function doorInLower(): B18Cabinet & { door: string } {
+  const c = b18()
+  const m = edit(c.m, setOpeningFill(c.m, c.ffId, c.lower, { kind: 'door' }, sources, shop, c.ids))
+  return { ...c, m, door: blockOf(fillOf(m, c.ffId, c.lower)) }
+}
+
+const fillOf = (m: Model, ffId: string, sectionId: string): Fill => {
+  const block = blockById(m, ffId) as FrameBlock
+  const find = (s: Section): Section | undefined => (s.id === sectionId ? s : s.split?.sections.map(find).find(Boolean))
+  const fill = find(block.root)?.fill
+  if (!fill) throw new Error(`no fill in ${sectionId}`)
+  return fill
+}
+const blockOf = (fill: Fill): string => {
+  if (fill.kind !== 'door' && fill.kind !== 'fixed') throw new Error(`not a door or a fixed front: ${fill.kind}`)
+  return fill.block
+}
+const frameOf = (m: Model, id: string): FrameBlock => {
+  const b = blockById(m, id)
+  if (b?.type !== 'frame') throw new Error(`no frame ${id}`)
+  return b
+}
+const board = (m: Model, id: string): Board => {
+  const b = m.boards.find((x) => x.id === id)
+  if (!b) throw new Error(`no board ${id}`)
+  return b
+}
+const number = (m: Model, block: string, name: string) => m.piece?.numbers.find((n) => n.block === block && n.name === name)
+const hingesOf = (m: Model, block: string): HardwarePlacement[] => m.hardware.filter((h) => h.placed_by === block)
+const ruleErrors = (m: Model) => validateOps([], m).rule_errors
+
+// A block's box, to within rounding: [x min, x max], [y min, y max], [z min, z max].
+function expectBox(m: Model, blockId: string, x: [number, number], y: [number, number], z: [number, number]): void {
+  const box = boxesOf(m)(blockId)
+  if (!box) throw new Error(`no box for ${blockId}`)
+  ;[x, y, z].forEach(([lo, hi], i) => {
+    expect(box.min[i], `min ${'xyz'[i]}`).toBeCloseTo(lo, 9)
+    expect(box.max[i], `max ${'xyz'[i]}`).toBeCloseTo(hi, 9)
+  })
+}
+
+// The cut list as rows to compare between two doors (rows/blockRows: place.test.ts): a door's
+// boards and joints, less the hinges (a hinge cup is a note on the stile it bores).
+const rows = (m: Model) => generateCutlist(m, OPTS).rows.map(({ boardIds: _ids, ...row }) => row)
+function blockRows(m: Model, blockId: string) {
+  const mine = new Set(blockBoards(blockById(m, blockId)!))
+  return rows({
+    ...m,
+    boards: m.boards.filter((b) => mine.has(b.generated?.from ?? b.id)),
+    joints: m.joints.filter((j) => mine.has(j.a) && mine.has(j.b)),
+    hardware: [],
+  })
+}
+// The Shaker cabinet door (the built-in door) on its own, resized to w × h × 3/4: its panel glued up
+// from the strips it was made with, as a placed door's is.
+const shaker = (w: number, h: number): Model => change(sources.door, [{ op: 'set_piece_size', size: [w, h, 0.75] }])
+const namesIn = (m: Model, blockId: string): string[] => blockBoards(blockById(m, blockId)!).map((id) => board(m, id).name).sort()
+
+describe('a door in an opening', () => {
+  it('a door in the lower opening', () => {
+    const { m, ffId, lower, door } = doorInLower()
+    expect(fillOf(m, ffId, lower)).toMatchObject({ kind: 'door', fit: 'overlay', hinged: 'left', hinge: sources.hinge })
+    expect(fillBlocks(fillOf(m, ffId, lower))).toEqual([door])
+
+    // Over the 15 × 21 opening by 1/2″ each side, in front of the face frame, 3/4″ thick.
+    expectBox(m, door, [1, 17], [5, 27], [24, 24.75])
+    expect(blockById(m, door)).toMatchObject({ type: 'frame', use: 'door', parent: ffId, shares: null })
+    // The Shaker cabinet door at 16 × 22 × 3/4, in the cabinet's wood (cherry, as the door is).
+    expect(blockRows(m, door)).toEqual(rows(shaker(16, 22)))
+    // Its numbers are its own: the door's, its thickness and its overlay.
+    expect(numbersOwnedBy(m, door).map((n) => n.name).sort()).toEqual([
+      'bottom_rail_w',
+      'door_t',
+      'groove_d',
+      'groove_w',
+      'overlay',
+      'panel_t',
+      'stile_w',
+      'top_rail_w',
+    ])
+    expect(number(m, door, 'overlay')).toMatchObject({ value: 0.5, label: 'Overlay', source: 'how_i_build' })
+    expect(blockWords(m, door)).toBe('Door, lower')
+    expect(blockById(m, door)!.name).toBe('Door, lower')
+
+    // Two hinges on the left stile's back, 7/8″ in from the door's edge, 3″ from its ends.
+    const { stile_l, stile_r } = frameOf(m, door).parts
+    const hinges = hingesOf(m, door)
+    expect(hinges.map((h) => [h.on, h.face, h.u, h.v])).toEqual([
+      [stile_l, 'back', { from: 'min', dist: 0.875 }, { from: 'min', dist: 3 }],
+      [stile_l, 'back', { from: 'min', dist: 0.875 }, { from: 'max', dist: 3 }],
+    ])
+    expect(hinges.map((h) => h.type)).toEqual([sources.hinge, sources.hinge])
+    const centres = hinges.map((h) => hardwareBox(m, h).center)
+    expect(centres.map((c) => c[1])).toEqual([8, 24])
+    expect(centres.map((c) => c[0])).toEqual([1.875, 1.875])
+    expect([board(m, stile_l).name, board(m, stile_r).name]).toEqual(['Hinge stile', 'Lock stile'])
+    // Nothing more for them to do, and nothing to say.
+    expect(hingeOps(m)).toEqual([])
+    expect(withNames(m, [{ op: 'set_number', name: 'panel_t', block: door, value: 0.25 }])).toHaveLength(1)
+    expect(hingeNote(m, ffId, lower)).toBeNull()
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it('widen to 21″ and the door follows', () => {
+    const { m, ids, door } = doorInLower()
+    const wide = edit(m, withNames(m, [{ op: 'set_piece_size', size: [21, 34.5, 24] }], ids))
+    expectBox(wide, door, [1, 20], [5, 27], [24, 24.75])
+    expect(blockRows(wide, door)).toEqual(rows(shaker(19, 22)))
+    expect(hingesOf(wide, door)).toEqual(hingesOf(m, door))
+  })
+
+  it("the door's own stile width changes that door only", () => {
+    const { m, ffId, door } = doorInLower()
+    const wider = edit(m, withNames(m, [{ op: 'set_number', name: 'stile_w', block: door, value: 3 }]))
+    expect(board(wider, frameOf(wider, door).parts.stile_l).dims.w).toBe(3)
+    expect(board(wider, frameOf(wider, ffId).parts.stile_l).dims.w).toBe(1.5)
+    expect(number(wider, ffId, 'stile_w')?.value).toBe(1.5)
+  })
+
+  it('inset: flush with the face frame, with its gap, and the hinge note', () => {
+    const { m, ids, ffId, lower, door } = doorInLower()
+    const inset = edit(m, setFit(m, ffId, lower, 'inset', shop, ids))
+    // In the opening by 1/16″ each side, flush with the face frame's front.
+    expectBox(inset, door, [1.5625, 16.4375], [5.5625, 26.4375], [23.25, 24])
+    expect(fillOf(inset, ffId, lower)).toMatchObject({ kind: 'door', block: door, fit: 'inset', hinged: 'left', hinge: sources.hinge })
+    expect(number(inset, door, 'overlay')).toBeUndefined()
+    expect(number(inset, door, 'inset_gap')).toMatchObject({ value: 0.0625, label: 'Gap', source: 'how_i_build' })
+    expect(hingesOf(inset, door).map((h) => h.id)).toEqual(hingesOf(m, door).map((h) => h.id))
+    // The overlay hinge stays, and the card says so quietly.
+    expect(hingeNote(inset, ffId, lower)).toBe('This hinge is for an overlay door; this door is inset.')
+    expect(setFit(inset, ffId, lower, 'inset', shop, ids)).toEqual([])
+
+    // Overlay again, lapping 3/4″: the 1/2″ hinge doesn't give that.
+    const over = edit(inset, setFit(inset, ffId, lower, 'overlay', shop, ids))
+    expectBox(over, door, [1, 17], [5, 27], [24, 24.75])
+    const lapped = edit(over, withNames(over, [{ op: 'set_number', name: 'overlay', block: door, value: 0.75 }]))
+    expect(hingeNote(lapped, ffId, lower)).toBe('This hinge gives a 1/2″ overlay; the door laps 3/4″.')
+
+    // A hinge entry that lists no overlay has nothing to check against: no note, and its two hinges.
+    const c = b18()
+    const blank = { ...sources, hinge: { ...sources.hinge, hinge: { ...sources.hinge.hinge!, overlays: [] } } }
+    const none = edit(c.m, setOpeningFill(c.m, c.ffId, c.lower, { kind: 'door' }, blank, shop, c.ids))
+    expect(hingeNote(none, c.ffId, c.lower)).toBeNull()
+    expect(hingeNote(edit(none, setFit(none, c.ffId, c.lower, 'inset', shop, c.ids)), c.ffId, c.lower)).toBeNull()
+    expect(none.hardware).toHaveLength(2)
+    expect(hingeNote(none, c.ffId, c.upper)).toBeNull()
+  })
+
+  it('a door over 40″ gets a third hinge, and loses it when shorter', () => {
+    const { m, ids, door } = doorInLower()
+    // 20″ taller: the door opening is 41″, the door 42″.
+    const tall = edit(m, withNames(m, [{ op: 'set_piece_size', size: [18, 54.5, 24] }], ids))
+    expectBox(tall, door, [1, 17], [5, 47], [24, 24.75])
+    const three = hingesOf(tall, door)
+    expect(three.map((h) => h.v)).toEqual([
+      { from: 'min', dist: 3 },
+      { from: 'min', dist: 21 },
+      { from: 'max', dist: 3 },
+    ])
+    expect(three.map((h) => hardwareBox(tall, h).center[1])).toEqual([8, 26, 44])
+    // Back to 34 1/2″: two again, the first two keeping their ids.
+    const short = edit(tall, withNames(tall, [{ op: 'set_piece_size', size: [18, 34.5, 24] }], ids))
+    const two = hingesOf(short, door)
+    expect(two.map((h) => h.id)).toEqual(three.slice(0, 2).map((h) => h.id))
+    expect(two.map((h) => h.v)).toEqual([
+      { from: 'min', dist: 3 },
+      { from: 'max', dist: 3 },
+    ])
+  })
+
+  it('hinged on the right: the hinges move and the names follow', () => {
+    const { m, ffId, lower, door } = doorInLower()
+    const right = edit(m, setHinged(m, ffId, lower, 'right'))
+    const { stile_l, stile_r } = frameOf(right, door).parts
+    expect(fillOf(right, ffId, lower)).toMatchObject({ hinged: 'right' })
+    const hinges = hingesOf(right, door)
+    expect(hinges.map((h) => h.id)).toEqual(hingesOf(m, door).map((h) => h.id))
+    expect(hinges.map((h) => [h.on, h.u])).toEqual([
+      [stile_r, { from: 'max', dist: 0.875 }],
+      [stile_r, { from: 'max', dist: 0.875 }],
+    ])
+    expect([board(right, stile_l).name, board(right, stile_r).name]).toEqual(['Lock stile', 'Hinge stile'])
+    expect(setHinged(right, ffId, lower, 'right')).toEqual([])
+  })
+
+  it('another door style keeps the fit and the side', () => {
+    const c = doorInLower()
+    const right = edit(c.m, setHinged(c.m, c.ffId, c.lower, 'right'))
+    const inset = edit(right, setFit(right, c.ffId, c.lower, 'inset', shop, c.ids))
+    const gapped = edit(inset, withNames(inset, [{ op: 'set_number', name: 'inset_gap', block: c.door, value: 0.09375 }]))
+    const m = edit(gapped, setDoorStyle(gapped, c.ffId, c.lower, TWO_SIDE, c.ids))
+
+    const fill = fillOf(m, c.ffId, c.lower)
+    expect(fill).toMatchObject({ kind: 'door', fit: 'inset', hinged: 'right', hinge: sources.hinge })
+    const door = blockOf(fill)
+    expect(door).not.toBe(c.door)
+    expect(blockById(m, c.door)).toBeUndefined()
+    expect(numbersOwnedBy(m, c.door)).toEqual([])
+    expect(blockById(m, door)).toMatchObject({ name: 'Door, lower', parent: c.ffId })
+    // Two panels side by side, in the same place, its gap kept.
+    expect(namesIn(m, door)).toEqual(['Bottom rail', 'Hinge stile', 'Lock stile', 'Mullion', 'Panel, left section', 'Panel, right section', 'Top rail'])
+    expect(number(m, door, 'inset_gap')?.value).toBe(0.09375)
+    expectBox(m, door, [1.59375, 16.40625], [5.59375, 26.40625], [23.25, 24])
+    expect(hingesOf(m, door).map((h) => h.on)).toEqual(Array(2).fill(frameOf(m, door).parts.stile_r))
+    expect(m.hardware).toHaveLength(2)
+
+    // A cabinet is no door: nothing to change, and placing one says why.
+    expect(setDoorStyle(m, c.ffId, c.lower, c.m, c.ids)).toEqual([])
+    expect(doorEntryRefusal(c.m)).toBe('That library entry is a cabinet, not a door: pick a door from the Doors shelf.')
+    expect(doorEntryRefusal(TWO_SIDE)).toBeNull()
+  })
+})
+
+describe('a pair, a fixed front and nothing', () => {
+  it('a pair shares one set of numbers', () => {
+    const w = cabinet(W3030, 'w3030')
+    const root = faceFrameOf(w.m).root.id
+    const m = edit(w.m, setOpeningFill(w.m, w.ffId, root, { kind: 'pair' }, sources, shop, w.ids))
+    const fill = fillOf(m, w.ffId, root)
+    if (fill.kind !== 'pair') throw new Error('not a pair')
+    const [left, right] = fill.blocks
+    expect(fill).toMatchObject({ fit: 'overlay', hinge: sources.hinge })
+
+    // Each 13 15/16 × 28: the 27″ opening and 1/2″ each side, less 1/16″ each at the gap.
+    expectBox(m, left, [1, 14.9375], [1, 29], [12, 12.75])
+    expectBox(m, right, [15.0625, 29], [1, 29], [12, 12.75])
+    expect(blockById(m, left)).toMatchObject({ name: 'Left door', parent: w.ffId, shares: null })
+    expect(blockById(m, right)).toMatchObject({ name: 'Right door', parent: w.ffId, shares: left })
+    // The right door owns no numbers: it reads the left door's.
+    expect(numbersOwnedBy(m, right)).toEqual([])
+    expect(number(m, left, 'pair_gap')).toMatchObject({ value: 0.125, label: 'Gap between the doors', source: 'how_i_build' })
+    expect(blockRows(m, right)).toEqual(blockRows(m, left))
+
+    // The hinges on the outer stiles.
+    const l = frameOf(m, left).parts
+    const r = frameOf(m, right).parts
+    expect(hingesOf(m, left).map((h) => [h.on, h.u])).toEqual(Array(2).fill([l.stile_l, { from: 'min', dist: 0.875 }]))
+    expect(hingesOf(m, right).map((h) => [h.on, h.u])).toEqual(Array(2).fill([r.stile_r, { from: 'max', dist: 0.875 }]))
+    expect([l.stile_l, l.stile_r, r.stile_l, r.stile_r].map((id) => board(m, id).name)).toEqual(['Hinge stile', 'Lock stile', 'Lock stile', 'Hinge stile'])
+
+    // The left door's stile width is both doors'.
+    const wider = edit(m, withNames(m, [{ op: 'set_number', name: 'stile_w', block: left, value: 3 }]))
+    for (const id of [l.stile_l, l.stile_r, r.stile_l, r.stile_r]) expect(board(wider, id).dims.w).toBe(3)
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it('a fixed front', () => {
+    const c = b18()
+    const m = edit(c.m, setOpeningFill(c.m, c.ffId, c.upper, { kind: 'fixed' }, sources, shop, c.ids))
+    const fill = fillOf(m, c.ffId, c.upper)
+    expect(fill).toMatchObject({ kind: 'fixed', fit: 'overlay' })
+    const front = blockOf(fill)
+    expect(blockById(m, front)).toMatchObject({ type: 'slab', name: 'Fixed front, upper', parent: c.ffId })
+    expectBox(m, front, [1, 17], [27.5, 33.5], [24, 24.75])
+    const slab = board(m, blockBoards(blockById(m, front)!)[0])
+    expect([slab.name, slab.dims.l, slab.dims.w, slab.dims.t, slab.species]).toEqual(['Fixed front', 16, 6, 0.75, 'spc_black_cherry'])
+    expect(m.hardware).toEqual([])
+    expect(hingeNote(m, c.ffId, c.upper)).toBeNull()
+  })
+
+  it('nothing: the door and everything it brought are gone', () => {
+    const c = b18()
+    const door = edit(c.m, setOpeningFill(c.m, c.ffId, c.lower, { kind: 'door' }, sources, shop, c.ids))
+    // A pull Brian put on the door goes with it.
+    const stile = frameOf(door, blockOf(fillOf(door, c.ffId, c.lower))).parts.stile_r
+    const pulled = change(door, [
+      {
+        op: 'add_hardware',
+        placement: {
+          id: 'hwp_pull',
+          type: { name: 'Knob', kind: 'knob', size: [1.25, 1.25, 1] },
+          on: stile,
+          face: 'front',
+          u: { from: 'max', dist: 1.125 },
+          v: { from: 'max', dist: 3 },
+        },
+      },
+    ])
+    const open = edit(pulled, setOpeningFill(pulled, c.ffId, c.lower, { kind: 'open' }, sources, shop, c.ids))
+    expect(settled(open)).toEqual(settled(c.m))
+    expect(setOpeningFill(open, c.ffId, c.lower, { kind: 'open' }, sources, shop, c.ids)).toEqual([])
+  })
+
+  it('undo of a fill brings back the exact cabinet', () => {
+    const { m, ids, ffId, lower, door } = doorInLower()
+    const ops = setOpeningFill(m, ffId, lower, { kind: 'pair' }, sources, shop, ids)
+    // edit: undone exactly (roundTrip, a deep compare of the model before and after).
+    const pair = edit(m, ops)
+    const fill = fillOf(pair, ffId, lower)
+    expect(fill.kind).toBe('pair')
+    expect(blockById(pair, door)).toBeUndefined()
+    expect(pair.hardware).toHaveLength(4)
+    // Redo is the same edit again.
+    expect(settled(change(m, ops))).toEqual(settled(pair))
+  })
+
+  it('a library entry that is a cabinet is no door', () => {
+    const c = b18()
+    const cabinetEntry = cabinet(B18, 'other').m
+    expect(setOpeningFill(c.m, c.ffId, c.lower, { kind: 'door' }, { ...sources, door: cabinetEntry }, shop, c.ids)).toEqual([])
+    expect(setOpeningFill(c.m, c.ffId, c.lower, { kind: 'pair' }, { ...sources, door: cabinetEntry }, shop, c.ids)).toEqual([])
+  })
+})
+
+describe('an opening that holds a door, split', () => {
+  it('splitting an opening that holds a door gives each new opening a door of that style', () => {
+    const c = doorInLower()
+    const styled = edit(c.m, setDoorStyle(c.m, c.ffId, c.lower, TWO_SIDE, c.ids))
+    const right = edit(styled, setHinged(styled, c.ffId, c.lower, 'right'))
+    const old = blockOf(fillOf(right, c.ffId, c.lower))
+    const m = edit(right, splitSection(right, c.ffId, c.lower, 'rails', 1, shop, c.ids))
+
+    // Two openings 15 × 9 3/4, each with its own door of two panels, over it by 1/2″, hinged right.
+    const sections = sectionAt(faceFrameOf(m), 0).split!.sections
+    const doors = sections.map((s) => blockOf(s.fill!))
+    expect(sections.map((s) => s.fill)).toMatchObject([
+      { kind: 'door', fit: 'overlay', hinged: 'right', hinge: sources.hinge },
+      { kind: 'door', fit: 'overlay', hinged: 'right', hinge: sources.hinge },
+    ])
+    expect(blockById(m, old)).toBeUndefined()
+    expect(doors.map((d) => blockById(m, d)!.name)).toEqual(['Door, lower, lower', 'Door, lower, upper'])
+    expectBox(m, doors[0], [1, 17], [5, 15.75], [24, 24.75])
+    expectBox(m, doors[1], [1, 17], [16.25, 27], [24, 24.75])
+    for (const d of doors) {
+      expect(blockById(m, d)).toMatchObject({ parent: c.ffId, box: { kind: 'axes' } })
+      expect(namesIn(m, d)).toContain('Mullion')
+      expect(number(m, d, 'overlay')?.value).toBe(0.5)
+      expect(hingesOf(m, d).map((h) => h.on)).toEqual(Array(2).fill(frameOf(m, d).parts.stile_r))
+    }
+    expect(m.hardware).toHaveLength(4)
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it('a rail more keeps the door in its section, set against the opening the section moves to', () => {
+    // B18 split evenly, a door in the upper opening: a rail more comes in at the top, and the upper
+    // section, door and all, moves up to it.
+    const { m: plain, ids, ffId } = cabinet(B18, 'even')
+    const root = faceFrameOf(plain).root.id
+    const split = edit(plain, splitSection(plain, ffId, root, 'rails', 1, shop, ids))
+    const upper = sectionAt(faceFrameOf(split), 1).id
+    const m = edit(split, setOpeningFill(split, ffId, upper, { kind: 'door' }, sources, shop, ids))
+    const door = blockOf(fillOf(m, ffId, upper))
+    const was = fillOf(m, ffId, upper).opening
+    const more = edit(m, setSplitCount(m, ffId, root, 2, shop, ids))
+    const fill = fillOf(more, ffId, upper)
+    expect(sectionAt(faceFrameOf(more), 2).id).toBe(upper)
+    expect(fill).toMatchObject({ kind: 'door', block: door, hinged: 'left' })
+    expect(fill.opening).not.toBe(was)
+    const box = JSON.stringify(blockById(more, door)!.box)
+    expect(box).toContain(fill.opening)
+    expect(box).not.toContain(was)
+    expect(hingesOf(more, door).map((h) => h.id)).toEqual(hingesOf(m, door).map((h) => h.id))
+    expect(ruleErrors(more)).toEqual([])
+  })
+
+  it("a door's rails split with its own middle rail width, not the face frame's", () => {
+    const { m, ids, ffId, door } = doorInLower()
+    const ffRail = number(m, ffId, 'mid_rail_w')
+    expect(ffRail).toMatchObject({ value: 1.5 })
+    const split = edit(m, splitSection(m, door, frameOf(m, door).root.id, 'rails', 1, shop, ids))
+
+    // The door's middle rail follows the door's own stile width, 2 1/4″.
+    expect(number(split, door, 'mid_rail_w')).toMatchObject({ value: 2.25, rule: { expr: { n: 'stile_w' } }, label: 'Middle rail width' })
+    expect(number(split, ffId, 'mid_rail_w')).toEqual(ffRail)
+    const rail = board(split, frameOf(split, door).root.split!.dividers[0])
+    expect([rail.name, rail.dims.w, rail.links['dims.w']]).toEqual(['Middle rail', 2.25, 'mid_rail_w'])
+    expect(ruleErrors(split)).toEqual([])
+  })
+})
+
+describe('the fill hooks', () => {
+  it('door, pair and fixed are registered however core is loaded, and a drawer has no hook yet', async () => {
+    // As the web and the server load it: from the package's index.
+    vi.resetModules()
+    const core = await import('../../../index.js')
+    for (const kind of ['door', 'pair', 'fixed'] as const) expect(() => core.hooksOf(kind)).not.toThrow()
+    expect(() => core.hooksOf('drawer')).toThrow('no fill hook for drawer')
+    // From the kits first, the module the registry was in.
+    vi.resetModules()
+    await import('../kits.js')
+    const again = await import('../../../index.js')
+    for (const kind of ['door', 'pair', 'fixed'] as const) expect(() => again.hooksOf(kind)).not.toThrow()
+
+    const c = b18()
+    expect(() => setOpeningFill(c.m, c.ffId, c.upper, { kind: 'drawer' }, sources, shop, c.ids)).toThrow('no fill hook for drawer')
+  })
+})

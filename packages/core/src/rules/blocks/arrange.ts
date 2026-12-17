@@ -112,7 +112,7 @@ export function positionDivider(
     const at = split.spacing.at
     const n = findNumber(model, blockId, at)
     if (n?.value === centre) return []
-    return withNames(model, [{ op: 'set_number', name: at, ...(n ? { block: n.block ?? null } : {}), value: centre }])
+    return withNames(model, [{ op: 'set_number', name: at, ...(n ? { block: n.block ?? null } : {}), value: centre }], ids)
   }
 
   const { dir } = split
@@ -131,7 +131,7 @@ export function positionDivider(
     ...high.flatMap((id, j) => placeAcross(door, id, dir, evenly(j, high.length, dividerId, hi, highSpacing))),
   ]
   ops.push({ op: 'set_block', block: replaceSection(door.block, place.section.id, { ...place.section, split: next }) })
-  return withNames(model, ops)
+  return withNames(model, ops, ids)
 }
 
 // The split that divider `dividerId` set at position `pos` makes of `split` (one spaced, not set):
@@ -331,5 +331,5 @@ export function sameInSiblings(
   }
   if (ops.length === 0) return []
   ops.push({ op: 'set_block', block: keptNames(block, ops) })
-  return withNames(model, dropUnused(model, blockId, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length))
+  return withNames(model, dropUnused(model, blockId, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length), ids)
 }

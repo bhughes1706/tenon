@@ -673,7 +673,7 @@ function swapPlace(p: Placement, to: (a: Anchor) => Anchor): Placement {
   return p
 }
 
-function swapBoxAxis(r: BoxAxis, to: (a: Anchor) => Anchor): BoxAxis {
+export function swapBoxAxis(r: BoxAxis, to: (a: Anchor) => Anchor): BoxAxis {
   switch (r.rule) {
     case 'span':
       return { ...r, from: to(r.from), to: to(r.to) }
@@ -755,7 +755,7 @@ export function setCaseTop(model: Model, caseId: string, top: 'stretchers' | 'so
   ops.push(...old.map(removeBoard))
   const parts = { ...c.parts, top: made.top, stretchers: made.stretchers }
   ops.push({ op: 'set_block', block: { ...c, parts, choices: { ...c.choices, top }, renamed: keptNames(c, old) } })
-  return withNames(model, ops)
+  return withNames(model, ops, ids)
 }
 
 // ── setCaseBack ──
@@ -773,7 +773,7 @@ export function setCaseBack(model: Model, caseId: string, back: 'inset' | 'full'
   const { c } = open
   const choice: Op = { op: 'set_block', block: { ...c, choices: { ...c.choices, back } } }
   const board = model.boards.find((b) => b.id === c.parts.back)
-  if (!board) return withNames(model, [choice]) // a case with no back has only the choice to change
+  if (!board) return withNames(model, [choice], ids) // a case with no back has only the choice to change
 
   const full = back === 'full'
   const backT = full ? shop.cases.full_back_t : shop.cases.back_t
@@ -801,7 +801,7 @@ export function setCaseBack(model: Model, caseId: string, back: 'inset' | 'full'
     if (!j.generated && ((sides.has(j.a) && j.b === board.id) || (sides.has(j.b) && j.a === board.id))) ops.push({ op: 'remove_joint', id: j.id })
   }
   ops.push(...backJoints(k, back, ids).map(addJoint), choice)
-  return withNames(model, ops)
+  return withNames(model, ops, ids)
 }
 
 // ── setCaseBase ──
@@ -831,7 +831,7 @@ export function setCaseBase(model: Model, caseId: string, base: 'separate' | 'no
   }
   const parts = { ...c.parts, base: made.parts }
   ops.push({ op: 'set_block', block: { ...c, parts, choices: { ...c.choices, base }, renamed: keptNames(c, c.parts.base) } })
-  return withNames(model, ops)
+  return withNames(model, ops, ids)
 }
 
 // ── setCaseJoint ──
@@ -865,7 +865,7 @@ export function setCaseJoint(model: Model, caseId: string, joint: CaseJoint, ids
     removes.push({ op: 'remove_joint', id: j.id })
     adds.push(addJoint({ ...want, id: ids('jnt_') }))
   }
-  return withNames(model, [...removes, ...adds, { op: 'set_block', block: { ...c, choices: { ...c.choices, joint } } }])
+  return withNames(model, [...removes, ...adds, { op: 'set_block', block: { ...c, choices: { ...c.choices, joint } } }], ids)
 }
 
 // ── setFaceFrameJoint ──
@@ -917,5 +917,5 @@ export function setFaceFrameJoint(
     ...changing.map((j): Op => ({ op: 'remove_joint', id: j.id })),
     ...changing.map((j) => addJoint(faceFrameJoint(joint, j.a, j.b, depth(j), ids('jnt_'), j.enabled !== false))),
   )
-  return withNames(model, ops)
+  return withNames(model, ops, ids)
 }
