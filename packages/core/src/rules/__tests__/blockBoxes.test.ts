@@ -2,13 +2,16 @@ import { describe, it, expect } from 'vitest'
 import {
   BlockSchema,
   NamedNumberSchema,
+  OpeningSchema,
   SHOP_DEFAULTS,
   applyOps,
   blockBoxes,
+  boxesOf,
   boxSizeFromNumbers,
   evaluateRules,
   makeEmptyModel,
   makeFrameDoorOps,
+  resolveOpenings,
   seqIds,
   validateOps,
   worldAABB,
@@ -299,6 +302,48 @@ describe('a block’s own box', () => {
     expect(r.boxes.blk_door).toEqual({ min: [0, 0, 0], max: [18, 34.5, 24] })
     expect(blockBoxes(r.model)).toEqual(new Map(Object.entries(r.boxes)))
     expect([...blockBoxes(r.model).keys()]).toEqual(['blk_ff', 'blk_case', 'blk_door'])
+  })
+
+  it('blockBoxes gives no box the evaluator refused, nor an opening bounded by one', () => {
+    // The Bay is measured from the Post; an opening runs across the Bay. The Post is left where it
+    // stood (x 4½–5½) when the evaluator stops it.
+    const bay = (post: Record<string, unknown>, links: Record<string, string> = {}): Model => {
+      const m = cabinet()
+      m.blocks = [block('blk_bay', 'Bay', { kind: 'axes', x: span('brd_post'), y: span('piece'), z: span('piece') }), WHOLE]
+      const b = placed('brd_post', 'Post', { l: 1, w: 30, t: 20 }, post)
+      b.transform.pos = [5, 15, 10]
+      b.links = links
+      m.boards.push(b)
+      m.openings = [
+        OpeningSchema.parse({
+          id: 'opn_bay',
+          name: 'Bay opening',
+          kind: 'rect',
+          plane: 'xy',
+          lo: [B('blk_bay', 'min'), P('min')],
+          hi: [B('blk_bay', 'max'), P('max')],
+        }),
+      ]
+      return m
+    }
+    const agree = (m: Model, code: string) => {
+      const r = evaluateRules(m)
+      expect(codes(r.errors)).toContain(code)
+      expect(r.boxes.blk_bay).toBeUndefined()
+      expect(blockBoxes(r.model)).toEqual(new Map(Object.entries(r.boxes)))
+      expect([...blockBoxes(r.model).keys()]).toEqual(['blk_door'])
+      expect(resolveOpenings(r.model, boxesOf(r.model)).openings).toEqual([])
+    }
+    // a cycle: the Post is set against the Bay it measures
+    agree(bay({ x: atMin(B('blk_bay', 'min')) }), 'RULE_CYCLE')
+    // a failed link: the Post's length follows a number the piece lacks
+    agree(bay({}, { 'dims.l': 'post_w' }), 'RULE_UNKNOWN_NUMBER')
+    // with nothing refused, the opening is the Bay's
+    const ok = evaluateRules(bay({}))
+    expect(ok.errors).toEqual([])
+    expect(resolveOpenings(ok.model, boxesOf(ok.model)).openings).toEqual([
+      { id: 'opn_bay', index: 0, plane: 'xy', min: [0, 0], max: [1, 34.5] },
+    ])
   })
 
   it('a box’s size from the numbers alone, NaN where it needs a board’s place', () => {

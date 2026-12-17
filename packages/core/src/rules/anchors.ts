@@ -1,6 +1,6 @@
 // Where an anchor lands, and the words errors use to say where (designer part A). Shared by
 // the evaluator (rules/evaluate.ts), repeats (rules/repeat.ts), openings (rules/openings.ts) and
-// block boxes (rules/blockBoxes.ts), so a bound reads the same wherever it comes from.
+// block boxes (rules/boxRules.ts), so a bound reads the same wherever it comes from.
 
 import type { Model } from '../model.js'
 import type { Board } from '../board.js'
@@ -8,7 +8,7 @@ import { isAxisAligned, alignedExtent, localAxisAlong } from '../geometry/aabb.j
 import { fmtInches } from '../cutlist/format.js'
 import type { Anchor } from './schema.js'
 import type { ExplainTerm } from './evaluate.js'
-import type { Box3 } from './blockBoxes.js'
+import type { Box3 } from './boxRules.js'
 
 export type Axis = 0 | 1 | 2
 export type AxisKey = 'x' | 'y' | 'z'
@@ -34,7 +34,8 @@ export type AnchorMiss =
 
 export const isMiss = (r: Located | AnchorMiss): r is AnchorMiss => 'miss' in r
 
-// The boxes of the blocks worked out so far (rules/blockBoxes.ts), by block id.
+// The boxes of the blocks worked out so far, by block id: the evaluator's as it works, or
+// rules/blockBoxes.ts boxesOf (the evaluator's, of an evaluated model) outside it.
 export type BoxOf = (blockId: string) => Box3 | undefined
 
 // The world coordinate an anchor names on axis `i`:

@@ -12,7 +12,7 @@ import { NumberRuleSchema, NumberSourceSchema } from './numberRules.js'
 // ── Anchors and axis rules ───────────────────────────────────────────────────
 
 // A world-axis coordinate of a board's extent, of the piece's outside box, of a block's own box
-// (rules/blockBoxes.ts; the piece's, for a block whose box is the piece) or of a rect opening on
+// (rules/boxRules.ts; the piece's, for a block whose box is the piece) or of a rect opening on
 // its plane: the `min` end, the `max` end or the middle of it on the axis the rule is written for.
 export const AnchorSchema = z
   .object({

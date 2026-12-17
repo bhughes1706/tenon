@@ -15,7 +15,7 @@ import type { Block, FrameBlock, Section, Split } from './schema.js'
 import { glassCornerJoints, sectionPlaces, wellShaped, type SectionBounds } from './frame.js'
 import { checkJointPrecondition } from '../../geometry/preconditions.js'
 import { fmtInches } from '../../cutlist/format.js'
-import { boxAnchors, boxExprs } from '../blockBoxes.js'
+import { boxAnchors, boxExprs } from '../boxRules.js'
 import { namesIn } from '../numberRules.js'
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
@@ -148,7 +148,7 @@ function sectionProblems(block: FrameBlock, { boards, opening, number, out }: Ch
   }
 }
 
-// A block's own box (rules/blockBoxes.ts): what its rules are set against must be in the piece (and
+// A block's own box (rules/boxRules.ts): what its rules are set against must be in the piece (and
 // a board not a copy the rules made), and the numbers they read the piece's.
 function boxProblems(
   model: Model,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AxisRuleSchema, SpacingSchema, applyOps, evaluateRules, invertOps, resolveOpenings, validateOps, worldAABB } from '../../index.js'
+import { AxisRuleSchema, SpacingSchema, applyOps, boxesOf, evaluateRules, invertOps, resolveOpenings, validateOps, worldAABB } from '../../index.js'
 import type { AxisRule, Board, Model, Op, Spacing } from '../../index.js'
 import { divideLayout } from '../divide.js'
 import { B, P, board, door, frame, get, mt, setBoard } from './fixtures.js'
@@ -574,7 +574,7 @@ describe('divide and repeat', () => {
     // a repeat_gaps opening on a divided board has no repeat to be the gaps of
     const m = dividedDoor()
     m.openings = [{ id: 'opn_gaps', name: 'Panels', kind: 'repeat_gaps', of: 'brd_rail_mid' }]
-    expect(resolveOpenings(m).errors.map((e) => e.code)).toEqual(['RULE_OPENING_EMPTY'])
+    expect(resolveOpenings(m, boxesOf(m)).errors.map((e) => e.code)).toEqual(['RULE_OPENING_EMPTY'])
   })
 
   it('a panel across its opening cannot be divided', () => {

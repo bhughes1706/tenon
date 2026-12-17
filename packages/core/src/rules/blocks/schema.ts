@@ -93,7 +93,7 @@ export const SectionSchema: z.ZodType<Section> = z
 
 // ── Block ────────────────────────────────────────────────────────────────────
 
-// The box a block takes up (rules/blockBoxes.ts works it out): the whole piece, or one rule per
+// The box a block takes up (rules/boxRules.ts works it out): the whole piece, or one rule per
 // world axis measuring it from the piece, a board, another block or an opening. Offsets, extends,
 // sizes and clears are number expressions (rules/numberRules.ts), so they can be negative.
 //   span    — from `from` to `to`, grown outward by `extend[0]` at its min end and `extend[1]` at its

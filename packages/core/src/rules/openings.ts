@@ -33,7 +33,6 @@ import {
   type BoxOf,
   type Located,
 } from './anchors.js'
-import { blockBoxes, type Box3 } from './blockBoxes.js'
 import { isRepeatProblem, repeatAxes, repeatLayout, repeatNeedsSpan, repeatTerms, repeatTooShort } from './repeat.js'
 import { badCount } from './links.js'
 
@@ -41,13 +40,6 @@ export type Plane = 'xy' | 'xz' | 'yz'
 export type ResolvedOpening = { id: string; index: number; plane: Plane; min: [number, number]; max: [number, number] }
 
 const planeOf = (a: Axis, b: Axis): Plane => (a + b === 1 ? 'xy' : a + b === 2 ? 'xz' : 'yz')
-
-// The boxes of an evaluated model's blocks (rules/blockBoxes.ts), worked out the first time one is
-// asked for: what an opening bounded by a block reads when no evaluator gives its boxes.
-function boxesOf(model: Model): BoxOf {
-  let boxes: Map<string, Box3> | undefined
-  return (id) => (boxes ??= blockBoxes(model)).get(id)
-}
 
 // An opening ready for a panel. Beyond ResolvedOpening: its plane axes; its size on each
 // (the explain's value, so a panel's dims are exactly what its explain adds up to); the
@@ -62,9 +54,10 @@ export type OpeningDetail = ResolvedOpening & {
 type Resolved<T> = { openings: T[]; errors: RuleError[] }
 const fail = (...errors: RuleError[]): Resolved<OpeningDetail> => ({ openings: [], errors })
 
-// `boxOf` gives the boxes of the blocks an opening may be bounded by; left out, those of the
-// evaluated model's blocks.
-export function resolveOpenings(model: Model, boxOf: BoxOf = boxesOf(model)): { openings: ResolvedOpening[]; errors: RuleError[] } {
+// `boxOf` gives the boxes of the blocks an opening may be bounded by, always the evaluator's: its
+// own as it works, and outside it rules/blockBoxes.ts boxesOf(model), or a RuleResult's `boxes`. An
+// opening bounded by a block the evaluator gave no box isn't resolved.
+export function resolveOpenings(model: Model, boxOf: BoxOf): { openings: ResolvedOpening[]; errors: RuleError[] } {
   const openings: ResolvedOpening[] = []
   const errors: RuleError[] = []
   for (const o of model.openings) {
@@ -75,7 +68,7 @@ export function resolveOpenings(model: Model, boxOf: BoxOf = boxesOf(model)): { 
   return { openings, errors }
 }
 
-export function openingDetails(model: Model, opening: Opening, boxOf: BoxOf = boxesOf(model)): Resolved<OpeningDetail> {
+export function openingDetails(model: Model, opening: Opening, boxOf: BoxOf): Resolved<OpeningDetail> {
   const byId = new Map(model.boards.map((b) => [b.id, b]))
   const boards: Boards = {
     find: (id) => {

@@ -22,6 +22,7 @@ import { profileExtents } from '../geometry/edgeProfiles.js'
 // (Other joints' dims here are still hand-duplicated defaults, per the header note above.)
 import { boxSpacing, dovetailSpacing } from '../eval/joints/spacing.js'
 import { grooveSeat, openingDetails } from '../rules/openings.js'
+import { boxesOf } from '../rules/blockBoxes.js'
 import { sectionPlaces } from '../rules/blocks/frame.js'
 
 // role on a Joint: a = receives (mortised/dadoed/rabbeted), b = inserts (tenoned/housed).
@@ -268,13 +269,14 @@ export interface GlassRabbet {
 export function glassRabbets(model: Model): Map<string, GlassRabbet[]> {
   const value = (name: string): number => model.piece?.numbers.find((n) => n.name === name)?.value ?? NaN
   const out = new Map<string, GlassRabbet[]>()
+  const boxOf = boxesOf(model)
   for (const opening of model.openings ?? []) {
     if (opening.kind !== 'rect' || !opening.rabbet) continue
     const depth = value(opening.rabbet.depth)
     const width = value(opening.rabbet.width)
     if (!Number.isFinite(depth) || !Number.isFinite(width)) continue
     const rabbet: GlassRabbet = { way: opening.rabbet.way, depth, width }
-    for (const detail of openingDetails(model, opening).openings) {
+    for (const detail of openingDetails(model, opening, boxOf).openings) {
       for (const { board } of detail.around) out.set(board.id, [...(out.get(board.id) ?? []), rabbet])
     }
   }
@@ -290,6 +292,7 @@ export function glassRabbetNote(r: GlassRabbet, f: (n: number) => string): strin
 
 function glassNotes(model: Model, push: Push, f: (n: number) => string): void {
   const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const boxOf = boxesOf(model)
   for (const [id, rabbets] of glassRabbets(model)) for (const r of rabbets) push(id, glassRabbetNote(r, f))
   for (const block of model.blocks ?? []) {
     if (block.type !== 'frame') continue
@@ -300,7 +303,7 @@ function glassNotes(model: Model, push: Push, f: (n: number) => string): void {
       if (fill.held !== 'in_groove') continue
       const pane = byId.get(fill.board)
       const opening = (model.openings ?? []).find((o) => o.id === fill.opening)
-      const detail = opening && openingDetails(model, opening).openings[0]
+      const detail = opening && openingDetails(model, opening, boxOf).openings[0]
       const seat = detail && grooveSeat(detail)
       if (pane && seat && seat.groove.width > pane.dims.t + SILICONE_PLAY + 1e-9) {
         push(pane.id, 'The groove is wider than the glass: bed it in glazing silicone.')

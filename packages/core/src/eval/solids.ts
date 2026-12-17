@@ -18,6 +18,7 @@ import type { Board } from '../board.js'
 import type { Model } from '../model.js'
 import { isAxisAligned, worldAABB, worldBoxToLocal, type AABB, type Vec3 } from '../geometry/aabb.js'
 import { openingDetails, type OpeningDetail } from '../rules/openings.js'
+import { boxesOf } from '../rules/blockBoxes.js'
 import { sectionPlaces } from '../rules/blocks/frame.js'
 import type { CutterBox, CutterFrustum, CutterProfile } from './types.js'
 import { frustumCorners, frustumRectAxes } from './types.js'
@@ -292,12 +293,13 @@ export function openingRabbets(model: Model): Map<string, AABB[]> {
     else out.set(board.id, [cut])
   }
   const glazing = glazingBoards(model)
+  const boxOf = boxesOf(model)
   for (const opening of model.openings ?? []) {
     if (opening.kind !== 'rect' || !opening.rabbet) continue
     const depth = value(opening.rabbet.depth)
     const width = value(opening.rabbet.width)
     if (!(depth > 0) || !(width > 0)) continue
-    for (const detail of openingDetails(model, opening).openings) {
+    for (const detail of openingDetails(model, opening, boxOf).openings) {
       const parts = detail.around.filter(({ board }) => isAxisAligned(board))
       if (parts.length === 0) continue
       const [u, v] = detail.axes

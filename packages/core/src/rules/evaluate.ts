@@ -9,7 +9,7 @@
 //   4. Order the ruled boards and the blocks with a box of their own (`axes`) by what they depend
 //      on; a cycle is refused, naming every board and block in it. A block whose box is the piece
 //      has the piece's outside box from the start.
-//   5. Work out each block's box (rules/blockBoxes.ts), and evaluate each ruled board, against the
+//   5. Work out each block's box (rules/boxRules.ts), and evaluate each ruled board, against the
 //      already-evaluated state:
 //        axes   — `at` places an edge, `span` sizes and places with the joints' hidden
 //                 lengths along the board's length (rules/hidden.ts) and its `extend` past the
@@ -54,7 +54,7 @@ import {
   type BoxOf,
   type Located,
 } from './anchors.js'
-import { boxAnchors, evaluateBlockBox, type Box3 } from './blockBoxes.js'
+import { boxAnchors, evaluateBlockBox, type Box3 } from './boxRules.js'
 import {
   boardLimit,
   isRepeatProblem,
@@ -122,7 +122,7 @@ export type RuleError = {
 //            the repeat's own terms (above) along them. The axis across the opening is
 //            explained only when `across` places it (as `at` or `span`).
 // A copy carries its source's explain, naming its own copies of the joints. A block with a box of its
-// own is explained under its id, each axis by its box rule (rules/blockBoxes.ts evaluateBlockBox):
+// own is explained under its id, each axis by its box rule (rules/boxRules.ts evaluateBlockBox):
 // span, at, or longest (value = the length chosen; terms [to, room_to, clear, the lengths]).
 // A `number` term after a linked field that follows a number's negative (`-name`) has the value the
 // field took, the negative.
@@ -145,7 +145,8 @@ export type AxisExplain = {
 export type Explain = Record<string, Partial<Record<'x' | 'y' | 'z', AxisExplain>>>
 
 // `boxes`: each block's box, by id, in the model's order (a block whose box couldn't be worked out
-// has none); rules/blockBoxes.ts blockBoxes gives the same of the evaluated model.
+// has none, nor has a block that waits on a board or block an error stopped). rules/blockBoxes.ts
+// blockBoxes gives these to everything outside the evaluator.
 export type RuleResult = { model: Model; errors: RuleError[]; explain: Explain; boxes: Record<string, Box3> }
 
 // The evaluation in progress. `model` is the evaluator's own copy; boards are replaced in it
@@ -314,7 +315,7 @@ function orderNodes(st: EvalState): Node[] {
 
 // ── Per block ────────────────────────────────────────────────────────────────
 
-// A block's box, once every board and block it is measured from is (rules/blockBoxes.ts).
+// A block's box, once every board and block it is measured from is (rules/boxRules.ts).
 function evaluateBlock(st: EvalState, block: Block): void {
   if (st.failed.has(block.id)) return
   if (blockDependencies(st.model, block).some((d) => st.failed.has(d))) {
