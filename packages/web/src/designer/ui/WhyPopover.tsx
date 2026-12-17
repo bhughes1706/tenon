@@ -8,7 +8,9 @@
 // follow the rule again; and, from its source, where it started. The words are model/why.ts's.
 //
 // Placed by the label that opened it, inside the stage: x = clamp(label x − 40, 10, stage width −
-// 450); below the label, or above it when the label is near the bottom.
+// 450). Below the label when the popover's own height, as measured, fits under it; else above it; and
+// when it fits neither way, as low as it will go inside the stage, scrolling if it is taller than the
+// stage, so nothing in it (a note, "Follow the rule again", the footer) is ever cut off.
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../lib/useIsMobile.js'
@@ -21,8 +23,23 @@ import { NumToken, Tokens } from './Tokens.js'
 import { useCommit } from './useCommit.js'
 import { useDesignerData } from './useDesignerData.js'
 
-// What the stage is taken to measure when it measures nothing (jsdom, before layout).
+// What the stage is taken to measure when it measures nothing (jsdom, before layout), and a popover
+// without a note, when it measures nothing.
 const STAGE = { w: 772, h: 756 }
+const UNMEASURED = 178
+const EDGE = 10 // the room kept below the popover, inside the stage
+const TOP = 60 // the least top: under the stage's own bar
+const BELOW = 22 // below the label
+const ABOVE = 12 // between the popover and the label above which it opens
+
+// The popover's top for a label at `y` on a stage `stageH` tall, the popover `h` tall.
+function placeY(y: number, h: number, stageH: number): number {
+  const below = y + BELOW
+  if (below + h <= stageH - EDGE) return below
+  const above = y - h - ABOVE
+  if (above >= TOP) return above
+  return Math.max(TOP, stageH - h - EDGE)
+}
 const FOOT = 'Violet numbers are yours: click one to change it. Click a white one to see where it comes from.'
 
 // What a number with a rule says of itself: where it stands, and its rule.
@@ -40,24 +57,27 @@ export function WhyPopover() {
   const commit = useCommit()
   const phone = useIsMobile()
   const ref = useRef<HTMLDivElement>(null)
-  const [stage, setStage] = useState(STAGE)
+  const [stage, setStage] = useState({ ...STAGE, pop: 0 })
 
+  // The stage and the popover as drawn: before paint, so the popover is placed from its real height. A
+  // popover scrolling in a stage shorter than it still measures what it would be whole (scrollHeight).
   useLayoutEffect(() => {
-    const box = ref.current?.parentElement?.getBoundingClientRect()
-    const next = box && box.width > 0 && box.height > 0 ? { w: box.width, h: box.height } : STAGE
-    setStage((s) => (s.w === next.w && s.h === next.h ? s : next))
-  }, [why])
+    const el = ref.current
+    const box = el?.parentElement?.getBoundingClientRect()
+    const size = box && box.width > 0 && box.height > 0 ? { w: box.width, h: box.height } : STAGE
+    const next = { ...size, pop: el ? Math.max(el.offsetHeight, el.scrollHeight) : 0 }
+    setStage((s) => (s.w === next.w && s.h === next.h && s.pop === next.pop ? s : next))
+  }, [why, model, phone])
 
   const top = why?.stack[why.stack.length - 1]
   if (!why || !top) return null
   const set = useScreenStore.getState().set
   const x = Math.round(Math.max(10, Math.min(stage.w - 450, why.x - 40)))
   const notes = ruleNotes(model, top)
-  // Above the label when it is near the bottom, by the popover's height: a note under the equation is ~90px more.
-  const y = Math.round(why.y + 22 > stage.h - 200 ? Math.max(60, why.y - 190 - notes.length * 90) : why.y + 22)
+  const y = Math.round(placeY(why.y, stage.pop > 0 ? stage.pop : UNMEASURED, stage.h))
 
   return (
-    <div ref={ref} className="why" style={{ left: x, top: y }} role="dialog" aria-label={top.title}>
+    <div ref={ref} className="why" style={{ left: x, top: y, maxHeight: stage.h - y - EDGE, overflowY: 'auto' }} role="dialog" aria-label={top.title}>
       <div className="whyhead">
         {why.stack.length > 1 && (
           <button className="lnk" onClick={() => set({ why: { ...why, stack: why.stack.slice(0, -1) } })}>

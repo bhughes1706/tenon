@@ -74,13 +74,22 @@ export function groupWord(group: Pick<DoorRail, 'which' | 'dir'>): string {
   return group.dir === 'rails' ? 'Middle rail' : 'Mullion'
 }
 
-// What a part is called in a sentence about a joint it makes: the last word of its name before any
-// section words, in lower case, with a number left off. "Left stile" and "Hinge stile" are a
-// "stile", "Mullion, top section" a "mullion". It comes from the board's own name, so the close-up
-// says what the drawing says and follows a rename.
-export function partNoun(name: string): string {
-  const words = (name.split(',')[0] ?? '').toLowerCase().split(/\s+/).filter((w) => w !== '' && !/^\d+$/.test(w))
-  return words[words.length - 1] ?? 'part'
+// What a part is called in a sentence about a joint it makes: what it is in the door (its block role),
+// never a word of a name Brian may have typed. A "Left stile", a "Hinge stile" and a stile renamed
+// "Stile B" are each a "stile"; "Mullion, top section" and "Centre post" (renamed) are each a
+// "mullion". "part" for one that is not on the door.
+const NOUNS: Record<PartRole, string> = {
+  stile: 'stile',
+  rail: 'rail',
+  mullion: 'mullion',
+  panel: 'panel',
+  glass: 'glass',
+  stop: 'glass stop',
+  slab: 'door',
+  other: 'part',
+}
+export function partNoun(part: Pick<DoorPart, 'role'> | undefined): string {
+  return part ? NOUNS[part.role] : 'part'
 }
 
 // The part a group's low end goes into: a stile or a mullion for a rail (its left end), a rail for a

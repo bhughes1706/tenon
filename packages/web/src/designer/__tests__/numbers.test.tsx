@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { evaluateRules, makeEmptyModel, STARTER_HARDWARE, validateOps } from '@tenon/core'
 import type { Model, Op } from '@tenon/core'
@@ -411,8 +411,46 @@ describe('the why popover', () => {
     await open()
     act(() => screenState().set({ why: { x: 760, y: 600, stack: [topRailWhy()] } }))
     const pop = dialog('Top rail length')
-    // 600 − 190, and a further 90 for the tenon length's rule note under the equation (T18).
-    expect([pop.style.left, pop.style.top]).toEqual(['322px', '320px'])
+    expect([pop.style.left, pop.style.top]).toEqual(['322px', '410px']) // unmeasured: 600 − 190
+  })
+
+  // The popover is placed from its own height, as drawn (jsdom draws nothing, so each test says it).
+  describe('placed from its measured height (a note under the equation makes it taller)', () => {
+    afterEach(() => vi.restoreAllMocks())
+    const measured = (h: number) =>
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('why') ? h : 0
+      })
+    const openAt = async (y: number, h: number) => {
+      await open()
+      measured(h)
+      act(() => screenState().set({ why: { x: 300, y, stack: [topRailWhy()] } }))
+      return dialog('Top rail length')
+    }
+
+    it('a tall one near the bottom opens above its label, whole', async () => {
+      // 480 + 22 is in the band the old fixed 200 let through, and 502 + 260 is past the 756 stage
+      const pop = await openAt(480, 260)
+      expect(pop.style.top).toBe('208px') // 480 − 260 − 12
+      expect(pop.style.maxHeight).toBe('538px')
+    })
+
+    it('a short one in the same spot opens below', async () => {
+      const pop = await openAt(480, 150)
+      expect(pop.style.top).toBe('502px') // 480 + 22: 150 fits under it
+    })
+
+    it('one that fits neither way sits as low as it goes inside the stage, and scrolls', async () => {
+      const pop = await openAt(400, 700)
+      expect(pop.style.top).toBe('60px') // under the stage's bar: 756 − 700 − 10 is above it
+      expect(pop.style.maxHeight).toBe('686px') // 756 − 60 − 10
+      expect(pop.style.overflowY).toBe('auto')
+    })
+
+    it('one that just fits below stays below', async () => {
+      const pop = await openAt(480, 756 - 502 - 10)
+      expect(pop.style.top).toBe('502px')
+    })
   })
 
   it('a size off the 1/32″ grid reads ≈, so the arithmetic shown never claims to add up exactly (R57)', async () => {

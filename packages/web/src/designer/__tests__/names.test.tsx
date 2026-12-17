@@ -482,6 +482,34 @@ describe('a rail that goes into a mullion says so', () => {
     expect(labels().some((l) => l!.startsWith('Stile width, '))).toBe(false)
   })
 
+  const factKeys = () => [...card().querySelectorAll('.fact')].map((f) => f.querySelector('.fk')!.textContent!)
+  const factTexts = () => [...card().querySelectorAll('.fact')].map((f) => `${f.querySelector('.fk')!.textContent}: ${f.querySelector('.fv')!.textContent}`)
+
+  it('a stile Brian renamed "Stile B" is still the stile in the facts (R59)', async () => {
+    const { user } = await open(pocket(), 'Pocket door')
+    await pick('brd_three_panel_1')
+    await rename(user, 'Stile B')
+    await settled()
+    act(() => openJoint('top'))
+    expect(title()).toBe('Top rail into the stile b') // the title says the board's name
+    expect(factKeys()).toEqual(expect.arrayContaining(['End of the stile', 'Into the stile', 'Panel into the stile grooves']))
+    expect(factTexts().join('\n')).not.toMatch(/\bthe b\b|\bof b\b/i)
+    expect(labels().some((l) => l!.startsWith('Stile width, '))).toBe(true)
+  })
+
+  it('a mullion Brian renamed "Mullion B" is still the mullion in the facts (R59)', async () => {
+    const { m, right } = nested()
+    const { user } = await open(m)
+    const mullion = door().groups.find((g) => g.dir === 'mullions')!.ids[0]
+    await pick(mullion)
+    await rename(user, 'Mullion B')
+    await settled()
+    act(() => openJoint(right))
+    expect(factKeys().some((k) => /mullion/.test(k))).toBe(true)
+    expect(factTexts().join('\n')).not.toMatch(/\bthe b\b|\bof b\b|\bthe stile\b/i)
+    expect(labels().some((l) => l!.startsWith('Mullion width, '))).toBe(true)
+  })
+
   it('on the door: the rail is between the mullion and the stile', async () => {
     const { m, right } = nested()
     await open(m)

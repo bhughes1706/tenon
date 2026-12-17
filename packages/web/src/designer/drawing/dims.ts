@@ -365,7 +365,7 @@ export function jointDims(
   const railPart = rail ? door.partById[rail.ids[0]] : undefined
   if (door.kind !== 'frame' || !rail || !stile || !railPart) return []
   const { which } = rail
-  const into = partNoun(stile.name) // what the rail goes into, from its name: "stile", or "mullion"
+  const into = partNoun(stile) // what the rail goes into, by its role: "stile", or "mullion"
 
   const m = scene.meta
   const S = stile.box

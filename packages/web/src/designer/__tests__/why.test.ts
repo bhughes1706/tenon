@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { divideLayout, evaluateRules, fitPanel, makeEmptyModel, removeSplit, seqIds, setSectionFill, setSplitSpacing, SHOP_DEFAULTS } from '@tenon/core'
+import { divideLayout, evaluateRules, fitPanel, makeEmptyModel, removeSplit, seqIds, setSectionFill, setSplitCount, setSplitSpacing, SHOP_DEFAULTS } from '@tenon/core'
 import type { Board, CutlistSpecies, Model, Spacing } from '@tenon/core'
 import { readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
@@ -551,7 +551,7 @@ describe('whyForAxis: a split that is not spaced evenly (M2.7)', () => {
     const [below, above] = [opening(r, LOWER), opening(r, UPPER)]
     expect([below.result, above.result].map((x) => Math.round(x * 1e6))).toEqual(openings(spacing).slice(0, 2).map((x) => Math.round(x * 1e6)))
     expect(below.result).toBeCloseTo(55 / 3 - 2, 12) // not the even share
-    expect(near(brief(below.tokens))).toEqual(near([F(55 / 3, 'even share'), '−', C(2, 'step', 'in'), '×', C(1, 'steps from the middle opening')]))
+    expect(near(brief(below.tokens))).toEqual(near([F(55 / 3, 'even share'), '−', C(2, 'step', 'in'), '×', C(1, 'step from the middle opening')]))
     expect(evaluate(below.tokens)).toBeCloseTo(below.result, 12)
     expect(near(brief(above.tokens))).toEqual(near([F(55 / 3, 'even share')])) // the middle opening is the even share
     expect(drill(below, 0).title).toBe('Even share of the room')
@@ -564,7 +564,7 @@ describe('whyForAxis: a split that is not spaced evenly (M2.7)', () => {
     const below = opening(r, LOWER)
     expect(below.result).toBeCloseTo(openings(spacing)[0], 12)
     expect(below.result).toBeCloseTo(55 / 3 + 2, 12)
-    expect(near(brief(below.tokens))).toEqual(near([F(55 / 3, 'even share'), '+', C(2, 'step', 'in'), '×', C(1, 'steps from the middle opening')]))
+    expect(near(brief(below.tokens))).toEqual(near([F(55 / 3, 'even share'), '+', C(2, 'step', 'in'), '×', C(1, 'step from the middle opening')]))
   })
 
   it('graduated by a ratio: what the openings share, by this one’s part of the ratios added', () => {
@@ -589,6 +589,51 @@ describe('whyForAxis: a split that is not spaced evenly (M2.7)', () => {
     expect(left.result).toBeCloseTo(20, 12)
     expect(evaluate(left.tokens)).toBeCloseTo(20, 12)
     expect(brief(left.tokens).slice(-4)).toEqual(['−', C(20, 'opening you set', 'in'), '−', C(15, 'opening you set', 'in')])
+  })
+
+  // Every opening of 1 to 4 dividers, counted from either end, graduated by a step or a ratio: the
+  // tokens work out to the result, and the words never say half a step, nor a middle opening where
+  // the row has none (an even number of openings has the middle of the row between two of them).
+  describe.each([1, 2, 3, 4])('%i dividers (R60)', (count) => {
+    const door = change(pocket, setSplitCount(pocket, 'blk_three_panel_1', MID, count, SHOP_DEFAULTS, seqIds('n')))
+    const rails = must(read(door).door.groups.find((g) => g.key === MID)).ids
+    const words = (why: Why): string => why.tokens.filter((t): t is Extract<Tok, { t: 'num' }> => t.t === 'num').map((t) => t.label).join(' | ')
+    const spacings: [string, Spacing][] = [
+      ['step from the bottom', { kind: 'graduated', step: 1, from: 'min' }],
+      ['step from the top', { kind: 'graduated', step: 1, from: 'max' }],
+      ['ratio from the bottom', { kind: 'graduated', ratio: 1.5, from: 'min' }],
+      ['ratio from the top', { kind: 'graduated', ratio: 1.5, from: 'max' }],
+    ]
+
+    it.each(spacings)('%s', (_, spacing) => {
+      const r = read(change(door, setSplitSpacing(door, 'blk_three_panel_1', MID, spacing)))
+      const lay = divideLayout(10, 75, count, 5, spacing)
+      if ('problem' in lay) throw new Error('no room')
+      expect(rails).toHaveLength(count)
+      rails.forEach((id, k) => {
+        const why = must(whyForAxis(r.model, r.explain, r.door, id, 'y', 'Opening height'))
+        expect(why.result).toBeCloseTo(lay.openings[k], 9)
+        expect(evaluate(why.tokens)).toBeCloseTo(why.result, 9)
+        expect(words(why)).not.toMatch(/0\.5|1\.5 step/)
+        expect(words(why)).not.toMatch(/\d\.\d+ (half )?steps?/)
+        // a middle opening is there only with an odd number of openings (an even number of dividers)
+        if (count % 2 === 1) expect(words(why)).not.toMatch(/middle opening/)
+        else expect(words(why)).not.toMatch(/middle of the row/)
+        if (count % 2 === 1 && 'step' in spacing) expect(why.tokens.some((t) => t.t === 'op' && t.s === '÷')).toBe(true)
+      })
+    })
+  })
+
+  it('an odd number of dividers: no middle opening, so half steps from the middle of the row', () => {
+    const one = change(pocket, setSplitCount(pocket, 'blk_three_panel_1', MID, 1, SHOP_DEFAULTS, seqIds('n')))
+    const spacing: Spacing = { kind: 'graduated', step: 2, from: 'min' }
+    const r = read(change(one, setSplitSpacing(one, 'blk_three_panel_1', MID, spacing)))
+    const only = must(read(one).door.groups.find((g) => g.key === MID)).ids[0]
+    const below = must(whyForAxis(r.model, r.explain, r.door, only, 'y', 'Opening height'))
+    expect(below.result).toBeCloseTo((65 - 5) / 2 - 1, 12) // two openings, 30 and 30 less and more half a step
+    expect(near(brief(below.tokens))).toEqual(
+      near([F(30, 'even share'), '−', C(2, 'step', 'in'), '×', C(1, 'half step from the middle of the row'), '÷', C(2, '')]),
+    )
   })
 
   it('an even split is as it was', () => {

@@ -286,7 +286,7 @@ function engagementTerms(ctx: Ctx, ax: AxisExplain): Signed[] {
 // `into` is the part the end goes into: a through tenon is as wide as it, whatever it is called.
 function engagementTok(ctx: Ctx, e: Term<'engagement'>, n: Term<'number'> | null, into: Board | undefined): NumTok {
   const kind = endKind(ctx, e.joint)
-  const width = `${into ? partNoun(into.name) : 'part'} width`
+  const width = `${partNoun(into && ctx.door?.partById[into.id])} width`
   const label = kind === 'through' ? `through tenon, the ${width}` : END_WORDS[kind]
   if (!n && Math.abs(e.value) < 1e-12) return konst(e.value, label, 'in') // a square end
   if (kind === 'through') {
@@ -317,11 +317,11 @@ function extendTerms(ctx: Ctx, ax: AxisExplain, i: Axis): Signed[] {
   return out
 }
 
-// What a rail's span is between, by the names of the parts at its ends: "the stiles", or "the stile
-// and the mullion" for a rail between a stile and a mullion.
+// What a rail's span is between, by what the parts at its ends are: "the stiles", or "the stile and
+// the mullion" for a rail between a stile and a mullion.
 function betweenWords(ctx: Ctx, lo: ExplainTerm | undefined, hi: ExplainTerm | undefined): string {
   const noun = (t: ExplainTerm | undefined): string =>
-    t?.kind === 'anchor' ? partNoun(ctx.byId.get(t.board)?.name ?? '') : t?.kind === 'piece' ? 'edge' : 'part'
+    t?.kind === 'anchor' ? partNoun(ctx.door?.partById[t.board]) : t?.kind === 'piece' ? 'edge' : 'part'
   const [a, b] = [noun(lo), noun(hi)]
   return a === b ? `the ${a}s` : `the ${a} and the ${b}`
 }
@@ -377,9 +377,12 @@ function gapTokens(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): Tok[] {
 
 // The opening just below a divider whose split is spaced other than evenly, as what the spacing is,
 // not as the even share it isn't: the dividers' own `divide` rule says how, and the engine's layout
-// (divideLayout) gives the size. The even share is always the middle opening of a graduated step,
-// so that opening reads as it.
-//   step     — the even share, and the step for each opening this one is from the middle one;
+// (divideLayout) gives the size. With a graduated step the openings are the even share plus the step
+// for each opening they are from the middle of the row: with an odd number of openings (an even
+// number of dividers) the middle one is an opening and is the even share, so it reads as it; with an
+// even number there is no middle opening, the even share lies between the two middle ones, and each
+// opening is a number of half steps from there.
+//   step     — the even share, and the step for each opening this one is from the middle;
 //   ratio    — what the openings share, this opening's power of the ratio over all of them added;
 //   openings — the size set for it, or, for the one left over, what the sizes set leave.
 // `from` says which end the spacing counts from; `j` is this opening's place counted from there.
@@ -407,10 +410,19 @@ function spacedOpening(ctx: Ctx, ax: AxisExplain, b: Board, rule: Extract<AxisRu
   const evenShare = ax.terms[3]?.value ?? 0 // each opening, if the room were shared out evenly
   const even: Why = { title: 'Even share of the room', result: evenShare, unit: 'in', tokens: [...room, op('÷'), gaps] }
   const share = follows(evenShare, 'even share', even)
-  const steps = j - rule.count / 2 // from the middle opening, which is the even share
   const step = spacing.step ?? 0
-  if (steps === 0 || step === 0) return { result, tokens: [share] }
-  return { result, tokens: [share, op(steps > 0 ? '+' : '−'), konst(step, 'step', 'in'), op('×'), konst(Math.abs(steps), 'steps from the middle opening')] }
+  const half = 2 * j - rule.count // half steps from the middle of the row: whole, and odd when there is no middle opening
+  if (half === 0 || step === 0) return { result, tokens: [share] }
+  const sign = op(half > 0 ? '+' : '−')
+  const far = Math.abs(half)
+  if (rule.count % 2 === 0) {
+    const steps = far / 2 // whole: the middle opening is there
+    return { result, tokens: [share, sign, konst(step, 'step', 'in'), op('×'), konst(steps, `${steps === 1 ? 'step' : 'steps'} from the middle opening`)] }
+  }
+  return {
+    result,
+    tokens: [share, sign, konst(step, 'step', 'in'), op('×'), konst(far, `half ${far === 1 ? 'step' : 'steps'} from the middle of the row`), op('÷'), konst(2)],
+  }
 }
 
 // ── Trees ───────────────────────────────────────────────────────────────────

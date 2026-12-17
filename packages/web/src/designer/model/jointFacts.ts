@@ -1,7 +1,7 @@
 // The close-up's "What you see" facts (digest §3.8) for one rail's joint: what the tenon is, what
 // is left of the stile (or whatever the rail goes into) around it, and how the panel beside the
-// rail sits in its grooves. The part the rail goes into is said by its own name ("stile",
-// "mullion"), never taken to be a stile. Every number is the engine's: jointLayout for the joint,
+// rail sits in its grooves. The part the rail goes into is said by what it is in the door ("stile",
+// "mullion"), never taken to be a stile and never by a name Brian typed. Every number is the engine's: jointLayout for the joint,
 // fitPanel for the panel, the boards the engine placed for the rest. This module only chooses the
 // order and the words. Pure: no React.
 
@@ -33,7 +33,7 @@ export function jointFacts(
   const entered = leftEnd ? door.partById[leftEnd.a] : undefined // the part its left end goes into
   if (!rail || !entered) return []
   const { which } = rail
-  const into = partNoun(entered.name) // "stile", or "mullion" for a rail between mullions
+  const into = partNoun(entered) // "stile", or "mullion" for a rail between mullions, whatever either is called
   const end = railEnd(model, door, rail)
   const groove = grooveOf(entered.board)
   const T = door.size[2]
