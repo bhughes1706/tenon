@@ -4,9 +4,19 @@
 // the layout edits take it as an argument; this file holds its shape, its defaults, and the four
 // number rules the defaults turn into. A rule is live, so a number started from one follows the
 // door it belongs to: the tenon grows with the stile (rules/numberRules.ts).
+//
+// Build 2a adds the cabinet's topics (cases, drawers, and the cabinet door's own values on doors).
+// Each is `.default()`ed, so a How I build stored before them still parses. The figures are common
+// practice: check against your own. Each value is applied when a part is made and never reaches a
+// piece that exists.
 
 import { z } from 'zod'
+import { idSchema } from './ids.js'
 import type { NumberExpr, NumberRule } from './rules/numberRules.js'
+
+// How a case's sides meet its bottom, stretchers and top.
+export const CaseJointSchema = z.enum(['dado', 'rabbet', 'screws', 'dowels', 'pocket_screws', 'dovetails'])
+export type CaseJoint = z.infer<typeof CaseJointSchema>
 
 export const ShopDefaultsSchema = z
   .object({
@@ -26,6 +36,58 @@ export const ShopDefaultsSchema = z
         glass_t: z.number().positive().default(0.125),
         glass_clear: z.number().nonnegative().default(0.0625), // each side
         panel_cut_at: z.enum(['dry', 'mid', 'humid']).default('dry'),
+        // A door in a cabinet's face frame opening.
+        cabinet_fit: z.enum(['overlay', 'inset']).default('overlay'),
+        overlay: z.number().positive().default(0.5), // how far an overlay door covers the opening, each side
+        inset_gap: z.number().nonnegative().default(0.0625), // an inset door's gap to the opening, each side
+        pair_gap: z.number().nonnegative().default(0.125), // between the two doors of a pair
+        cabinet_door: idSchema('lib_').nullable().default(null), // null: the built-in Shaker cabinet door
+        hinge: idSchema('lib_').nullable().default(null), // null: the built-in hinge for the fit
+      })
+      .strict()
+      .default({}),
+    cases: z
+      .object({
+        stock: idSchema('spc_').default('spc_bb_ply_34'),
+        stock_t: z.number().positive().default(0.75),
+        back: z.enum(['inset', 'full']).default('inset'),
+        back_stock: idSchema('spc_').default('spc_ply_14'), // an inset back
+        back_t: z.number().positive().default(0.25),
+        back_rabbet: z.number().positive().default(0.375), // how deep an inset back's rabbet is cut
+        full_back_stock: idSchema('spc_').default('spc_bb_ply_12'), // a full back, over the case
+        full_back_t: z.number().positive().default(0.5),
+        joint: CaseJointSchema.default('dado'),
+        dado_d: z.number().positive().default(0.25),
+        stretcher_w: z.number().positive().default(3.5),
+        base: z.enum(['separate', 'notched']).default('separate'),
+        base_h: z.number().positive().default(4),
+        base_setback: z.number().nonnegative().default(3), // the toe kick's depth
+        nailer_w: z.number().positive().default(3.5),
+        ff_t: z.number().positive().default(0.75), // the face frame's thickness
+        ff_stile_w: z.number().positive().default(1.5),
+        ff_rail_w: z.number().positive().default(1.5),
+        ff_joint: z.enum(['pocket_screws', 'mt', 'loose', 'dowels']).default('pocket_screws'),
+        ff_overhang: z.number().nonnegative().default(0.25), // the face frame past the case, each side
+        shelf_clear: z.number().nonnegative().default(0.0625), // an adjustable shelf's end clearance
+        shelf_setback: z.number().nonnegative().default(1), // an adjustable shelf's setback from the front
+      })
+      .strict()
+      .default({}),
+    drawers: z
+      .object({
+        stock: idSchema('spc_').default('spc_hard_maple'),
+        stock_t: z.number().positive().default(0.5),
+        bottom_stock: idSchema('spc_').default('spc_ply_14'),
+        bottom_t: z.number().positive().default(0.25),
+        bottom_up: z.number().nonnegative().default(0.5), // the bottom's groove, up from the box's lower edge
+        dado_d: z.number().positive().default(0.25), // the depth of the dadoes and grooves
+        back_in: z.number().nonnegative().default(0.5), // the back, in from the sides' rear ends
+        front_joint: z.enum(['half_blind', 'through', 'box', 'rabbet', 'dowels']).default('half_blind'),
+        back_joint: z.enum(['dado', 'through', 'box', 'rabbet']).default('dado'),
+        front: z.enum(['applied', 'integral']).default('applied'),
+        slide: idSchema('lib_').nullable().default(null), // null: the built-in side-mount slide
+        runner_side: z.number().nonnegative().default(0.03125), // wooden runners' room beside the box
+        runner_top: z.number().nonnegative().default(0.0625), // and above it
       })
       .strict()
       .default({}),

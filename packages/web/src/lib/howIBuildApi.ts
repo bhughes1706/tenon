@@ -9,6 +9,8 @@ import type { ShopDefaults } from '@tenon/core'
 export interface ShopPatch {
   joints?: Partial<ShopDefaults['joints']>
   doors?: Partial<ShopDefaults['doors']>
+  cases?: Partial<ShopDefaults['cases']>
+  drawers?: Partial<ShopDefaults['drawers']>
 }
 
 async function answer(res: Response): Promise<ShopDefaults> {

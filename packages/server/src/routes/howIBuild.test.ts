@@ -59,7 +59,7 @@ describe('/api/how-i-build', () => {
     const first = await call('PUT', { doors: { glass_held: 'in_groove' } })
     expect(first.status).toBe(200)
     const whole: ShopDefaults = {
-      joints: SHOP_DEFAULTS.joints,
+      ...SHOP_DEFAULTS,
       doors: { ...SHOP_DEFAULTS.doors, glass_held: 'in_groove' },
     }
     expect(first.body).toEqual(whole)
@@ -69,6 +69,7 @@ describe('/api/how-i-build', () => {
     const second = await call('PUT', { joints: { tenon_len_fraction: 0.5 }, doors: { mullion_w: 2 } })
     expect(second.status).toBe(200)
     expect(second.body).toEqual({
+      ...SHOP_DEFAULTS,
       joints: { ...SHOP_DEFAULTS.joints, tenon_len_fraction: 0.5 },
       doors: { ...SHOP_DEFAULTS.doors, glass_held: 'in_groove', mullion_w: 2 },
     })
@@ -123,7 +124,7 @@ describe('/api/how-i-build', () => {
     // A PUT then merges into the defaults, not into the bad value, and mends the row.
     const r = await call('PUT', { doors: { glass_t: 0.25 } })
     expect(r.status).toBe(200)
-    expect(r.body).toEqual({ joints: SHOP_DEFAULTS.joints, doors: { ...SHOP_DEFAULTS.doors, glass_t: 0.25 } })
+    expect(r.body).toEqual({ ...SHOP_DEFAULTS, doors: { ...SHOP_DEFAULTS.doors, glass_t: 0.25 } })
     expect(JSON.parse(stored()!)).toEqual(r.body)
   })
 })

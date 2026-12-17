@@ -17,6 +17,7 @@ import { resetHowIBuild, useHowIBuild } from '../../lib/useHowIBuild.js'
 const PHONE = '(max-width: 767px)'
 
 const shopWith = (joints: Partial<ShopDefaults['joints']> = {}, doors: Partial<ShopDefaults['doors']> = {}): ShopDefaults => ({
+  ...SHOP_DEFAULTS,
   joints: { ...SHOP_DEFAULTS.joints, ...joints },
   doors: { ...SHOP_DEFAULTS.doors, ...doors },
 })

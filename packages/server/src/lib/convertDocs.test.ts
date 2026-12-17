@@ -3,8 +3,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import Database from 'better-sqlite3'
-import { ModelSchema, applyOps, buildStarterPieces, oldStarters, validateOps } from '@tenon/core'
-import type { Model, ShopDefaults } from '@tenon/core'
+import { ModelSchema, ShopDefaultsSchema, applyOps, buildStarterPieces, oldStarters, validateOps } from '@tenon/core'
+import type { Model } from '@tenon/core'
 import { openDb, getDb, REQUIRED_MIGRATIONS } from '../db.js'
 import { convertDocs } from './convertDocs.js'
 import { deleteLibraryItem, listLibrary, seedStarterLibrary } from './library.js'
@@ -579,12 +579,14 @@ describe('the starter library across a start', () => {
   })
 
   it('the starters are built from How I build', () => {
-    const shop: ShopDefaults = {
+    // Stored as it was before the cabinet topics: only joints and doors.
+    const written = {
       joints: { tenon_t_fraction: 0.25, tenon_len_fraction: 0.6, double_tenon_over: 6, divider_tenon_clear: 0.25 },
       doors: { mullion_w: 'stile', glass_held: 'rout_after', glass_t: 0.125, glass_clear: 0.0625, panel_cut_at: 'dry' },
     }
+    const shop = ShopDefaultsSchema.parse(written)
     const db = openDb(tmp())
-    db.prepare("INSERT INTO settings (key, value) VALUES ('how_i_build', ?)").run(JSON.stringify(shop))
+    db.prepare("INSERT INTO settings (key, value) VALUES ('how_i_build', ?)").run(JSON.stringify(written))
     seedStarterLibrary()
 
     const tenonT = (m: Model) => m.piece!.numbers.find((n) => n.name === 'tenon_t')!.value

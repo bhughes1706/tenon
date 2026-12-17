@@ -260,7 +260,12 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
       return clone(shop)
     }),
     putHowIBuild: vi.fn(async (patch: ShopPatch) => {
-      const merged = { joints: { ...shop.joints, ...patch.joints }, doors: { ...shop.doors, ...patch.doors } }
+      const merged = {
+        joints: { ...shop.joints, ...patch.joints },
+        doors: { ...shop.doors, ...patch.doors },
+        cases: { ...shop.cases, ...patch.cases },
+        drawers: { ...shop.drawers, ...patch.drawers },
+      }
       const parsed = ShopDefaultsSchema.safeParse(merged)
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' '))
       shop = parsed.data
