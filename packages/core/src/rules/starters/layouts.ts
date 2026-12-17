@@ -13,7 +13,7 @@ import { sameInSiblings, setDividerPosition } from '../blocks/arrange.js'
 import { setSectionFill } from '../blocks/fill.js'
 import { splitSection } from '../blocks/split.js'
 import { shakerSpec } from './shakerCabinetDoor.js'
-import type { Build } from './index.js'
+import type { Build } from './build.js'
 
 // An oak passage door of the given name, width and rail widths (stile, top, bottom and the middle
 // rails'); the panel is 1/2″ thick in a 1/2″ square groove, as the pocket door's is. The spec gives

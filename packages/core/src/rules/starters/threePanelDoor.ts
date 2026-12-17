@@ -6,7 +6,7 @@
 
 import { makeFrameDoorOps, type FrameDoorSpec } from '../blocks/frame.js'
 import { splitSection } from '../blocks/split.js'
-import type { Build } from './index.js'
+import type { Build } from './build.js'
 
 // The middle rails are 5″ and the tenon 1/2″ thick, both the piece's own numbers; the tenon length
 // is left out, so How I build's rule gives it (3/5 of the stile, 3″).

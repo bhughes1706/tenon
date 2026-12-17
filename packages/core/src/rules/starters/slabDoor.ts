@@ -3,7 +3,7 @@
 // that makes a slab (starters/index.ts).
 
 import { makeSlabDoorOps } from '../blocks/frame.js'
-import type { Build } from './index.js'
+import type { Build } from './build.js'
 
 export function slabDoor(b: Build): void {
   b.apply(makeSlabDoorOps({ name: 'Slab door', size: [15, 30, 0.75], species: 'spc_black_cherry', strips: 3 }, b.ids))
