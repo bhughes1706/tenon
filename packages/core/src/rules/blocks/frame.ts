@@ -13,6 +13,7 @@ import {
   makeBlockId,
   makeBoardId,
   makeEdgeGrooveId,
+  makeHardwarePlacementId,
   makeJointId,
   makeOpeningId,
   makeSectionId,
@@ -32,7 +33,7 @@ export { childBounds, nestsIn, rowOf, sectionPlaces, type SectionBounds, type Se
 
 // ── Ids ──────────────────────────────────────────────────────────────────────
 
-export type IdMaker = (prefix: 'brd_' | 'jnt_' | 'opn_' | 'egv_' | 'blk_' | 'sec_') => string
+export type IdMaker = (prefix: 'brd_' | 'jnt_' | 'opn_' | 'egv_' | 'blk_' | 'sec_' | 'hwp_') => string
 
 const MAKERS = {
   brd_: makeBoardId,
@@ -41,6 +42,7 @@ const MAKERS = {
   egv_: makeEdgeGrooveId,
   blk_: makeBlockId,
   sec_: makeSectionId,
+  hwp_: makeHardwarePlacementId,
 } as const
 
 // Fresh random ids, as the screen makes them.
