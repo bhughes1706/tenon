@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import express from 'express'
 import fs from 'fs'
 import os from 'os'
@@ -8,18 +8,24 @@ import type { AddressInfo } from 'net'
 import type { Server } from 'http'
 import { openDb, getDb } from '../db.js'
 import { getLibraryItem, listLibrary, seedStarterLibrary } from '../lib/library.js'
-import { createModel, loadModel } from '../lib/modelService.js'
+import { applyOpsCommit, createModel, getCutlist, loadModel } from '../lib/modelService.js'
 import { handleMcpRequest } from './server.js'
 import { inOneBatch } from './cabinetTools.js'
 import { getHowIBuild, setHowIBuild } from '../lib/howIBuild.js'
 import {
-  HardwareTypeSchema, applyOps, blockBoards, invertOps, isDoorBlock, isFaceFrame, randomIds, setCabinetWood, setCaseBack, setCaseBase,
+  HardwareTypeSchema, applyOps, blockBoards, invertOps, isDoorBlock, isFaceFrame, isHinge, randomIds, setCabinetWood, setCaseBack, setCaseBase,
   setCaseJoint, setCaseTop, setDrawerFront, setDrawerJoint, setDrawerSlide, setFaceFrameJoint, validateOps,
 } from '@tenon/core'
 import type { Model } from '@tenon/core'
 
 // The cabinet tools (build 2a, Task 16), called the way the connector calls them: JSON-RPC tools/call
 // over the real /mcp handler (stateless, one server per request) on an ephemeral port.
+
+// The batch apply_model_ops commits, read where it is handed on (spied on, never changed).
+vi.mock('../lib/modelService.js', async (original) => {
+  const real = await original<typeof import('../lib/modelService.js')>()
+  return { ...real, applyOpsCommit: vi.fn(real.applyOpsCommit) }
+})
 
 let server: Server
 let url: string
@@ -754,5 +760,46 @@ describe("the cabinet's wood through the connector", () => {
     const after = loadModel(id)!
     expect(boardOf(after, ff.parts.rail_top).species).toBe('spc_black_cherry')
     expect(boardOf(after, ff.parts.rail_bottom).species).toBe(OAK)
+  })
+})
+
+describe('a raw batch through apply_model_ops', () => {
+  // The screen sends every batch on a model with blocks through core's withNames, which brings the
+  // hinges, glue-up and drawer supports the batch calls for, in the same batch (final review I1).
+  it('a taller B18 gets its third hinge in the same batch, the cut list says 3, and one undo brings back 2', async () => {
+    const id = b18()
+    const before = loadModel(id)!
+    const door = before.blocks.find((b) => isDoorBlock(b) && b.type === 'frame' && !isFaceFrame(b))!
+    const hinges = (m: Model) => m.hardware.filter((h) => h.placed_by === door.id && isHinge(h.type))
+    const hingeRow = (modelId: string) => getCutlist(modelId)!.hardware.filter((r) => r.what === 'hinge')
+    expect(hinges(before)).toHaveLength(2)
+    expect(hingeRow(id).map((r) => r.count)).toEqual([2])
+
+    vi.mocked(applyOpsCommit).mockClear()
+    const taller = await tool('apply_model_ops', { model_id: id, expected_rev: 0, ops: [{ op: 'set_piece_size', size: [18, 60, 24] }] })
+    expect(taller.body).toMatchObject({ ok: true, rev: 1 })
+    const after = loadModel(id)!
+    expect(hinges(after)).toHaveLength(3)
+    const cut = await tool('get_cutlist', { model_id: id })
+    expect(cut.body.hardware.filter((r: { what: string }) => r.what === 'hinge').map((r: { count: number }) => r.count)).toEqual([3])
+
+    // One batch: its inverse is the one undo step, and it brings back the two hinges.
+    expect(applyOpsCommit).toHaveBeenCalledTimes(1)
+    const sent = vi.mocked(applyOpsCommit).mock.calls[0][2]
+    const checked = validateOps(sent, before)
+    expect(checked.ok).toBe(true)
+    const undo = validateOps(invertOps(checked.ops, before), after)
+    expect(undo.ok).toBe(true)
+    const undone = applyOps(after, undo.ops).model
+    expect(hinges(undone)).toHaveLength(2)
+    expect(undone.piece?.size).toEqual(before.piece?.size)
+  })
+
+  it('a batch that does not parse goes on as it was sent, so its teaching errors come back', async () => {
+    const id = b18()
+    const bad = await tool('apply_model_ops', { model_id: id, expected_rev: 0, ops: [{ op: 'set_piece_size', size: [18, 'tall', 24] }] })
+    expect(bad.body.ok).toBe(false)
+    expect(bad.body.errors[0]).toMatch(/^ops\[0\]/)
+    expect(loadModel(id)!.rev).toBe(0)
   })
 })

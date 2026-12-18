@@ -16,8 +16,9 @@ import {
   LIBRARY_SHELVES, LibraryError, getLibraryItem, listLibrary, saveToLibrary, unknownItemMessage,
 } from '../lib/library.js'
 import {
-  makeJobId, makeClientId, makeNoteId, makeTimeLogId, makePhotoId, HardwareTypeSchema,
+  makeJobId, makeClientId, makeNoteId, makeTimeLogId, makePhotoId, HardwareTypeSchema, OpSchema, withNames,
 } from '@tenon/core'
+import type { Op } from '@tenon/core'
 import { err, text, type ContentBlock } from './reply.js'
 import { registerLayoutTools } from './layoutTools.js'
 import { registerCabinetTools } from './cabinetTools.js'
@@ -29,6 +30,25 @@ import { registerCabinetTools } from './cabinetTools.js'
 // the throughput cost of synchronous writes.
 export function makeAuditLog(dataDir: string): pino.Logger {
   return pino({ level: 'info' }, pino.destination({ dest: path.join(dataDir, 'mcp-audit.log'), sync: true }))
+}
+
+// A raw batch as apply_model_ops commits it. On a model with blocks (a door, a cabinet) the batch is
+// run through core's withNames first, as the screen runs every batch it sends (useCommit): the hinges,
+// glue-up and drawer supports it calls for, and the renames and relabels, come in the same batch, so it
+// is still one rev and one undo step, and the cabinet ends as the same batch from the screen leaves it.
+// A batch that doesn't parse goes on as it was sent, so validateOps' teaching per-op errors come back,
+// and so does one sent at a stale rev, which applyOpsCommit refuses anyway. The layout and cabinet
+// tools don't come this way: their edit functions already end with withNames.
+export function connectorBatch(modelId: string, expectedRev: number, ops: unknown[]): unknown[] {
+  const model = loadModel(modelId)
+  if (!model?.blocks?.length || model.rev !== expectedRev) return ops
+  const parsed: Op[] = []
+  for (const raw of ops) {
+    const one = OpSchema.safeParse(raw)
+    if (!one.success) return ops
+    parsed.push(one.data)
+  }
+  return withNames(model, parsed)
 }
 
 function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
@@ -454,7 +474,7 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       ops: z.array(z.record(z.unknown())).min(1),
     },
   }, async ({ model_id, expected_rev, ops }) => {
-    const outcome = applyOpsCommit(model_id, expected_rev, ops)
+    const outcome = applyOpsCommit(model_id, expected_rev, connectorBatch(model_id, expected_rev, ops))
     if (!outcome) return err('model not found — use list_models for valid ids')
     // Audit AFTER the commit so the trail records what actually happened, not just
     // an attempt: the op-type summary answers "what did Claude change", and ok/rev
