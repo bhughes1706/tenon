@@ -212,7 +212,9 @@ describe('slideLength, hingeCount and holeNotes', () => {
   it('holeNotes tells each hole, for the count placed', () => {
     const f = (n: number) => `${n}`
     expect(holeNotes(starter('hinge_ff_half'), 2, f)).toEqual(['Hinge cup: 1.375 hole, 0.5 deep (35 mm cup) ×2'])
-    expect(holeNotes(starter('slide_under'), 1, f)).toEqual(["Slide screws: 0.15625 hole, 0.5 deep (per the maker's sheet) ×1"])
+    // One hole says nothing of a count: "×1" is noise, and a count of two or more is "×N".
+    expect(holeNotes(starter('slide_under'), 1, f)).toEqual(["Slide screws: 0.15625 hole, 0.5 deep (per the maker's sheet)"])
+    expect(holeNotes(starter('slide_under'), 2, f)).toEqual(["Slide screws: 0.15625 hole, 0.5 deep (per the maker's sheet) ×2"])
     expect(holeNotes(starter('knob'), 3, f)).toEqual([])
     // With the cut list's inches.
     const inches = (n: number) => `${n === 1.375 ? '1 3/8' : n === 0.5 ? '1/2' : n}″`

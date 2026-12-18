@@ -326,10 +326,11 @@ export function hingeCount(hinge: HingeSpec, height: number): number {
 export const isHinge = (t: HardwareType): boolean => whatOf(t) === 'hinge'
 
 // What the item bores, one line for each hole it takes, for `count` of them placed: "Hinge cup: 1 3/8″
-// hole, 1/2″ deep (35 mm cup) ×2". `f` says an inch measure (the screen's, or the cut list's).
+// hole, 1/2″ deep (35 mm cup) ×2"; a single one has no count to say. `f` says an inch measure (the
+// screen's, or the cut list's).
 export function holeNotes(t: HardwareType, count: number, f: (n: number) => string): string[] {
   return (t.holes ?? []).map((h) => { // a stored build 1 type has no `holes`
     const what = h.what.charAt(0).toUpperCase() + h.what.slice(1)
-    return `${what}: ${f(h.dia)} hole, ${f(h.depth)} deep${h.note ? ` (${h.note})` : ''} ×${count}`
+    return `${what}: ${f(h.dia)} hole, ${f(h.depth)} deep${h.note ? ` (${h.note})` : ''}${count > 1 ? ` ×${count}` : ''}`
   })
 }

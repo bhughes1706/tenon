@@ -8,6 +8,7 @@
 // (they need species data from opts, which notes.ts deliberately doesn't take). Loose
 // tenons are stock of their own: one row per size, after the boards. Glass is bought, not
 // milled: its rows come last, at their finished size, and count no wood (door design §5.5).
+// Beside the rows, the same boards by block, the hardware and the notes of each block (groups.ts).
 
 import type { Model } from '../model.js'
 import type { Warning } from '../common.js'
@@ -18,6 +19,7 @@ import { roughThickness, quarterLabel, LENGTH_ALLOWANCE, WIDTH_ALLOWANCE } from 
 import { fitPanel } from './panel.js'
 import { fmtFraction } from './format.js'
 import { jointLayout, type MTLayoutSummary } from '../geometry/jointLayout.js'
+import { cutlistGroups, cutlistHardware, type CutlistGroup, type CutlistHardwareRow } from './groups.js'
 
 const GLUE_LINE_ALLOWANCE = 1 / 8 // in, per strip (§3.1)
 const MIN_PANEL_BEARING = 1 / 4 // in; a floating panel should hold at least this in each groove
@@ -65,8 +67,11 @@ export interface CutlistMaterial {
 export interface CutlistResult {
   rows: CutlistRow[]
   materials: CutlistMaterial[]
-  totalCost: number
+  totalCost: number // materials only: the hardware is its own total
   warnings: Warning[]
+  groups: CutlistGroup[] // the rows by block (groups.ts)
+  hardware: CutlistHardwareRow[]
+  hardwareCost: number // the known costs of the hardware, summed
 }
 
 export interface CutlistSpecies {
@@ -132,13 +137,24 @@ function addPane(panes: Map<string, CutlistRow>, board: Board, notes: string[], 
   row.boardIds.push(board.id)
 }
 
-export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult {
-  const precision = opts.fractionPrecision ?? 16
-  const sheetAreaFt2 = opts.sheetAreaFt2 ?? 32
-  const mcSwing = opts.mcSwing ?? SETTINGS_DEFAULTS.seasonal_mc_swing
-  const notesByBoard = machiningNotes(model, precision)
-  const warnings: Warning[] = []
-  const unknownSpecies = new Set<string>()
+// What turning boards into rows reads: the model and the options, every board's machining notes
+// (worked out once, for the whole model), and where the warnings and the unknown species go. The
+// cut list turns the whole model's boards into rows with the result's own; each group's rows
+// (groups.ts) are made with a sink of their own, so they add no warning twice.
+interface RowContext {
+  model: Model
+  opts: CutlistOpts
+  precision: number
+  mcSwing: number
+  notesByBoard: Map<string, string[]>
+  warnings: Warning[]
+  unknownSpecies: Set<string>
+}
+
+// The rows of `boards`: wood and sheet rows grouped, then the loose tenons their rails make (a
+// joint counts when its rail is among `boards`), and apart from them the rows of panes of glass.
+function rowsOf(boards: Board[], cx: RowContext): { rows: CutlistRow[]; panes: CutlistRow[] } {
+  const { model, opts, precision, mcSwing, notesByBoard, warnings, unknownSpecies } = cx
   const fr = (n: number) => fmtFraction(n, precision)
   // Panel numbers are rounded to 1/32″ (opening) and 1/16″ (movement) before they are
   // summed, so the notes must show 1/32″ even when the display precision is coarser, or a
@@ -148,7 +164,7 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
   // ── 1) group identical boards (finished dims, species, kind, machining-note set) ──
   const groups = new Map<string, CutlistRow>()
   const panes = new Map<string, CutlistRow>()
-  for (const board of model.boards) {
+  for (const board of boards) {
     // A pane of glass is bought cut to size: no species, no allowance, no board feet.
     if (board.kind === 'glass') {
       addPane(panes, board, notesByBoard.get(board.id) ?? [], fr)
@@ -259,12 +275,13 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
 
   // ── 1b) loose tenons: one row of stock per distinct size, in the rail's species ──
   const byId = new Map(model.boards.map((b) => [b.id, b]))
+  const mine = new Set(boards.map((b) => b.id))
   const looseGroups = new Map<string, CutlistRow>()
   for (const joint of model.joints) {
     if (joint.enabled === false || joint.type !== 'mortise_tenon' || joint.params.loose !== true) continue
     const a = byId.get(joint.a)
     const rail = byId.get(joint.b)
-    if (!a || !rail) continue
+    if (!a || !rail || !mine.has(rail.id)) continue
     const lay = jointLayout(a, rail, joint.params)
     if (!lay || !lay.loose) continue
     const finished = looseTenonSize(lay)
@@ -312,6 +329,18 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
       y.areaFt2 - x.areaFt2,
   )
   rows.push(...looseRows) // after the boards
+  return { rows, panes: [...panes.values()] }
+}
+
+export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult {
+  const precision = opts.fractionPrecision ?? 16
+  const sheetAreaFt2 = opts.sheetAreaFt2 ?? 32
+  const mcSwing = opts.mcSwing ?? SETTINGS_DEFAULTS.seasonal_mc_swing
+  const notesByBoard = machiningNotes(model, precision)
+  const warnings: Warning[] = []
+  const unknownSpecies = new Set<string>()
+  const cx: RowContext = { model, opts, precision, mcSwing, notesByBoard, warnings, unknownSpecies }
+  const { rows, panes } = rowsOf(model.boards, cx)
 
   // ── 3) per-species materials summary: waste factor + cost (§7.5) ──
   const matMap = new Map<string, CutlistMaterial>()
@@ -354,7 +383,7 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
   const materials = [...matMap.values()].sort((x, y) => x.speciesName.localeCompare(y.speciesName))
   const totalCost = round2(materials.reduce((s, m) => s + m.cost, 0))
 
-  rows.push(...panes.values()) // the Glass group, last; not wood, so not in the materials
+  rows.push(...panes) // the Glass group, last; not wood, so not in the materials
 
   for (const id of unknownSpecies) {
     warnings.push({
@@ -364,5 +393,7 @@ export function generateCutlist(model: Model, opts: CutlistOpts): CutlistResult 
     })
   }
 
-  return { rows, materials, totalCost, warnings }
+  const hardware = cutlistHardware(model)
+  const groups = cutlistGroups(model, (boards) => rowsOf(boards, { ...cx, warnings: [], unknownSpecies: new Set() }))
+  return { rows, materials, totalCost, warnings, groups, hardware: hardware.rows, hardwareCost: hardware.cost }
 }

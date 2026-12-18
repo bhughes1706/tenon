@@ -72,6 +72,9 @@ const RESULT: CutlistResult = {
   ],
   totalCost: 92,
   warnings: [],
+  groups: [],
+  hardware: [],
+  hardwareCost: 0,
 }
 
 describe('cutlistToCsv', () => {
