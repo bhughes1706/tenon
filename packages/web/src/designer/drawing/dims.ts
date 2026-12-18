@@ -17,8 +17,8 @@
 // estimates (jsdom can't measure the DOM) and keeps the labels inside the stage and, in the
 // close-up, off the joint and off each other.
 
-import { fitPanel, hardwareBox, localAxisAlong, worldAABB } from '@tenon/core'
-import type { Board, CutlistSpecies, Explain, ExplainTerm, Model, Op, Vec3 } from '@tenon/core'
+import { findNumber, fitPanel, hardwareBox, localAxisAlong, scopeOfBoard, scopeOfJoint, worldAABB } from '@tenon/core'
+import type { Board, CutlistSpecies, Explain, ExplainTerm, Model, Op, Scope, Vec3 } from '@tenon/core'
 import { closeUpRail, groupOf, groupWord, panelBeside, partNoun } from '../model/door.js'
 import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { frac, r32 } from '../model/inches.js'
@@ -113,10 +113,11 @@ export function boardDimOps(model: Model, key: string, value: number): Op[] | nu
   return [{ op: 'update_board', id: board.id, patch: { dims: { ...board.dims, [dim]: value } } }]
 }
 
-// The number a field follows, when the piece has it.
-function linked(model: Model, links: Record<string, string> | undefined, path: string): string | null {
+// The number a field follows, when its scope reads one of that name (core's findNumber: a board's or a
+// joint's own block first, then the blocks it sits in, then the piece).
+function linked(model: Model, scope: Scope, links: Record<string, string> | undefined, path: string): string | null {
   const name = links?.[path]
-  return name !== undefined && model.piece?.numbers.some((n) => n.name === name) ? name : null
+  return name !== undefined && findNumber(model, scope, name) !== undefined ? name : null
 }
 
 // The board a copy or a mirror follows: its edits, and its links, are its source's.
@@ -138,7 +139,7 @@ function rulesSize(explain: Explain, b: Board, axis: Axis): boolean {
 function ownSize(model: Model, b: Board, axis: Axis, title: string): Label {
   const dim = DIM_KEYS[localAxisAlong(b, axis)]
   const src = sourceOf(model, b)
-  const name = linked(model, src.links, `dims.${dim}`)
+  const name = linked(model, scopeOfBoard(model, src.id), src.links, `dims.${dim}`)
   return yours(b.dims[dim], title, name ?? boardDimKey(src.id, dim))
 }
 
@@ -380,7 +381,7 @@ export function jointDims(
   const out: Dim[] = []
   // a stepper steps a number (set_number), so only a size that follows one has it
   const step = (label: Label, name: string): Partial<Dim> =>
-    label.kind === 'yours' && model.piece?.numbers.some((n) => n.name === label.key) ? { stepper: name } : {}
+    label.kind === 'yours' && label.key !== undefined && findNumber(model, door.block.id, label.key) !== undefined ? { stepper: name } : {}
   const numberOr = (name: string | null, value: number, title: string): Label =>
     name ? yours(value, title, name) : follows(value, title, null)
 
@@ -389,7 +390,7 @@ export function jointDims(
   const gi = grooves.findIndex((g) => g.axis === 0 && g.sign === 1)
   const sg = gi === -1 ? null : grooves[gi]
   const grooveKey = (field: 'depth' | 'width'): string | null =>
-    gi === -1 ? null : linked(model, stile.board.links, `edge_grooves.${gi}.${field}`)
+    gi === -1 ? null : linked(model, scopeOfBoard(model, stile.board.id), stile.board.links, `edge_grooves.${gi}.${field}`)
 
   // The tenon, centred where rail and stile overlap across the thickness (as jointScene draws it).
   const end = railEnd(model, door, rail)
@@ -405,16 +406,16 @@ export function jointDims(
       if (rail.through) {
         // a through tenon goes the stile's width, so it follows the number that width does (the
         // tree why.ts gives a through end)
-        const width = linked(model, sourceOf(model, stile.board).links, `dims.${DIM_KEYS[localAxisAlong(stile.board, 0)]}`)
+        const width = linked(model, scopeOfBoard(model, sourceOf(model, stile.board).id), sourceOf(model, stile.board).links, `dims.${DIM_KEYS[localAxisAlong(stile.board, 0)]}`)
         const tok = (key: string): NumTok => ({ t: 'num', v: L, label: `${into} width`, kind: 'yours', unit: 'in', key })
         const why: Why | null = width ? { title: 'Through tenon length', result: L, unit: 'in', tokens: [tok(width)] } : null
         len = follows(L, 'Through tenon length', why)
       } else {
-        len = numberOr(linked(model, joint.links, 'params.depth'), L, 'Tenon length')
+        len = numberOr(linked(model, scopeOfJoint(model, joint), joint.links, 'params.depth'), L, 'Tenon length')
       }
       out.push(dimOf('tenon-length', [sw - L, yb, zt], [sw, yb, zt], [0, -1, 0], 0, len, step(len, STEPPER.tenonLen)))
       if (!cutM) {
-        const t = numberOr(linked(model, joint.links, 'params.thickness'), lay.tenonThk, 'Tenon thickness')
+        const t = numberOr(linked(model, scopeOfJoint(model, joint), joint.links, 'params.thickness'), lay.tenonThk, 'Tenon thickness')
         out.push(dimOf('tenon-thickness', [sw - L, yb, TZ[0]], [sw - L, yb, TZ[1]], [-1, 0, 0], 0, t, step(t, STEPPER.tenonT)))
       }
     }

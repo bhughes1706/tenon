@@ -155,6 +155,8 @@
 .dz .segs{display:inline-flex;background:var(--dz-wash);border-radius:8px;padding:3px;gap:2px}
 .dz .segs button{height:30px;padding:0 11px;border:0;border-radius:6px;background:transparent;cursor:pointer;font-size:13px;font-weight:500}
 .dz .segs button[aria-pressed="true"]{background:var(--dz-ink);color:var(--dz-white)}
+.dz .chips{display:flex;flex-wrap:wrap;gap:6px}
+.dz label.ch{display:block}
 .dz .eqrow{margin-top:8px}
 .dz .eqname{font-size:12.5px;color:var(--dz-muted);margin-bottom:3px}
 .dz .ok{margin-top:10px;font-size:13px;color:var(--dz-ok)}

@@ -89,8 +89,8 @@ const kindOf = (d: DesignerData, joint: ScreenState['joint']): string =>
 // ── What is drawn ───────────────────────────────────────────────────────────
 
 // The parts a hovered number moves, and a hovered cut row's boards.
-function litParts(model: Model | null, hoverNum: string | null, hoverRow: string | null, rows: CutRowView[], shop: ShopDefaults): Set<string> {
-  const lit = new Set<string>(model && hoverNum ? partsUsing(model, hoverNum, shop) : [])
+function litParts(model: Model | null, hoverNum: string | null, hoverRow: string | null, rows: CutRowView[], shop: ShopDefaults, scope?: string): Set<string> {
+  const lit = new Set<string>(model && hoverNum ? partsUsing(model, hoverNum, shop, scope) : [])
   for (const id of rows.find((r) => r.key === hoverRow)?.boardIds ?? []) lit.add(id)
   return lit
 }
@@ -240,7 +240,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const turn = closeUp ?? view
   const c = useMemo(() => cam(turn.yaw, turn.pitch), [turn.yaw, turn.pitch])
   const { shop } = useHowIBuild() // the middle rails' count is previewed with the defaults a click would use
-  const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? [], shop), [model, hoverNum, hoverRow, data.cutRows, shop])
+  const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? [], shop, data.scope?.block), [model, hoverNum, hoverRow, data.cutRows, shop, data.scope])
   const jointFrame = useMemo(() => (which ? jointFrameOf(data, which, jointMode, c) : null), [data, which, jointMode, c])
   const doorFrame = useMemo(
     () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace, cam: c })),

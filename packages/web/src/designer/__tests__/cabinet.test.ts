@@ -197,12 +197,18 @@ describe('readCabinet', () => {
     expect(data(null).door).toBeNull() // nothing picked: the cabinet
     expect(data({ part: door.parts.rail_top }).door?.block.id).toBe(doorId)
     expect(data({ block: doorId }).door?.block.id).toBe(doorId)
-    // A part of the face frame or the case, the face frame itself, an opening: no door. Nor a hinge on
-    // the door's stile: a hardware card measures from the piece's edges, which are not the door's.
-    expect(data({ hw: hinge.id }).door).toBeNull()
-    expect(data({ part: ff.parts.stile_l }).door).toBeNull()
-    expect(data({ block: cab.faceFrameId }).door).toBeNull()
-    expect(data({ opening: { block: cab.faceFrameId, section: cab.openings[0].section } }).door).toBeNull()
+    // A hinge on the door's stile is the door's: its card measures from the door's edges (Task 18).
+    expect(data({ hw: hinge.id }).door?.block.id).toBe(doorId)
+    // A part of the face frame, the face frame itself and its openings read the face frame as a door
+    // (Task 18: its part cards are build 1's); the case reads none.
+    const lower = must(cab.openings.find((o) => o.block === cab.faceFrameId && o.words === 'lower section'))
+    expect(data({ part: ff.parts.stile_l }).door?.block.id).toBe(cab.faceFrameId)
+    expect(data({ block: cab.faceFrameId }).door?.block.id).toBe(cab.faceFrameId)
+    expect(data({ opening: { block: cab.faceFrameId, section: lower.section } }).door?.block.id).toBe(cab.faceFrameId)
+    expect(data({ block: cab.caseId }).door).toBeNull()
+    // The numbers the column shows are the pick's block's: the case's with nothing picked.
+    expect(data(null).scope).toEqual({ block: cab.caseId, owner: cab.caseId, words: 'Case' })
+    expect(data({ hw: hinge.id }).scope).toEqual({ block: doorId, owner: doorId, words: 'Door, lower' })
     // The cut list is the whole cabinet's, whatever is picked.
     expect(data({ part: door.parts.rail_top }).cutRows).toBe(data(null).cutRows)
 
@@ -284,7 +290,7 @@ describe('the screen on a cabinet', () => {
     return harness
   }
 
-  it("a part of a door has its door's card and numbers; the face frame, the case and an opening, the piece's", async () => {
+  it("a part of a door has its door's card and numbers; the face frame, the case and an opening, their own", async () => {
     const model = cabinet('base_drawer_door')
     const cab = must(readCabinet(model))
     const door = must(blockById(model, named(cab, 'Door, lower')))
@@ -299,9 +305,9 @@ describe('the screen on a cabinet', () => {
     expect(numbers()).toContain('Case stock')
     expect(numbers()).not.toContain('Stile width')
 
-    // A stile of the door: the door's part card, and the door's own numbers.
+    // A stile of the door: the door's part card, its block named (Task 18), and the door's own numbers.
     await picked({ part: door.parts.stile_l })
-    expect(title()).toBe('Hinge stile')
+    expect(title()).toBe('Hinge stile · Door, lower')
     expect(numbers()).toEqual(expect.arrayContaining(['Stile width', 'Door thickness', 'Overlay']))
     expect(numbers()).not.toContain('Case stock')
     const stile = within(screen.getByRole('complementary', { name: 'Your numbers' })).getByRole('button', { name: /^Stile width, / })
@@ -309,19 +315,26 @@ describe('the screen on a cabinet', () => {
     noNaN()
 
     // Its card's link steps up to the whole door: its block, named by its words, its box's size.
-    fireEvent.click(within(card()).getByRole('button', { name: 'Show the whole door' }))
+    fireEvent.click(within(card()).getByRole('button', { name: '‹ Door, lower' }))
     expect(useScreenStore.getState().pick).toEqual({ block: door.id })
     expect(title()).toBe('Door, lower')
     expect(sub()).toMatch(/^16″ × 22″ × 3\/4″/)
     noNaN()
 
-    // A stile of the face frame, the face frame, an opening, the case: no door, and the piece's cards.
+    // A stile of the face frame, the face frame, an opening, the case: each its own card and its
+    // block's numbers (Task 18); an opening's are its face frame's.
+    const lower = must(cab.openings.find((o) => o.block === ff.id && o.words === 'lower section'))
     await picked({ part: ff.parts.stile_l })
-    expect(title()).toBe('Left stile')
-    for (const p of [{ block: ff.id }, { block: caseBlock.id }, { opening: { block: ff.id, section: cab.openings[0].section } }]) {
+    expect(title()).toBe('Left stile · Face frame')
+    const cards: [Pick, string, string][] = [
+      [{ block: ff.id }, 'Face frame', 'Stile width'],
+      [{ block: caseBlock.id }, 'Case', 'Case stock'],
+      [{ opening: { block: ff.id, section: lower.section } }, 'Opening · lower', 'Stile width'],
+    ]
+    for (const [p, words, number] of cards) {
       await picked(p)
-      expect(title()).toBe(model.name)
-      expect(numbers()).toContain('Case stock')
+      expect(title()).toBe(words)
+      expect(numbers()).toContain(number)
     }
     noNaN()
   })
@@ -335,12 +348,12 @@ describe('the screen on a cabinet', () => {
     const { api } = await open(model)
 
     await picked({ part: front.parts.slab })
-    expect(title()).toBe('Drawer front')
+    expect(title()).toBe('Drawer front · Drawer front, upper')
     const stored = must(api.docs.get(model.id))
     await api.serverEdit(setOpeningFill(stored, cab.faceFrameId, upper.section, { kind: 'door' }, builtInSources(SHOP_DEFAULTS), SHOP_DEFAULTS, seqIds('claude')))
     await waitFor(() => expect(useScreenStore.getState().pick).toEqual({ block: cab.faceFrameId }))
     expect(useScreenStore.getState().toast?.msg).toBe(REMOTE_TOAST)
-    expect(title()).toBe(model.name)
+    expect(title()).toBe('Face frame') // the face frame's own card (Task 18)
     noNaN()
   })
 
@@ -351,7 +364,7 @@ describe('the screen on a cabinet', () => {
       const block = must(blockById(model, door))
       if (block.type !== 'frame') throw new Error('expected a frame door')
       await picked({ part: block.parts.rail_top })
-      expect(title()).toBe('Top rail')
+      expect(title()).toMatch(/^Top rail · /) // its door named (Task 18)
       return [...card().querySelectorAll('.jb')][0]?.textContent
     }
     expect(await topRail(lower)).toBe(`Tenon ${LOWER_ADDS}`)

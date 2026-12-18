@@ -12,7 +12,8 @@ import { useModelStore } from '../../lib/modelStore.js'
 import type { Door } from '../model/door.js'
 import { hardwareDistanceOps, hardwareFacing, hardwareWords, otherFaceOps, trayNote } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
-import { dismissRefusals, unpick } from './transitions.js'
+import { BlockLine } from './BlockLine.js'
+import { dismissRefusals, pickBlock, unpick } from './transitions.js'
 import { useCommit } from './useCommit.js'
 
 const MEASURED = 'Measured from the door’s edges, so it stays put when the door changes size. Click a violet number on the drawing to change one.'
@@ -54,7 +55,13 @@ function overTenon(model: Model, id: string): string[] {
     .map((w) => w.msg)
 }
 
-export function HardwareCard({ model, door, id, readOnly }: { model: Model; door: Door; id: string; readOnly: boolean }) {
+// On a cabinet (build 2a, Task 18) the card's first line names the door it is on and steps up to it
+// (BlockLine), and its distances are from that door's edges, as the engine measures them. A hinge an
+// opening hung (its `placed_by`) is placed by its door's hinge side and size: the card says so, and
+// has nothing to move it by or take it off with (the opening's card changes the door).
+export const PLACED_NOTE = "Hung by the opening: its door's hinge side and size place it."
+
+export function HardwareCard({ model, door, id, readOnly, cabinet = false }: { model: Model; door: Door; id: string; readOnly: boolean; cabinet?: boolean }) {
   const commit = useCommit()
   const p = model.hardware.find((h) => h.id === id)
   if (!p) return null
@@ -66,24 +73,30 @@ export function HardwareCard({ model, door, id, readOnly }: { model: Model; door
   const mirror = () => {
     if (twin) void commit(twin, { toast: `Put a ${name.toLowerCase()} on the ${other} face too, in the same place.` })
   }
+  const placed = (p.placed_by ?? null) !== null
 
   return (
     <section className="card">
-      <div className="cardhead">
-        <h2>{name}</h2>
-        <button className="lnk" onClick={unpick}>
-          Show the whole door
-        </button>
-      </div>
+      {cabinet ? (
+        <BlockLine title={`${name} · ${door.name}`} up={door.name} onUp={() => pickBlock(door.block.id)} />
+      ) : (
+        <div className="cardhead">
+          <h2>{name}</h2>
+          <button className="lnk" onClick={unpick}>
+            Show the whole door
+          </button>
+        </div>
+      )}
       <p className="sub">{sub}</p>
       <p className="place">{place}</p>
-      {!readOnly && <p className="place">{MEASURED}</p>}
+      {placed && <p className="place">{PLACED_NOTE}</p>}
+      {!readOnly && !placed && <p className="place">{MEASURED}</p>}
       {overTenon(model, id).map((msg) => (
         <p key={msg} className="warn">
           {msg}
         </p>
       ))}
-      {!readOnly && (
+      {!readOnly && !placed && (
         <div className="rowbtns">
           {twin && (
             <button className="btn" onClick={mirror}>

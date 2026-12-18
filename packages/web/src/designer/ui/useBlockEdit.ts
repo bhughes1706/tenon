@@ -1,23 +1,30 @@
 // A layout edit (core's rules/blocks: split a section, change a split's count, set a divider, take
-// a split away) on the door as it is when it is made, as one commit. The shop's "How I build"
-// defaults (useHowIBuild) are what the parts it makes start from, and new parts take random ids. The
-// first read of them is waited for: until it has landed (or failed, when the standard defaults apply)
-// an edit does nothing, and the controls that make one are disabled (useBlockEditReady).
+// a split away; on a cabinet, fill an opening, fit a front, change a drawer or the case) on the piece
+// as it is when it is made, as one commit. The shop's "How I build" defaults (useHowIBuild) are what
+// the parts it makes start from, a cabinet's new door, hinge and slide come from How I build's library
+// entries (useCabinetSources), and new parts take random ids. The first reads of them are waited for:
+// until they have landed (or failed, when the standard defaults and the built-in door, hinge and slide
+// apply) an edit does nothing, and the controls that make one are disabled (useBlockEditReady).
 
 import { useCallback } from 'react'
 import { randomIds } from '@tenon/core'
-import type { IdMaker, Model, Op, ShopDefaults } from '@tenon/core'
+import type { IdMaker, Model, Op, ShopDefaults, Sources } from '@tenon/core'
+import { useCabinetSources } from '../../lib/useCabinetSources.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
+import { useScreenStore } from '../screenStore.js'
 import { useSendBatch } from './useCommit.js'
 import type { DoorEditOpts } from './useCommit.js'
 import { designerData, useCutlistOpts } from './useDesignerData.js'
 
-export type BlockEdit = (build: (model: Model, shop: ShopDefaults, ids: IdMaker) => Op[], opts?: DoorEditOpts) => boolean
+export type BlockEdit = (build: (model: Model, shop: ShopDefaults, ids: IdMaker, sources: Sources) => Op[], opts?: DoorEditOpts) => boolean
 
-// Whether a layout edit can be made yet: false only while How I build is on its first read.
+// Whether a layout edit can be made yet: false only while How I build, or the library entries it
+// names for a cabinet, are on their first read.
 export function useBlockEditReady(): boolean {
-  return !useHowIBuild().loading
+  const shop = useHowIBuild()
+  const sources = useCabinetSources() // both read every render: a hook is never skipped
+  return !shop.loading && !sources.loading
 }
 
 // `build` is given the latest evaluated model, so one click after another each see the one before,
@@ -28,12 +35,43 @@ export function useBlockEdit(): BlockEdit {
   const send = useSendBatch()
   const cutOpts = useCutlistOpts()
   const { shop, loading } = useHowIBuild()
+  const { sources, loading: reading } = useCabinetSources()
   return useCallback(
     (build, opts) => {
-      if (loading) return false
+      if (loading || reading) return false
       const { model } = designerData(useModelStore.getState().model, cutOpts)
-      return model ? send(build(model, shop, randomIds), opts) : false
+      return model ? send(build(model, shop, randomIds, sources), opts) : false
     },
-    [send, cutOpts, shop, loading],
+    [send, cutOpts, shop, loading, sources, reading],
   )
+}
+
+// A cabinet edit that has words for when it gives nothing (build 2a): `build` gives the batch, or a
+// refusal in shop words. A core edit gives [] both for a choice the cabinet already has and for one it
+// can't make; the caller knows which (`same`), and a choice it can't make is never silent: `why` says
+// so on screen, as a refusal ("Not changed." and the words), and nothing is sent. `key`: the number
+// the refusal is about, if any.
+export type CabinetBuild = (model: Model, shop: ShopDefaults, ids: IdMaker, sources: Sources) => Op[] | { refusal: string }
+
+export function useCabinetEdit(): (build: CabinetBuild, why: string | ((model: Model) => string), opts?: DoorEditOpts) => boolean {
+  const edit = useBlockEdit()
+  return useCallback(
+    (build, why, opts) => {
+      let said: string | null = null
+      const took = edit((m, shop, ids, sources) => {
+        const made = build(m, shop, ids, sources)
+        if (!Array.isArray(made)) said = made.refusal
+        else if (made.length === 0) said = typeof why === 'string' ? why : why(m)
+        return Array.isArray(made) ? made : []
+      }, opts)
+      if (said !== null) refuse(said, opts?.key ?? null)
+      return took
+    },
+    [edit],
+  )
+}
+
+// A refusal of the screen's own, in shop words (Refusal shows it).
+export function refuse(msg: string, key: string | null = null): void {
+  useScreenStore.getState().set({ editing: null, localRefusal: { msg, key }, refusalKey: null })
 }

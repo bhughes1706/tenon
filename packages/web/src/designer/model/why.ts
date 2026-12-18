@@ -11,8 +11,8 @@
 // stile's left edge is "door width − stile", the top rail's bottom edge "door height − top
 // rail". Only on a door: on any other model an anchor is one token, "{board} {edge}".
 
-import { alignedExtent, divideLayout, evalNumberRule, isFollowing, jointLayout, localAxisAlong, ruleText } from '@tenon/core'
-import type { Anchor, AxisExplain, AxisRule, Board, Explain, ExplainTerm, FittedPanel, Model, NumberSource } from '@tenon/core'
+import { alignedExtent, divideLayout, evalNumberRule, findNumber, isFollowing, jointLayout, localAxisAlong, ruleText, scopeOfBoard } from '@tenon/core'
+import type { Anchor, AxisExplain, AxisRule, Board, Explain, ExplainTerm, FittedPanel, Model, NumberSource, Scope } from '@tenon/core'
 import { groupOf, groupWord, partNoun, railOf } from './door.js'
 import type { Door, RailWhich } from './door.js'
 import { haunchDefault } from './doorOps.js'
@@ -105,23 +105,25 @@ interface Ctx {
   explain: Explain
   door: Door | null
   byId: Map<string, Board>
+  scope: Scope // the block the why is about (its board's, or its door's), whose numbers its tokens are
 }
 
-const ctxOf = (model: Model, explain: Explain, door: Door | null): Ctx => ({
+const ctxOf = (model: Model, explain: Explain, door: Door | null, scope: Scope = door?.block.id ?? null): Ctx => ({
   model,
   explain,
   door,
   byId: new Map(model.boards.map((b) => [b.id, b])),
+  scope,
 })
 
-// The number a field follows, when the piece has it.
-function linkedName(ctx: Ctx, links: Record<string, string> | undefined, path: string): string | null {
-  const name = links?.[path]
-  return name !== undefined && ctx.model.piece?.numbers.some((n) => n.name === name) ? name : null
+// The number a board's field follows, when the board's scope reads one of that name (core's
+// findNumber: its own block's first, then the blocks it sits in, then the piece's).
+function linkedName(ctx: Ctx, b: Board, path: string): string | null {
+  const name = b.links?.[path]
+  return name !== undefined && findNumber(ctx.model, scopeOfBoard(ctx.model, b.id), name) ? name : null
 }
 
-const numberLabel = (ctx: Ctx, name: string): string =>
-  (ctx.model.piece?.numbers.find((n) => n.name === name)?.label ?? name).toLowerCase()
+const numberLabel = (ctx: Ctx, name: string): string => (findNumber(ctx.model, ctx.scope, name)?.label ?? name).toLowerCase()
 
 // The piece's size on an axis: always yours.
 const pieceSize = (ctx: Ctx, i: Axis): NumTok => yours(ctx.model.piece?.size[i] ?? 0, SIZE_WORDS[i], `size.${i}`)
@@ -144,7 +146,7 @@ function roleWord(ctx: Ctx, b: Board): string {
 // A board's own size along a world axis: yours when it follows a number, follows otherwise.
 function sizeTok(ctx: Ctx, b: Board, i: Axis): NumTok {
   const dim = DIM_KEYS[localAxisAlong(b, i)]
-  const name = linkedName(ctx, b.links, `dims.${dim}`)
+  const name = linkedName(ctx, b, `dims.${dim}`)
   return name ? yours(b.dims[dim], roleWord(ctx, b), name) : follows(b.dims[dim], roleWord(ctx, b))
 }
 
@@ -351,10 +353,10 @@ function sharedRoom(ctx: Ctx, ax: AxisExplain, b: Board, i: Axis): { room: Tok[]
   let gapsTok: NumTok
   if (rb && part?.role === 'rail' && part.which === 'divider') {
     const c = copies.count
-    const countKey = linkedName(ctx, rb.links, `place.${AXES[i]}.count`)
+    const countKey = linkedName(ctx, rb, `place.${AXES[i]}.count`)
     const count = countKey ? yours(c, 'middle rails', countKey, 'n') : konst(c, 'middle rails')
     const dim = DIM_KEYS[localAxisAlong(rb, i)]
-    const widthKey = linkedName(ctx, rb.links, `dims.${dim}`)
+    const widthKey = linkedName(ctx, rb, `dims.${dim}`)
     const width = widthKey ? yours(rb.dims[dim], 'middle rail width', widthKey) : follows(rb.dims[dim], 'middle rail width')
     copiesTok = follows(copies.value, `${c} middle rail${c === 1 ? '' : 's'}`, {
       title: 'Middle rails together',
@@ -442,7 +444,7 @@ export function whyForAxis(
   axis: 'x' | 'y' | 'z',
   title: string,
 ): Why | null {
-  const ctx = ctxOf(model, explain, door)
+  const ctx = ctxOf(model, explain, door, scopeOfBoard(model, boardId))
   const b = ctx.byId.get(boardId)
   const ax = b && axisExplain(ctx, b, axis)
   if (!b || !ax) return null
@@ -523,7 +525,7 @@ export function haunchWhy(model: Model, door: Door, which: 'top' | 'bottom'): Wh
   if (!lay?.haunchBand || lay.tenonBands.length === 0) return empty
 
   const dim = DIM_KEYS[localAxisAlong(b, 1)] // the rail's width runs up the door
-  const widthKey = linkedName(ctx, b.links, `dims.${dim}`)
+  const widthKey = linkedName(ctx, b, `dims.${dim}`)
   const widthLabel = `${RAIL_NAMES[which].toLowerCase()} width`
   const width = widthKey ? yours(b.dims[dim], widthLabel, widthKey) : follows(b.dims[dim], widthLabel)
 
@@ -531,7 +533,7 @@ export function haunchWhy(model: Model, door: Door, which: 'top' | 'bottom'): Wh
   const last = lay.tenonBands[lay.tenonBands.length - 1][1]
   const far = lay.haunchBand[0] >= last - 1e-6 ? lay.shoulders.lo : lay.shoulders.hi
   const g = b.edge_grooves.findIndex((x) => Math.abs(x.depth - far) < 1e-9)
-  const grooveKey = g === -1 ? null : linkedName(ctx, b.links, `edge_grooves.${g}.depth`)
+  const grooveKey = g === -1 ? null : linkedName(ctx, b, `edge_grooves.${g}.depth`)
   let shoulder = follows(far, 'shoulder') // a width shoulder wider than the groove
   if (g !== -1) shoulder = grooveKey ? yours(far, 'groove depth', grooveKey) : follows(far, 'groove depth')
 
@@ -609,17 +611,20 @@ export interface RuleNote {
 }
 
 // The numbers in `why`'s own tokens that have a rule, in the order they stand, each once: the
-// engine's words for the rule (ruleText) and its value for it (evalNumberRule).
-export function ruleNotes(model: Model | null, why: Why): RuleNote[] {
+// engine's words for the rule (ruleText) and its value for it (evalNumberRule, in the number's own
+// block). `scope`: in a cabinet, the block the pick is in; each token is the number that block reads
+// (core's findNumber), and so is each name its rule reads. Without one (a door on its own), by name.
+export function ruleNotes(model: Model | null, why: Why, scope?: Scope): RuleNote[] {
   const numbers = model?.piece?.numbers ?? []
-  const labelOf = (name: string): string => numbers.find((n) => n.name === name)?.label ?? name
+  const find = (name: string) => (model && scope !== undefined ? findNumber(model, scope, name) : numbers.find((n) => n.name === name))
   const out: RuleNote[] = []
   for (const t of why.tokens) {
     if (!model || t.t !== 'num' || t.kind !== 'yours' || !t.key || out.some((o) => o.key === t.key)) continue
-    const n = numbers.find((x) => x.name === t.key)
+    const n = find(t.key)
     if (!n?.rule) continue
+    const labelOf = (name: string): string => (scope !== undefined ? findNumber(model, n.block ?? null, name) : find(name))?.label ?? name
     const following = isFollowing(n)
-    const gives = following ? null : evalNumberRule(n.rule, model)
+    const gives = following ? null : evalNumberRule(n.rule, model, n.block ?? null)
     out.push({
       key: n.name,
       label: n.label,

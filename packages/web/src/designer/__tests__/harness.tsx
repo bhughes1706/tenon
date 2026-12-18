@@ -40,6 +40,7 @@ import type { ModelRow } from '../../lib/modelApi.js'
 import type { Hardware, JobDetail, ModelMeta } from '../../lib/jobsApi.js'
 import type { LibraryItem, LibrarySummary } from '../../lib/libraryApi.js'
 import type { Species } from '../../lib/speciesApi.js'
+import { resetCabinetSources } from '../../lib/useCabinetSources.js'
 import { resetHowIBuild } from '../../lib/useHowIBuild.js'
 import type { Settings } from '../../lib/api.js'
 import { useScreenStore } from '../screenStore.js'
@@ -91,7 +92,7 @@ export interface MockedApis {
   // libraryApi
   listLibrary: Mock<(shelf?: string) => Promise<LibrarySummary[]>>
   getLibraryItem: Mock<(id: string) => Promise<LibraryItem>>
-  saveToLibrary: Mock<(body: { shelf: string; name: string; model_id: string; replace_id?: string }) => Promise<LibraryItem>>
+  saveToLibrary: Mock<(body: { shelf: string; name: string; model_id: string; replace_id?: string; block_id?: string }) => Promise<LibraryItem>>
   // speciesApi (cached for the test file after its first answer) and api
   getSpecies: Mock<() => Promise<Species[]>>
   getSettings: Mock<() => Promise<Settings>>
@@ -353,6 +354,7 @@ export function renderScreen(
   useModelStore.setState(initialModelStore, true)
   useScreenStore.setState(initialScreen, true)
   resetHowIBuild()
+  resetCabinetSources()
   localStorage.clear()
 
   const api = makeApis(model, opts)

@@ -45,5 +45,6 @@ export const getLibraryItem = (id: string) =>
   libraryFetch<LibraryItem>(`/api/library/${id}`)
 
 // A piece from a job onto a shelf: a new item (201), or in place of `replace_id`, which keeps its id (200).
-export const saveToLibrary = (body: { shelf: string; name: string; model_id: string; replace_id?: string }) =>
+// `block_id`: one door of a cabinet (its block), saved as a door of its own (server Task 16).
+export const saveToLibrary = (body: { shelf: string; name: string; model_id: string; replace_id?: string; block_id?: string }) =>
   libraryFetch<LibraryItem>('/api/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

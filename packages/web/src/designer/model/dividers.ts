@@ -3,8 +3,8 @@
 // away would take with it, in words. Pure: no React. The engine owns every edit, every number and
 // every refusal; these only read the evaluated door and the block record, and say them.
 
-import { findSection, nestsIn, randomIds, removeSplit, rowOf, sectionWords, setSplitCount, worldAABB } from '@tenon/core'
-import type { Block, FrameBlock, Model, Section, ShopDefaults, Split } from '@tenon/core'
+import { nestsIn, randomIds, removeSplit, rowOf, sectionPlaces, setSplitCount, worldAABB } from '@tenon/core'
+import type { Block, CaseBlock, FrameBlock, Model, Section, ShopDefaults, Split } from '@tenon/core'
 
 // Why a split's count can't be stepped: its dividers are each at a set position ('set', one divider:
 // space it evenly again to give it a count), or their places follow the sizes of the openings
@@ -64,33 +64,35 @@ export function dividerCentre(model: Model, id: string, dir: Split['dir']): numb
 // The sections of `section`'s split that become one panel again when its dividers come down to
 // `count` (0 takes the split away) and that are themselves split: what the engine's own edit would
 // remove with them. Asked of the engine rather than worked out here, so the words and the edit
-// can't disagree. Empty when nothing is lost, or the edit gives nothing.
-export function splitsLost(model: Model, block: FrameBlock, section: Section, count: number, shop: ShopDefaults): Section[] {
+// can't disagree. Empty when nothing is lost, or the edit gives nothing. `block`: a door, or a
+// cabinet's face frame or case (build 2a).
+export function splitsLost(model: Model, block: FrameBlock | CaseBlock, section: Section, count: number, shop: ShopDefaults): Section[] {
   const split = section.split
   if (!split || !split.sections.some((s) => s.split)) return []
   const ops = count <= 0 ? removeSplit(model, block.id, section.id, shop, randomIds) : setSplitCount(model, block.id, section.id, count, shop, randomIds)
   const after = [...ops].reverse().find((o) => o.op === 'set_block')
   const next: Block | undefined = after?.op === 'set_block' ? after.block : undefined
-  if (next?.type !== 'frame') return []
-  return split.sections.filter((s) => s.split && !findSection(next, s.id))
+  if (next?.type !== 'frame' && next?.type !== 'case') return []
+  const kept = new Set(sectionPlaces(next).map((p) => p.section.id))
+  return split.sections.filter((s) => s.split && !kept.has(s.id))
 }
 
 // Where a section is, as a panel: "the top panel" one level in, "the top section's middle panel" two
 // (each section outside the last is "the top section's"), "the panel in row 2 from the top" when
 // its place is a row or column; "that panel" when it has no words of its own (a split nested in its
-// row says its parent's, which is nothing under the root).
-const panelWords = (block: FrameBlock, sectionId: string): string => {
-  const said = sectionWords(block, sectionId)
-  if (!said) return 'that panel'
-  const words = said.split(', ')
+// row says its parent's, which is nothing under the root). On a cabinet a face frame's section is an
+// "opening" and a case's a "space" (`noun`).
+const panelWords = (block: FrameBlock | CaseBlock, sectionId: string, noun: string): string => {
+  const words = [...(sectionPlaces(block).find((p) => p.section.id === sectionId)?.words ?? [])]
+  if (words.length === 0) return `that ${noun}`
   const last = words.pop()!
   const place = /^(.+) section$/.exec(last)
-  return ['the', ...words.map((w) => `${w}'s`), place ? `${place[1]} panel` : `panel in ${last}`].join(' ')
+  return ['the', ...words.map((w) => `${w}'s`), place ? `${place[1]} ${noun}` : `${noun} in ${last}`].join(' ')
 }
 
 // The splits in `lost` in words, to follow "also removes" or "and": "the split in the top panel",
 // "the splits inside" when there are several; null when there are none.
-export function splitsInside(block: FrameBlock, lost: Section[]): string | null {
+export function splitsInside(block: FrameBlock | CaseBlock, lost: Section[], noun = 'panel'): string | null {
   if (lost.length === 0) return null
-  return lost.length === 1 ? `the split in ${panelWords(block, lost[0].id)}` : 'the splits inside'
+  return lost.length === 1 ? `the split in ${panelWords(block, lost[0].id, noun)}` : 'the splits inside'
 }

@@ -20,6 +20,7 @@ import type { Board, HardwarePlacement, HardwareType, Model, Op, Vec3 } from '@t
 import { apartOffsets } from '../drawing/doorScene.js'
 import { boundsOf, nearestAxis } from '../drawing/projection.js'
 import type { Cam, Projected, Shape } from '../drawing/projection.js'
+import { blockBoxesOf } from './door.js'
 import type { Door } from './door.js'
 import { inT } from './inches.js'
 
@@ -121,16 +122,20 @@ function localFace(board: Board, axis: Axis, sign: 1 | -1): FaceName {
   return LOCAL_FACES[local][Math.sign(axes[local][axis]) * sign > 0 ? 1 : 0]
 }
 
-// What distances are measured from on a world axis: the piece's box, or a board with no piece
-// round it, its own (as hardwareBox measures).
-const referenceOf = (model: Model, box: { min: Vec3; max: Vec3 }, i: Axis): { min: number; max: number } =>
-  model.piece ? { min: 0, max: model.piece.size[i] } : { min: box.min[i], max: box.max[i] }
+// What distances are measured from on a world axis, as the engine measures them (core's hardwareBox):
+// the box of a door in a cabinet (a block with a box of its own, build 2a), else the piece's box, or
+// a board with no piece round it, its own.
+function referenceOf(model: Model, door: Door | null, box: { min: Vec3; max: Vec3 }, i: Axis): { min: number; max: number } {
+  const own = door && (door.block.box?.kind ?? 'piece') !== 'piece' ? blockBoxesOf(model).get(door.block.id) : undefined
+  if (own) return { min: own.min[i], max: own.max[i] }
+  return model.piece ? { min: 0, max: model.piece.size[i] } : { min: box.min[i], max: box.max[i] }
+}
 
 // The pointer's place on one in-plane world axis, snapped (digest §2.12), as a distance.
 function offsetOn(model: Model, door: Door | null, board: Board, hit: FaceHit, i: Axis): Offset {
   const part = door?.partById[board.id]
   const box = part?.box ?? worldAABB(board)
-  const ref = referenceOf(model, box, i)
+  const ref = referenceOf(model, door, box, i)
   let at = hit.point[i]
   if (i === 2) at = mid(box.min[2], box.max[2]) // centred in the thickness
   else if (door && i === 0) {
@@ -199,10 +204,10 @@ export function otherFaceOps(model: Model, placementId: string): Op[] | null {
 
 // One distance in the card's words: "36″ up from the bottom of the door", "centred in the
 // thickness". `box`: the board's, whose middle is the thickness's.
-function distanceWords(model: Model, box: { min: Vec3; max: Vec3 }, i: Axis, o: Offset): string {
+function distanceWords(model: Model, door: Door | null, box: { min: Vec3; max: Vec3 }, i: Axis, o: Offset): string {
   const d = inT(o.dist)
   if (i === 2) {
-    const ref = referenceOf(model, box, 2)
+    const ref = referenceOf(model, door, box, 2)
     const at = o.from === 'min' ? ref.min + o.dist : ref.max - o.dist
     if (Math.abs(at - mid(box.min[2], box.max[2])) <= HALF_STEP) return 'centred in the thickness'
     return `${d} from the ${o.from === 'min' ? 'back' : 'front'} of the door`
@@ -227,7 +232,7 @@ export function hardwareWords(model: Model, door: Door | null, placementId: stri
   const size = (i: Axis) => box.max[i] - box.min[i]
   const both: [Axis, Offset][] = [[u, p.u], [v, p.v]]
   if (size(v) > size(u) + 1e-9) both.reverse()
-  const words = both.map(([i, o]) => distanceWords(model, box, i, o)).join(', ') + '.'
+  const words = both.map(([i, o]) => distanceWords(model, door, box, i, o)).join(', ') + '.'
   return {
     sub: `On the ${name}, ${FACE_WORDS[facing.axis][facing.sign]}`,
     place: words.charAt(0).toUpperCase() + words.slice(1),

@@ -17,7 +17,7 @@ import { useScreenStore } from '../screenStore.js'
 import { pieceDoor, useDesignerData } from './useDesignerData.js'
 
 // Resolves once no edit is waiting to be posted.
-function posted(): Promise<void> {
+export function posted(): Promise<void> {
   return new Promise((resolve) => {
     if (!useModelStore.getState().saving) return resolve()
     const off = useModelStore.subscribe((s) => {
@@ -95,5 +95,55 @@ function SaveForm({ modelId }: { modelId: string }) {
         </button>
       </div>
     </div>
+  )
+}
+
+// A door of a cabinet saved as a door style of its own (build 2a, Task 18), from its card: a name
+// field and "Save this door as a new style". The server takes the door out of the cabinet (its block,
+// `block_id`) and saves it on the Doors shelf. Like the popover it is not an edit, and waits for the
+// edits still on their way; a refused save says why in the toast and keeps the name.
+export function SaveCabinetDoor({ modelId, blockId, start }: { modelId: string; blockId: string; start: string }) {
+  const [name, setName] = useState(start)
+  const saving = useRef(false)
+
+  async function save() {
+    const trimmed = name.trim()
+    if (!trimmed || saving.current) return
+    saving.current = true
+    const screen = useScreenStore.getState()
+    try {
+      await posted()
+      if (useModelStore.getState().model?.id !== modelId) return // another piece opened while it waited
+      await saveToLibrary({ shelf: 'doors', name: trimmed, model_id: modelId, block_id: blockId })
+      screen.showToast('Saved to the Doors shelf.')
+    } catch (e) {
+      screen.showToast(e instanceof Error ? e.message : String(e))
+    } finally {
+      saving.current = false
+    }
+  }
+
+  return (
+    <>
+      <label className="ch" htmlFor={`save-${blockId}`}>
+        Name on the Doors shelf
+      </label>
+      <input
+        id={`save-${blockId}`}
+        className="sin"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          void save()
+        }}
+      />
+      <div className="rowbtns">
+        <button className="btn" disabled={!name.trim()} onClick={() => void save()}>
+          Save this door as a new style
+        </button>
+      </div>
+    </>
   )
 }

@@ -14,7 +14,7 @@
 // and mullions stand along y, rails run along x. Pure: no React, and it never throws on a model it
 // can't read.
 
-import { blockBoards, blockBoxes, blockWords, boardScopes, findNumber, findSection, isDoorBlock, partRoles, sectionBounds, worldAABB } from '@tenon/core'
+import { blockBoards, blockBoxes, blockWords, boardScopes, findNumber, findSection, isDoorBlock, isFaceFrame, partRoles, sectionBounds, worldAABB } from '@tenon/core'
 import type { Block, Board, Box3, FrameBlock, Joint, Model, NamedNumber, Section, Split, Vec3 } from '@tenon/core'
 
 export type RailWhich = 'top' | 'bottom' | 'divider'
@@ -105,8 +105,11 @@ export function enteredPart(model: Model, door: Door, group: DoorRail): DoorPart
 }
 
 // The group whose joint the close-up shows: a rail running across the door into the part at its
-// left end (the top and bottom rails, and every split of rails). Null for any other key.
+// left end (the top and bottom rails, and every split of rails). Null for any other key, and on a
+// cabinet's face frame, whose joints are its own (pocket screws, dowels or tenons, the face frame's
+// card) and have no close-up.
 export function closeUpRail(door: Door, key: string): DoorRail | null {
+  if (isFaceFrame(door.block)) return null
   const group = railOf(door, key)
   return group?.dir === 'rails' ? group : null
 }
@@ -278,11 +281,24 @@ export function doorNumbers(model: Model, door: Door): NamedNumber[] {
 //     the rules made is its source's), its name is its block's words and its size its box's.
 // A stored door's block is read with build 2a's defaults: no `use` is a door, no `parent` none.
 export function readDoor(model: Model, blockId?: string): Door | null {
-  const piece = model.piece
   const blocks = model.blocks ?? []
   const block = blockId === undefined ? blocks.find((b) => isDoorBlock(b) && onItsOwn(b)) : blocks.find((b) => b.id === blockId)
   // A cabinet's case, face frame and drawer boxes are not doors: the door card reads doors only.
-  if (!piece || !block || !isDoorBlock(block)) return null
+  return block && isDoorBlock(block) ? readFrameOrSlab(model, block) : null
+}
+
+// A cabinet's face frame `blockId`, read as a door is (build 2a, Task 18): its stiles, rails and
+// dividers are build 1's parts, so its part cards are build 1's (a rail's joint is the face frame's,
+// RailCard), and its numbers are its own. Its sections hold openings, not panels. Null for any other
+// block.
+export function readFaceFrame(model: Model, blockId: string): Door | null {
+  const block = (model.blocks ?? []).find((b) => b.id === blockId)
+  return block?.type === 'frame' && isFaceFrame(block) ? readFrameOrSlab(model, block) : null
+}
+
+function readFrameOrSlab(model: Model, block: Extract<Block, { type: 'frame' | 'slab' }>): Door | null {
+  const piece = model.piece
+  if (!piece) return null
   const byId = new Map(model.boards.map((b) => [b.id, b]))
   if (!blockBoards(block).every((id) => byId.has(id))) return null
   const size = doorSize(model, block, piece.size)

@@ -4,9 +4,10 @@
 // (JointChoices). Choosing a joint is one commit, on both ends of every board of its group (the
 // top rail, the bottom rail, or the dividers of one split), and then the joint opens up close for
 // a rail running across the door (useChooseJoint, which the close-up's card shares). The sizes
-// shown are the door's own numbers; the engine works out every length.
+// shown are the door's own numbers; the engine works out every length. A rail of a cabinet's face frame
+// has the face frame's joint instead (build 2a, Task 18: FaceFrameJoint), the same at every end.
 
-import { SHOP_DEFAULTS, applyOps, validateOps } from '@tenon/core'
+import { SHOP_DEFAULTS, applyOps, isFaceFrame, validateOps } from '@tenon/core'
 import type { Model, ShopDefaults } from '@tenon/core'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { boardEnds, endNames, grooveOf } from '../model/joinery.js'
@@ -16,6 +17,7 @@ import type { Door, DoorRail, JointKind } from '../model/door.js'
 import { doorThrough, jointKindOps, tenonLen } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
+import { FaceFrameJoint } from './FaceFrameCard.js'
 import { stileWidth } from './NumbersColumn.js'
 import { openJoint } from './transitions.js'
 import { useBlockEditReady } from './useBlockEdit.js'
@@ -172,6 +174,7 @@ export function JointChoices({ model, door, rail }: { model: Model; door: Door; 
 
 // `group`: the key of the rail's joint group (door.ts railOf): the top rail or the bottom rail.
 export function RailCard({ model, door, group }: { model: Model; door: Door; group: string }) {
+  if (isFaceFrame(door.block)) return <FaceFrameJoint model={model} door={door} readOnly={false} />
   const rail = railOf(door, group)
   if (!rail) return null
   return (

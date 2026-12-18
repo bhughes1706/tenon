@@ -14,7 +14,8 @@ import '@fontsource-variable/instrument-sans/wdth.css' // bundled, so the PWA ha
 import '../designer.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { SPLIT_OWNED } from '@tenon/core'
+import { findNumber, SPLIT_OWNED } from '@tenon/core'
+import type { NamedNumber } from '@tenon/core'
 import { useAppCtx } from '../../lib/AppContext.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
@@ -156,8 +157,11 @@ function typing(target: EventTarget | null): boolean {
 // Every number a refusal can be about: the column's rows, the numbers a split owns (on its divider's
 // card), each board's own sizes and the haunches of a frame door's top and bottom rails.
 function refusalTargets(d: DesignerData): Set<string> {
-  const keys = rowKeys(d.model, d.door)
-  for (const n of d.model?.piece?.numbers ?? []) if (SPLIT_OWNED.test(n.name)) keys.add(n.name)
+  const keys = rowKeys(d.model, d.door, d.scope)
+  // In a cabinet, those the picked block reads (a name several blocks have is the picked one's).
+  const model = d.model
+  const reads = (n: NamedNumber): boolean => !model || !d.scope || findNumber(model, d.scope.block, n.name) === n
+  for (const n of model?.piece?.numbers ?? []) if (SPLIT_OWNED.test(n.name) && reads(n)) keys.add(n.name)
   for (const b of d.model?.boards ?? []) for (const dim of ['l', 'w', 't'] as const) keys.add(boardDimKey(b.id, dim))
   for (const r of d.door?.kind === 'frame' ? d.door.groups : []) if (r.which !== 'divider') keys.add(`haunch:${r.which}`)
   return keys

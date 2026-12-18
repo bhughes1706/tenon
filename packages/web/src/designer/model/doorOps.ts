@@ -15,12 +15,16 @@ import {
   MortiseTenonParamsSchema,
   SHOP_DEFAULTS,
   applyOps,
+  faceFrameJointOf,
+  findNumber,
   frameBlock,
+  isFaceFrame,
   jointLayout,
   localAxisAlong,
   makeJointId,
   partNames,
   rowOf,
+  setFaceFrameJoint,
   setSplitCount,
   spaceEvenly,
   splitSection,
@@ -51,10 +55,16 @@ const intoStile = (door: Door, j: Joint): boolean => j.a === door.stileL || j.a 
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
 // A number in the column: one of the piece's three sizes (set_piece_size keeps the other two),
-// or a named number.
-export function numberOps(model: Model, key: string | SizeKey, value: number): Op[] {
+// or a named number. `scope`: in a cabinet, the block the pick is in (useDesignerData's scope): the
+// number is the one that block reads (core's findNumber), and the op names its owner, so a name
+// several blocks have (a stile width) changes in that block only. A door on its own sends no block,
+// as in build 1.
+export function numberOps(model: Model, key: string | SizeKey, value: number, scope?: string): Op[] {
   const i = SIZE_KEYS.indexOf(key)
-  if (i === -1) return [{ op: 'set_number', name: key, value }]
+  if (i === -1) {
+    const owner = scope === undefined ? undefined : findNumber(model, scope, key)?.block
+    return [{ op: 'set_number', name: key, value, ...(owner ? { block: owner } : {}) }]
+  }
   if (!model.piece) return []
   const size = [...model.piece.size] as [number, number, number]
   size[i] = value
@@ -95,13 +105,16 @@ function tenonNumbers(model: Model, door: Door, rail: DoorRail, make: boolean): 
   if (!make) return { ops, len, t }
   const stile = boardById(model, door.stileL)
   const stock = boardById(model, rail.ids[0])
+  // A cabinet's door owns the numbers made for it (a pair's second door, its partner); a door on its
+  // own makes them as build 1 did.
+  const owner = (door.block.parent ?? null) === null ? {} : { block: door.block.shares ?? door.block.id }
   if (len === undefined && stile) {
     len = defaultTenonLen(stile.dims.w)
-    ops.push({ op: 'set_number', name: 'tenon_len', value: len, label: 'Tenon length', group: 'Joints' })
+    ops.push({ op: 'set_number', name: 'tenon_len', value: len, label: 'Tenon length', group: 'Joints', ...owner })
   }
   if (t === undefined && stock) {
     t = Math.round((stock.dims.t / 3) * 16) / 16
-    ops.push({ op: 'set_number', name: 'tenon_t', value: t, label: 'Tenon thickness', group: 'Joints' })
+    ops.push({ op: 'set_number', name: 'tenon_t', value: t, label: 'Tenon thickness', group: 'Joints', ...owner })
   }
   return { ops, len, t }
 }
@@ -147,7 +160,8 @@ function dividerTenon(model: Model, door: Door, rail: DoorRail, numbers: Op[], s
 // New numbers come first, so undo takes them away after whatever follows them.
 export function jointKindOps(model: Model, door: Door, key: string, kind: JointKind, shop: ShopDefaults = SHOP_DEFAULTS): Op[] {
   const rail = railOf(door, key)
-  if (!rail || rail.kind === kind) return []
+  // A face frame's joints are chosen for the whole face frame (faceFrameJointOps), not a rail's five.
+  if (!rail || rail.kind === kind || isFaceFrame(door.block)) return []
   const joints = groupJoints(model, rail)
   if (joints.length === 0) return []
   const deep = DEEP.includes(kind)
@@ -211,6 +225,25 @@ export function jointKindOps(model: Model, door: Door, key: string, kind: JointK
     ...joints.map((j): Op => ({ op: 'remove_joint', id: j.id })),
     ...joints.map((j): Op => ({ op: 'add_joint', joint: fresh(j) })),
   ]
+}
+
+// A face frame's joint (build 2a, Task 18; cabinets design §5.3): one choice for every joint of the
+// face frame, its stiles, rails and dividers alike. Its card's words, and the choice its joints show
+// (core's faceFrameJointOf).
+export type FaceFrameJointKind = 'pocket_screws' | 'mt' | 'loose' | 'dowels'
+export const FACE_FRAME_JOINTS: readonly { key: FaceFrameJointKind; label: string }[] = [
+  { key: 'pocket_screws', label: 'Pocket screws' },
+  { key: 'mt', label: 'Mortise and tenon' },
+  { key: 'loose', label: 'Loose tenons' },
+  { key: 'dowels', label: 'Dowels' },
+]
+export const faceFrameJoint = (model: Model, door: Door): FaceFrameJointKind | null =>
+  door.block.type === 'frame' && isFaceFrame(door.block) ? faceFrameJointOf(model, door.block) : null
+
+// Every joint of the face frame `door` reads made `joint` (core's setFaceFrameJoint, with its tenon
+// numbers from How I build); [] for the joint it has, or a door that isn't a face frame.
+export function faceFrameJointOps(model: Model, door: Door, joint: FaceFrameJointKind, shop: ShopDefaults, ids: IdMaker): Op[] {
+  return faceFrameJoint(model, door) === null ? [] : setFaceFrameJoint(model, door.block.id, joint, shop, ids)
 }
 
 // Through or blind is the whole door's: through when any tenon or double-tenon rail goes

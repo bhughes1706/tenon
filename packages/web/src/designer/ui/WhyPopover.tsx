@@ -13,6 +13,8 @@
 // stage, so nothing in it (a note, "Follow the rule again", the footer) is ever cut off.
 
 import { useLayoutEffect, useRef, useState } from 'react'
+import { findNumber } from '@tenon/core'
+import type { Op } from '@tenon/core'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { inT } from '../model/inches.js'
 import { ruleNotes, sourceLine } from '../model/why.js'
@@ -53,7 +55,7 @@ const ruleLine = (n: RuleNote): string =>
 export function WhyPopover() {
   const why = useScreenStore((s) => s.why)
   const { start } = useNumberActions()
-  const { model } = useDesignerData()
+  const { model, scope } = useDesignerData()
   const commit = useCommit()
   const phone = useIsMobile()
   const ref = useRef<HTMLDivElement>(null)
@@ -73,7 +75,13 @@ export function WhyPopover() {
   if (!why || !top) return null
   const set = useScreenStore.getState().set
   const x = Math.round(Math.max(10, Math.min(stage.w - 450, why.x - 40)))
-  const notes = ruleNotes(model, top)
+  const notes = ruleNotes(model, top, scope?.block)
+  // In a cabinet, the number the picked block reads, named by its owner (a name several blocks have).
+  const owner = (key: string) => (model && scope ? findNumber(model, scope.block, key)?.block : undefined)
+  const followAgain = (key: string): Op => {
+    const block = owner(key)
+    return { op: 'set_number', name: key, follows: true, ...(block ? { block } : {}) }
+  }
   const y = Math.round(placeY(why.y, stage.pop > 0 ? stage.pop : UNMEASURED, stage.h))
 
   return (
@@ -108,7 +116,7 @@ export function WhyPopover() {
             <p>{ruleLine(n)}</p>
             {from && <p className="rulefrom">{from}</p>}
             {!n.following && !phone && (
-              <button className="lnk" onClick={() => void commit([{ op: 'set_number', name: n.key, follows: true }], { key: n.key })}>
+              <button className="lnk" onClick={() => void commit([followAgain(n.key)], { key: n.key })}>
                 Follow the rule again
               </button>
             )}

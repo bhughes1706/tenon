@@ -12,14 +12,17 @@
 // popover's violet tokens, the drawing's labels and the close-up's steppers. Every change goes
 // through useCommit.
 //
-// The column reads the door it is given (useDesignerData's): on a cabinet, the door the pick is in. A
-// door lists the numbers it owns (door.ts doorNumbers), and its middle rails are its own block's. With
-// no door, the column lists the numbers a change by name reaches (core's findNumber in no block): every
-// number of a piece of plain boards, and of a cabinet those whose name no other block has.
+// On a cabinet (build 2a, Task 18) the column is by block: "Size", the cabinet's overall size, then the
+// numbers of the block the pick is in (useDesignerData's scope: the case with nothing picked) under its
+// words; a pair's second door shows its partner's. A door or the face frame lists them as build 1
+// does a door (door.ts doorNumbers, the split-owned, tenon and middle rail rows as there); the case
+// and a drawer box, all their own. A number typed is the one that block reads, and its set_number
+// names its owner (doorOps numberOps), so a name several blocks have changes in that block only.
+// Rows are keyed by the number's key (core's numberKey: its block and its name).
 
 import { Fragment, useCallback, useMemo } from 'react'
-import { findNumber, numbersNamed, SPLIT_OWNED } from '@tenon/core'
-import type { Model, Op } from '@tenon/core'
+import { findNumber, isFaceFrame, numberKey, numbersNamed, numbersOwnedBy, SPLIT_OWNED } from '@tenon/core'
+import type { Model, NamedNumber, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
@@ -39,11 +42,14 @@ import { useBlockEdit, useBlockEditReady } from './useBlockEdit.js'
 import { useCommit } from './useCommit.js'
 import type { DoorEditOpts } from './useCommit.js'
 import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
+import type { NumberScope } from './useDesignerData.js'
 
 export const REMOVED_MID_TOAST = 'Removed the middle rail: the door has one panel now. Undo brings it back.'
+export const REMOVED_FF_MID_TOAST = 'Removed the middle rail: the face frame has one opening now. Undo brings it back.'
 
 const SIZE_KEYS = ['size.0', 'size.1', 'size.2']
 const SIZE_LABELS = ['Width', 'Height', 'Thickness']
+const CABINET_SIZE_LABELS = ['Width', 'Height', 'Depth'] // a cabinet's third size runs front to back
 const GROUP_ORDER = ['Size', 'Frame', 'Panels', 'Joints']
 const GROUP_TITLES: Record<string, string> = { Joints: 'Joints, the same on every rail' }
 const THROUGH = (stile: number) => `Through tenons: they run the full ${inT(stile)} stile width.`
@@ -67,24 +73,30 @@ const POSITIVE: ReadonlySet<string> = new Set([
 // position is a place, not a size.
 const isSplitSize = (key: string): boolean => SPLIT_OWNED.test(key) && !key.startsWith('pos_')
 
-// A number's label as the column shows it: the one the door's block reads (core's findNumber), or with
-// no door the piece's; a name several blocks have, read with no door, by its first (they share a
-// label). A board's own size (typed on the drawing) as its label there reads ("Plank length").
-function labelOf(model: Model, door: Door | null, key: string): string {
+// The block a number is read in: in a cabinet the pick's (its scope), else the door's; null for the
+// piece's own (a piece of plain boards).
+const readIn = (door: Door | null, scope: NumberScope | null): string | null => scope?.block ?? door?.block.id ?? null
+
+// A number's label as the column shows it: the one the block it is read in reads (core's findNumber),
+// or with no door the piece's; a name several blocks have, read with no door, by its first (they share
+// a label). A board's own size (typed on the drawing) as its label there reads ("Plank length").
+function labelOf(model: Model, door: Door | null, key: string, scope: NumberScope | null = null): string {
   const size = SIZE_KEYS.indexOf(key)
-  if (size !== -1) return SIZE_LABELS[size]
-  const n = findNumber(model, door?.block.id ?? null, key) ?? numbersNamed(model, key)[0]
+  if (size !== -1) return (scope ? CABINET_SIZE_LABELS : SIZE_LABELS)[size]
+  const n = findNumber(model, readIn(door, scope), key) ?? numbersNamed(model, key)[0]
   return n?.label ?? boardDimOf(model, key)?.title ?? key
 }
 export const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 
 // A batch that takes boards away and leaves the door's root section unsplit is the middle rails'
-// removal (core's removeSplit); it says so once it is saved.
+// removal (core's removeSplit); it says so once it is saved: a door has one panel, a cabinet's face
+// frame one opening.
 export function removalToast(ops: Op[]): string | undefined {
   const blocks = ops.flatMap((o) => (o.op === 'set_block' ? [o.block] : []))
   const last = blocks[blocks.length - 1]
   const unsplit = last?.type === 'frame' && last.root.split === null
-  return unsplit && ops.some((o) => o.op === 'remove_board') ? REMOVED_MID_TOAST : undefined
+  if (!unsplit || !ops.some((o) => o.op === 'remove_board')) return undefined
+  return isFaceFrame(last) ? REMOVED_FF_MID_TOAST : REMOVED_MID_TOAST
 }
 
 // How the middle rails' − and + commit, here and on the middle rail's card: the refusal is about
@@ -105,8 +117,8 @@ export function useStepMiddleRails(blockId?: string): (dir: -1 | 1) => boolean {
 
 type Row =
   | { kind: 'note'; text: string }
-  | { kind: 'number'; key: string; label: string; value: number; count: boolean }
-  | { kind: 'mids'; key: 'mid_rails'; label: string; count: number | null; add: boolean; held: RowHeld | null } // count null: the door has none; add: "Add one" can; held: why − and + can't change the count
+  | { kind: 'number'; key: string; id: string; label: string; value: number; count: boolean } // id: the number's key (numberKey)
+  | { kind: 'mids'; key: 'mid_rails'; id: string; label: string; count: number | null; add: boolean; held: RowHeld | null } // count null: the door has none; add: "Add one" can; held: why − and + can't change the count
 
 interface Group {
   name: string
@@ -119,13 +131,16 @@ export function stileWidth(door: Door): number {
   return door.nums.stile_w ?? (box ? box.max[0] - box.min[0] : NaN)
 }
 
-function columnGroups(model: Model, door: Door | null): Group[] {
+function columnGroups(model: Model, door: Door | null, scope: NumberScope | null): Group[] {
   const piece = model.piece
   if (!piece) return []
   const groups = new Map<string, Row[]>()
   const add = (group: string, row: Row) => groups.set(group, [...(groups.get(group) ?? []), row])
+  // In a cabinet every number and note goes under the block's words; else under its own group.
+  const under = (group: string): string => scope?.words ?? group
 
-  piece.size.forEach((value, i) => add('Size', { kind: 'number', key: SIZE_KEYS[i], label: SIZE_LABELS[i], value, count: false }))
+  const sizeLabels = scope ? CABINET_SIZE_LABELS : SIZE_LABELS
+  piece.size.forEach((value, i) => add('Size', { kind: 'number', key: SIZE_KEYS[i], id: SIZE_KEYS[i], label: sizeLabels[i], value, count: false }))
 
   const frame = door?.kind === 'frame' ? door : null
   const uses = (kinds: readonly JointKind[]) => frame?.groups.some((r) => kinds.includes(r.kind)) ?? false
@@ -139,11 +154,17 @@ function columnGroups(model: Model, door: Door | null): Group[] {
     if (midsAdded) return
     midsAdded = true
     const split = root?.split?.dir === 'rails' ? root.split : null
-    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model, frame?.block.id), add: root?.fill != null, held: root && split ? rowHeld(root) : null })
+    const id = `${frame?.block.id ?? ''}:mid_rails`
+    add(under(group), { kind: 'mids', key: 'mid_rails', id, label: 'Middle rails', count: midRailCount(model, frame?.block.id), add: root?.fill != null, held: root && split ? rowHeld(root) : null })
   }
 
-  // A door's own numbers; with no door, the ones its name alone finds (see above).
-  const listed = door ? doorNumbers(model, door) : piece.numbers.filter((n) => findNumber(model, null, n.name) === n)
+  // A door's own numbers; in a cabinet, the case's or a drawer box's own; with no door, the ones its
+  // name alone finds (see above).
+  const listed: NamedNumber[] = door
+    ? doorNumbers(model, door)
+    : scope
+      ? numbersOwnedBy(model, scope.owner)
+      : piece.numbers.filter((n) => findNumber(model, null, n.name) === n)
   for (const n of listed) {
     const group = n.group ?? ''
     if (frame) {
@@ -156,17 +177,20 @@ function columnGroups(model: Model, door: Door | null): Group[] {
       }
       if ((n.name === 'tenon_len' || n.name === 'tenon_t') && !tenons) continue
       if (n.name === 'tenon_len' && doorThrough(frame) && !uses(['loose'])) {
-        add(group, { kind: 'note', text: THROUGH(stileWidth(frame)) })
+        add(under(group), { kind: 'note', text: THROUGH(stileWidth(frame)) })
         continue
       }
     }
-    add(group, { kind: 'number', key: n.name, label: n.label, value: n.value, count: isCount(model, n.name) })
+    add(under(group), { kind: 'number', key: n.name, id: numberKey(n), label: n.label, value: n.value, count: isCount(model, n.name) })
   }
 
   if (frame) {
     addMids('Frame')
-    if (stubs) add('Joints', { kind: 'note', text: STUB_NOTE })
-    if (!tenons && !stubs) add('Joints', { kind: 'note', text: BUTT_NOTE })
+    // A face frame's joints are its own (pocket screws, dowels or tenons: its card), not a door rail's.
+    if (!isFaceFrame(frame.block)) {
+      if (stubs) add(under('Joints'), { kind: 'note', text: STUB_NOTE })
+      if (!tenons && !stubs) add(under('Joints'), { kind: 'note', text: BUTT_NOTE })
+    }
   }
 
   const known = GROUP_ORDER.filter((g) => groups.has(g))
@@ -175,9 +199,9 @@ function columnGroups(model: Model, door: Door | null): Group[] {
 }
 
 // The keys of the numbers the column shows a row for, on this piece: the rows a refusal can mark.
-export function rowKeys(model: Model | null, door: Door | null): Set<string> {
+export function rowKeys(model: Model | null, door: Door | null, scope: NumberScope | null = null): Set<string> {
   const keys = new Set<string>()
-  for (const g of model ? columnGroups(model, door) : []) for (const r of g.rows) if (r.kind !== 'note') keys.add(r.key)
+  for (const g of model ? columnGroups(model, door, scope) : []) for (const r of g.rows) if (r.kind !== 'note') keys.add(r.key)
   return keys
 }
 
@@ -238,7 +262,7 @@ export function useNumberActions(): NumberActions {
       screen().set({ editing: null, localRefusal: { msg, key }, refusalKey: null })
 
     const commitValue = (key: string, v: number): void => {
-      const { model, door } = latest()
+      const { model, door, scope } = latest()
       if (!model) return
       const haunch = HAUNCH.exec(key)
       if (haunch && door) {
@@ -262,18 +286,18 @@ export function useNumberActions(): NumberActions {
         return
       }
       if ((POSITIVE.has(key) || isSplitSize(key) || boardDimOf(model, key)) && v <= 0) {
-        refuse(key, `${labelOf(model, door, key)} has to be more than 0.`)
+        refuse(key, `${labelOf(model, door, key, scope)} has to be more than 0.`)
         return
       }
       screen().set({ editing: null })
-      void commit(boardDimOps(model, key, v) ?? numberOps(model, key, v), { key })
+      void commit(boardDimOps(model, key, v) ?? numberOps(model, key, v, scope?.block), { key })
     }
 
     // What a stepper steps from: the number, or the haunch the engine lays out.
     const current = (key: string): number | undefined => {
-      const { model, door } = latest()
+      const { model, door, scope } = latest()
       const haunch = HAUNCH.exec(key)
-      if (!haunch) return door?.nums[key]
+      if (!haunch) return door?.nums[key] ?? (model ? findNumber(model, readIn(door, scope), key)?.value : undefined)
       const rail = door && railOf(door, haunch[1])
       const band = model && door && rail ? railEnd(model, door, rail)?.lay.haunchBand : null
       return band ? band[1] - band[0] : undefined
@@ -317,7 +341,7 @@ function Magnifier() {
 }
 
 export function NumbersColumn() {
-  const { model, door } = useDesignerData()
+  const { model, door, scope } = useDesignerData()
   const editing = useScreenStore((s) => s.editing)
   const hoverNum = useScreenStore((s) => s.hoverNum)
   const joint = useScreenStore((s) => s.joint)
@@ -329,7 +353,7 @@ export function NumbersColumn() {
   const blockEdit = useBlockEdit()
   const wait = !useBlockEditReady() // the layout edits wait for How I build
 
-  const groups = useMemo(() => (model ? columnGroups(model, door) : []), [model, door])
+  const groups = useMemo(() => (model ? columnGroups(model, door, scope) : []), [model, door, scope])
   const badKey = local ? local.key : refused ? refusalKey : null
   const typing = editing && 'key' in editing && editing.src === 'col' ? editing.key : null
   const looks = door?.kind === 'frame' && !(joint && closeUpRail(door, joint.key))
@@ -344,7 +368,7 @@ export function NumbersColumn() {
 
   const field = (row: Exclude<Row, { kind: 'note' }>) => {
     const { key, label } = row
-    const labId = `lab-${key}`
+    const labId = `lab-${key}` // one block's numbers at a time: a name is one row
     const value = row.kind === 'number' ? row.value : row.count
     const count = row.kind === 'mids' || row.count
     const aria = (says: string | number) => `${label}, ${says}. Click to change.`
@@ -409,7 +433,7 @@ export function NumbersColumn() {
     const look = `See the ${label.toLowerCase()} on a joint up close`
     return (
       <div
-        key={key}
+        key={row.id}
         className={badKey === key ? 'nrow bad' : hoverNum === key ? 'nrow hot' : 'nrow'}
         onMouseEnter={() => hover(key)}
         onMouseLeave={() => unhover(key)}
@@ -432,7 +456,7 @@ export function NumbersColumn() {
   return (
     <aside className="nums" aria-label="Your numbers">
       <h2>Your numbers</h2>
-      {model?.piece && <p className="lede">Every other size on the door follows from these.</p>}
+      {model?.piece && <p className="lede">Every other size on the {scope ? 'cabinet' : 'door'} follows from these.</p>}
       {groups.map((g) => (
         <section className="grp" key={g.name}>
           {g.name && <h3>{GROUP_TITLES[g.name] ?? g.name}</h3>}
@@ -442,7 +466,7 @@ export function NumbersColumn() {
                 <p className="nnote">{row.text}</p>
               </div>
             ) : (
-              <Fragment key={row.key}>
+              <Fragment key={row.id}>
                 {field(row)}
                 {row.kind === 'mids' && row.count !== null && (row.held === 'openings' || row.held === 'row') && (
                   <div className="nrow">

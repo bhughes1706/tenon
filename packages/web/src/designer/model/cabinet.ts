@@ -12,10 +12,10 @@
 // placement's `placed_by` are read with their defaults (core's isFaceFrame and isDoorBlock, `?? null`).
 // Pure: no React.
 
-import { blockById, blockWords, boardScopes, isDoorBlock, isFaceFrame, resolveOpenings, sectionPlaces } from '@tenon/core'
+import { blockById, blockWords, boardScopes, isFaceFrame, resolveOpenings, sectionPlaces } from '@tenon/core'
 import type { Block, Box3, CaseBlock, Fill, FrameBlock, Model } from '@tenon/core'
 import type { Pick } from '../screenStore.js'
-import { blockBoxesOf, readDoor } from './door.js'
+import { blockBoxesOf, readDoor, readFaceFrame } from './door.js'
 import type { Door } from './door.js'
 
 export type CabinetBlock = {
@@ -113,17 +113,26 @@ export function doorOfPart(model: Model, partId: string): Door | null {
   return block === null ? readDoor(model) : readDoor(model, block)
 }
 
-// The door block a pick in a cabinet is in: a part's block, or a block picked; each only when it is a
-// door's (a frame door or a slab: a door, a pair's door, a drawer front, a fixed front). Null for
-// anything else: nothing picked, an opening, a part of the face frame, the case or a drawer box, or
-// that block itself; and a piece of hardware, whose card measures from the piece's edges, which are
-// not a cabinet door's.
-export function doorBlockOfPick(model: Model, cabinet: Cabinet, pick: Pick): string | null {
-  if (!pick) return null
-  const id = 'part' in pick ? cabinet.blockOfPart.get(pick.part) : 'block' in pick ? pick.block : undefined
-  const block = id === undefined ? undefined : blockById(model, id)
-  return block && isDoorBlock(block) ? block.id : null
+// The block a pick in a cabinet is in (build 2a, Task 18), whose numbers the numbers column shows and
+// whose card steps up from it: a part's block, the block picked, an opening's block (the face frame or
+// the case), the block of the part a piece of hardware is on; with nothing picked (or a part in no
+// block, or a block the model lacks), the case.
+export function blockOfPick(model: Model, cabinet: Cabinet, pick: Pick): string {
+  if (!pick) return cabinet.caseId
+  if ('part' in pick) return cabinet.blockOfPart.get(pick.part) ?? cabinet.caseId
+  if ('hw' in pick) {
+    const on = (model.hardware ?? []).find((h) => h.id === pick.hw)?.on
+    return (on !== undefined ? cabinet.blockOfPart.get(on) : undefined) ?? cabinet.caseId
+  }
+  if ('block' in pick) return blockById(model, pick.block) ? pick.block : cabinet.caseId
+  return pick.opening.block
 }
+
+// A block of a cabinet read as a door, for the cards and the numbers column build 1 made for doors: a
+// door block (a frame door or a slab: a door, a pair's door, a drawer front, a fixed front), or the
+// face frame, whose stiles, rails and dividers are a frame's (door.ts readFaceFrame). Null for the
+// case and a drawer box.
+export const cabinetDoor = (model: Model, blockId: string): Door | null => readDoor(model, blockId) ?? readFaceFrame(model, blockId)
 
 // ── When the model changes under a pick ─────────────────────────────────────
 
