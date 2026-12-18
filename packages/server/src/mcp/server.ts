@@ -20,6 +20,7 @@ import {
 } from '@tenon/core'
 import { err, text, type ContentBlock } from './reply.js'
 import { registerLayoutTools } from './layoutTools.js'
+import { registerCabinetTools } from './cabinetTools.js'
 
 // §16.6: append mutating tool calls to mcp-audit.log (pino NDJSON).
 // sync:true — this is an audit trail, so it must survive a crash. The default
@@ -360,21 +361,24 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
       'Put something on a library shelf. Give exactly one of model_id (a piece from a job, for the doors, ' +
       'cases, drawers or parts shelf) and hardware_type (for the hardware shelf). The piece is stored as its own ' +
       'copy — the model stays as it is — without the rules\' generated copies, at rev 0, and is refused while ' +
-      'the rules are refusing it. replace_id overwrites that item (same id) instead of adding one; models ' +
-      'already made from it are not touched. Returns the item.',
+      'the rules are refusing it. A cabinet goes on the cases shelf. block_id (with model_id, shelf "doors") saves ' +
+      'just that door of the piece, taken out as a door on its own: a door in a cabinet, whose block ids ' +
+      'get_cabinet gives, so the next cabinet can be given its style. replace_id overwrites that item (same id) ' +
+      'instead of adding one; models already made from it are not touched. Returns the item.',
     inputSchema: {
       shelf: z.enum(LIBRARY_SHELVES),
       name: z.string().min(1),
       model_id: z.string().optional(),
+      block_id: z.string().describe('A door\'s block id (blk_…) in the piece: save just that door').optional(),
       hardware_type: HardwareTypeSchema.optional(),
       replace_id: z.string().optional(),
     },
-  }, async ({ shelf, name, model_id, hardware_type, replace_id }) => {
-    auditLog.info({ tool: 'save_to_library', shelf, name, model_id, replace_id }, 'mcp mutating call')
+  }, async ({ shelf, name, model_id, block_id, hardware_type, replace_id }) => {
+    auditLog.info({ tool: 'save_to_library', shelf, name, model_id, block_id, replace_id }, 'mcp mutating call')
     try {
       return {
         content: [text(saveToLibrary({
-          shelf, name, modelId: model_id, hardwareType: hardware_type, replaceId: replace_id,
+          shelf, name, modelId: model_id, hardwareType: hardware_type, replaceId: replace_id, blockId: block_id,
         }))],
       }
     } catch (e) {
@@ -468,6 +472,10 @@ function buildMcpServer(auditLog: pino.Logger, dataDir: string): McpServer {
   // ── Door layout tools (build 1, Task 13) ────────────────────────────────────
   // The layout edits and How I build, in their own module: mcp/layoutTools.ts.
   registerLayoutTools(server, auditLog)
+
+  // ── Cabinet tools (build 2a, Task 16) ───────────────────────────────────────
+  // Reading and editing a cabinet, and the Hardware shelf's entries: mcp/cabinetTools.ts.
+  registerCabinetTools(server, auditLog)
 
   // ── get_cutlist ───────────────────────────────────────────────────────────
   server.registerTool('get_cutlist', {

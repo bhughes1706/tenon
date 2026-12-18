@@ -275,19 +275,33 @@ function hardwareItem(id: string, doing: string): LibraryItem | null {
   return item
 }
 
-// The fields of hardware entry `id` changed to `patch` (a part of a hardware type: what is sent
-// replaces what is there, field by field, a slide or a hinge whole). The result must still be a
-// hardware type, in the schema's own words when it isn't, and nothing is written. The entry keeps its
-// key (a starter is still the starter, whatever the patch says), and its name on the shelf follows a
-// name the patch gives. Returns the item, or null when there is none. A model keeps its own copy of
-// the entry, so no model changes.
+// The fields of hardware entry `id` changed to `patch` (a part of a hardware type), merged one level:
+// a field sent replaces the one there, except a slide or a hinge (an object), which is laid over the
+// one stored, figure by figure, so { slide: { side_clear: 0.5 } } keeps every other slide figure; a list
+// inside it (lengths, overlays, counts) is a figure, replaced whole, and null takes the slide or hinge
+// away. The REST route and the connector both edit through here. The result must still be a hardware
+// type, in the schema's own words when it isn't, and nothing is written. A patch that names the key is
+// refused: the key is the app's, telling a starter from his own, and the entry keeps it. Its name on the
+// shelf follows a name the patch gives. Returns the item, or null when there is none. A model keeps
+// its own copy of the entry, so no model changes.
 export function updateHardwareEntry(id: string, patch: unknown): LibraryItem | null {
   const item = hardwareItem(id, 'changed this way')
   if (!item) return null
   if (!isObject(patch)) {
     throw new LibraryError('hardware_type must be an object: the fields to change, like { "unit_cost": 6 }.')
   }
-  const type = checkHardwareType({ ...(item.doc as Record<string, unknown>), ...patch, key: item.starter_key })
+  if ('key' in patch) {
+    throw new LibraryError(
+      "An entry's key is the app's own: it tells a starter entry from one of yours, so it isn't yours to set. Leave key out.",
+    )
+  }
+  const stored = item.doc as Record<string, unknown>
+  const merged: Record<string, unknown> = { ...stored }
+  for (const [field, value] of Object.entries(patch)) {
+    const there = stored[field]
+    merged[field] = isObject(value) && isObject(there) ? { ...there, ...value } : value
+  }
+  const type = checkHardwareType({ ...merged, key: item.starter_key })
   const name = 'name' in patch ? checkName(type.name) : item.name
   getDb()
     .prepare('UPDATE library_items SET name = ?, doc = ?, updated_at = ? WHERE id = ?')

@@ -52,7 +52,8 @@ const TOLD = 3
 // The engine's refusals as sentences, for someone who is not a developer: what names where the refusal came
 // from is taken off each message (a rule's code, `RULE_NO_LENGTH_FITS: `, or the place in the batch,
 // `ops[51] (add_joint): `), a refusal said twice is said once, and the first few are told, with how many
-// more there are. (Exported for its test; the starters' index does not pass it on.)
+// more there are. The starters' index passes it on for the connector, which tells a refused cabinet edit
+// the same way (server mcp/cabinetTools.ts).
 export const inWords = (errors: string[]): string => {
   const told = [
     ...new Set(

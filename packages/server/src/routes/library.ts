@@ -66,9 +66,11 @@ router.post('/', (req, res) => {
   })
 })
 
-// PUT /api/library/:id/hardware { hardware_type: { ...fields to change } } — a hardware entry edited:
-// what is sent replaces those fields, and the whole is checked as a hardware type (400, in the
-// schema's words, when it isn't). Answers the item. Only the hardware shelf; no model is changed.
+// PUT /api/library/:id/hardware { hardware_type: { ...fields to change } } — a hardware entry edited,
+// merged one level (lib/library.ts updateHardwareEntry): what is sent replaces those fields, a slide or a
+// hinge laid over the one stored figure by figure (null takes it away), and the whole is checked as a
+// hardware type (400, in the schema's words, when it isn't). A patch naming the key is refused (400): it
+// is the app's. Answers the item. Only the hardware shelf; no model is changed.
 router.put('/:id/hardware', (req, res) => {
   guarded(res, () => {
     const body = (req.body ?? {}) as Record<string, unknown>

@@ -4,21 +4,24 @@
 // the ids the layout tools take; the finders say which block a section, a divider or a board
 // belongs to. It reads what the engine evaluated and works nothing out: every size it gives is a
 // board's or a named number's as stored.
-import { blockBoards, findNumber, findSection, isDoorBlock, partRoles, sectionWords } from '@tenon/core'
-import type { Block, FrameBlock, Model, Section } from '@tenon/core'
+import { blockBoards, findNumber, isDoorBlock, partRoles, sectionPlaces, sectionWords } from '@tenon/core'
+import type { Block, CaseBlock, FrameBlock, Model, Section } from '@tenon/core'
 
-// The doors: a frame made as a door (not a cabinet's face frame; a stored door, with no `use`, is
-// one) and a slab. A case and its face frame are a cabinet's, which these door tools leave alone.
-const frames = (model: Model): FrameBlock[] =>
-  (model.blocks ?? []).filter((b): b is FrameBlock => b.type === 'frame' && isDoorBlock(b))
+// The blocks whose sections split (build 2a, cabinets design §5.11: "build 1's layout tools work on any
+// Frame or Box section by block"): a door's frame, a cabinet's face frame and its case, in the model's
+// order. Section and divider ids are the model's own, so one id is in one block at most, and a door's
+// (build 1's only kind) is found as it always was.
+const sectioned = (model: Model): (FrameBlock | CaseBlock)[] =>
+  (model.blocks ?? []).filter((b): b is FrameBlock | CaseBlock => b.type === 'frame' || b.type === 'case')
 
-// The frame that has section `id` in its tree, or null.
-export const frameWithSection = (model: Model, id: string): FrameBlock | null =>
-  frames(model).find((b) => findSection(b, id) !== null) ?? null
+// The frame or case that has section `id` in its tree, or null.
+export const frameWithSection = (model: Model, id: string): FrameBlock | CaseBlock | null =>
+  sectioned(model).find((b) => sectionPlaces(b).some((p) => p.section.id === id)) ?? null
 
-// The frame one of whose splits has divider `id`, or null.
-export const frameWithDivider = (model: Model, id: string): FrameBlock | null =>
-  frames(model).find((b) => partRoles(b).get(id)?.role === 'divider') ?? null
+// The frame or case one of whose splits has divider `id` (a door's middle rail or mullion, a face
+// frame's, a case's fixed shelf or partition), or null.
+export const frameWithDivider = (model: Model, id: string): FrameBlock | CaseBlock | null =>
+  sectioned(model).find((b) => partRoles(b).get(id)?.role === 'divider') ?? null
 
 // The block that names board `id` (a stile, a rail, a divider, a panel or glass or a stop, a slab,
 // or a part of a cabinet's case or face frame), or null when no block does.

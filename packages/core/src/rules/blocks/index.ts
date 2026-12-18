@@ -23,7 +23,19 @@ export {
   type DrawerBoxChoices,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
-export { blockBoards, blockOfBoard, blockById, childBlocks, topBlocks, holderOf, blockWords, isDoorBlock, isFaceFrame } from './tree.js'
+export {
+  blockBoards,
+  blockOfBoard,
+  blockById,
+  childBlocks,
+  topBlocks,
+  holderOf,
+  blockWords,
+  isDoorBlock,
+  isFaceFrame,
+  sectionPlaces,
+  type SectionPlace,
+} from './tree.js'
 export {
   randomIds,
   seqIds,
@@ -63,5 +75,5 @@ export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, sibli
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
 export { placeDoorOps, extractDoor, doorEntryRefusal, type PlaceInto } from './place.js'
-export { makeCabinetOps, setCaseTop, setCaseBack, setCaseBase, setCaseJoint, setFaceFrameJoint, type CabinetSpec } from './case.js'
+export { makeCabinetOps, setCaseTop, setCaseBack, setCaseBase, setCaseJoint, setFaceFrameJoint, faceFrameJointOf, type CabinetSpec } from './case.js'
 export { setDrawerSlide, setDrawerJoint, setDrawerFront, slideSupportOps, drawerBoxWhy } from './drawer.js'

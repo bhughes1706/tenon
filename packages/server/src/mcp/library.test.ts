@@ -62,7 +62,7 @@ describe('the library tools', () => {
     const byName = new Map<string, any>(result.tools.map((t: { name: string }) => [t.name, t]))
     for (const name of ['list_library', 'get_library_item', 'save_to_library']) expect(byName.has(name)).toBe(true)
     expect(Object.keys(byName.get('save_to_library').inputSchema.properties).sort()).toEqual(
-      ['hardware_type', 'model_id', 'name', 'replace_id', 'shelf'],
+      ['block_id', 'hardware_type', 'model_id', 'name', 'replace_id', 'shelf'],
     )
     expect(byName.get('save_to_library').inputSchema.properties.shelf.enum).toEqual(
       ['doors', 'cases', 'drawers', 'parts', 'hardware'],

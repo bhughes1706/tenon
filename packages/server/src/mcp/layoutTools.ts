@@ -4,15 +4,16 @@
 // function in @tenon/core (rules/blocks) that gives one batch of ordinary ops plus a set_block,
 // and commitEdit (lib/modelService.ts) runs it and sends the batch through the same pipeline as
 // apply_model_ops, so every tool returns the same OpResult and a refused edit changes nothing.
-// The descriptions are what Claude reads: shop words, and each says which edit it makes.
+// The descriptions are what Claude reads: shop words, and each says which edit it makes. The section and
+// divider edits work in a cabinet's face frame and case interior too (build 2a), whose ids get_cabinet gives.
 import { z } from 'zod'
 import type pino from 'pino'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import {
-  SpacingSchema, removeSplit, sameInSiblings, setDividerPosition, setSectionFill, setSplitCount, setSplitSpacing, spaceEvenly, splitSection,
-  withNames,
+  SHOP_DEFAULTS, SpacingSchema, isFaceFrame, removeSplit, sameInSiblings, setDividerPosition, setSectionFill, setSplitCount, setSplitSpacing,
+  spaceEvenly, splitSection, withNames,
 } from '@tenon/core'
-import type { FrameBlock, IdMaker, Model, Op, ShopDefaults } from '@tenon/core'
+import type { CaseBlock, FrameBlock, IdMaker, Model, Op, ShopDefaults } from '@tenon/core'
 import { blockNaming, frameWithDivider, frameWithSection, getDoorLayout } from '../lib/doorLayout.js'
 import { HowIBuildError, getHowIBuild, setHowIBuild } from '../lib/howIBuild.js'
 import { commitEdit, loadModel, type EditBuild } from '../lib/modelService.js'
@@ -22,15 +23,21 @@ const NO_MODEL = 'model not found — use list_models for valid ids'
 
 // What a door edit is given when the id it names isn't in the door: a refusal that says where to look.
 const noSection = (id: string): { refusal: string } => ({
-  refusal: `This piece has no door section with the id "${id}". Call get_door_layout to see its sections and their ids, then try again with one of those.`,
+  refusal: `This piece has no door or cabinet section with the id "${id}". Call get_door_layout to see a door's sections and their ids (get_cabinet for a cabinet's face frame and case), then try again with one of those.`,
 })
 const noDivider = (id: string): { refusal: string } => ({
-  refusal: `This piece has no middle rail or mullion with the id "${id}". Call get_door_layout to see each split's dividers and their ids, then try again with one of those.`,
+  refusal: `This piece has no middle rail or mullion with the id "${id}". Call get_door_layout to see each split's dividers and their ids (get_cabinet for a cabinet's), then try again with one of those.`,
 })
 
-type DoorEdit = (block: FrameBlock, model: Model, shop: ShopDefaults, ids: IdMaker) => Op[] | { refusal: string }
+// An edit of a block whose sections split: a door's frame, or a cabinet's face frame or case.
+type DoorEdit = (block: FrameBlock | CaseBlock, model: Model, shop: ShopDefaults, ids: IdMaker) => Op[] | { refusal: string }
 
-// An edit of the section `id`: found in whichever of the piece's doors holds it, or refused.
+// How I build's sections and their settings, as the defaults have them (so a section added later is
+// named without anyone remembering to): "joints (tenon_t_fraction, …); doors (…); …".
+const SECTIONS = Object.keys(SHOP_DEFAULTS)
+const SETTINGS = Object.entries(SHOP_DEFAULTS).map(([section, set]) => `${section} (${Object.keys(set).join(', ')})`).join('; ')
+
+// An edit of the section `id`: found in whichever of the piece's doors, face frames or cases holds it, or refused.
 const onSection = (id: string, edit: DoorEdit): EditBuild => (model, shop, ids) => {
   const block = frameWithSection(model, id)
   return block ? edit(block, model, shop, ids) : noSection(id)
@@ -48,8 +55,8 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
     model_id: z.string(),
     expected_rev: z.number().int().nonnegative().describe('The model\'s rev when you read it (get_door_layout gives it); a stale one is refused with the current rev'),
   }
-  const sectionId = z.string().describe('A section id (sec_…) from get_door_layout')
-  const dividerId = z.string().describe('A divider id (brd_…) from get_door_layout: a middle rail or a mullion')
+  const sectionId = z.string().describe('A section id (sec_…) from get_door_layout, or from get_cabinet for a cabinet\'s face frame or case')
+  const dividerId = z.string().describe('A divider id (brd_…) from get_door_layout (or get_cabinet): a middle rail or a mullion')
 
   // Runs one layout edit and answers with its OpResult: ok:false is a valid, teaching answer to read
   // and correct from, not a tool error. The audit line follows the commit, so it records what happened:
@@ -64,7 +71,10 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
   // ── get_door_layout ───────────────────────────────────────────────────────
   server.registerTool('get_door_layout', {
     description:
-      'Read how a door is laid out: its panels as a tree of sections, from the whole door down. Each section has an ' +
+      'Read how a door is laid out, a door on its own or each door in a cabinet (get_cabinet reads the cabinet: its ' +
+      'face frame\'s openings and its case interior, whose sections and dividers these layout tools take too, so a ' +
+      'door or cabinet\'s sections are split, spaced and filled with the same tools): a door\'s panels as a tree of ' +
+      'sections, from the whole door down. Each section has an ' +
       'id (sec_…) and either holds a panel or a pane of glass (its board id and name, and for glass the way it is held ' +
       'and how many stops) or is split by middle rails or mullions: the split says how it is spaced (even, ' +
       'graduated, openings or set; change it with set_split_spacing) and lists its dividers (board id, name, and ' +
@@ -88,7 +98,7 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
         rev: m.rev,
         doors,
         ...(doors.length === 0
-          ? { note: 'This piece has no door layout: its boards are not a frame-and-panel door or a slab door that the layout tools know. Use get_model to read its boards.' }
+          ? { note: 'This piece has no door layout: its boards are not a frame-and-panel door or a slab door that the layout tools know. Use get_cabinet to read a cabinet, or get_model to read its boards.' }
           : {}),
       })],
     }
@@ -103,7 +113,9 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
       'new part is named from where it is, gets the door\'s joints, and every new panel gets its own groove and ' +
       'opening. The panel that was there is replaced; if the section held glass, the new sections hold panels. ' +
       'Does nothing if the section is already split (use set_split_count). Refused, in words, if the door can\'t take ' +
-      'it: no room for that many, or tenons that would meet. Use get_door_layout to find section ids.',
+      'it: no room for that many, or tenons that would meet. Use get_door_layout to find section ids. In a cabinet ' +
+      '(get_cabinet\'s section ids) it splits a face frame opening with middle rails or mullions, or the case interior ' +
+      'with fixed shelves or partitions, and each new opening holds what the one split held.',
     inputSchema: {
       ...model,
       section_id: sectionId,
@@ -215,6 +227,10 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
     },
   }, async (args) => run('set_section_fill', args,
     onSection(args.section_id, (b, m, shop, ids) => {
+      // A cabinet's sections hold fronts and shelves, which the cabinet tools make.
+      if (b.type === 'case' || isFaceFrame(b)) {
+        return { refusal: 'That is a section of a cabinet, which holds no panel or glass: fill_opening fills a face frame opening, and set_shelves a section of the case.' }
+      }
       if (args.fill === 'panel') {
         if (args.held) return { refusal: 'held is only for glass: leave it out when the section is to hold a panel.' }
         return setSectionFill(m, b.id, args.section_id, { kind: 'panel' }, shop, ids)
@@ -251,21 +267,25 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
   // ── get_how_i_build ───────────────────────────────────────────────────────
   server.registerTool('get_how_i_build', {
     description:
-      'Read How I build: the shop\'s own defaults, which every new part starts from. joints: tenon_t_fraction (how ' +
+      `Read How I build: the shop's own defaults, which every new part starts from. Its sections are ${SECTIONS.join(', ')}, ` +
+      `with these settings: ${SETTINGS}. Among them, joints: tenon_t_fraction (how ` +
       'thick a tenon is, as a fraction of the stock\'s thickness, to the nearest 1/16″), tenon_len_fraction (how long ' +
       'a tenon is, as a fraction of the stile width, rounded down to 1/16″), double_tenon_over (a new rail wider than ' +
       'this, in inches, gets double tenons), divider_tenon_clear (inches of wood left between tenons meeting from ' +
       'both sides of a rail). doors: mullion_w ("stile" for as wide as the stile, or a width in inches), glass_held ' +
       '("rout_after", "rabbet_first" or "in_groove": how new glass is held), glass_t (glass thickness, in), glass_clear ' +
       '(clearance on each side of a pane, in), panel_cut_at ("dry", "mid" or "humid": how dry the stock is when a ' +
-      'panel is cut, so how much of its seasonal movement the blank leaves out, all, half or none).',
+      'panel is cut, so how much of its seasonal movement the blank leaves out, all, half or none). The cabinet ' +
+      'settings (doors\' cabinet_fit, overlay, inset_gap, pair_gap, cabinet_door and hinge; cases; drawers) say how a ' +
+      'new cabinet\'s case, face frame, doors and drawers are made; a library id (cabinet_door, hinge, slide) names a ' +
+      'Doors or Hardware shelf entry, null the built-in one. Every figure is in inches.',
     inputSchema: {},
   }, async () => ({ content: [text(getHowIBuild())] }))
 
   // ── set_how_i_build ───────────────────────────────────────────────────────
   server.registerTool('set_how_i_build', {
     description:
-      'Change How I build (see get_how_i_build for what each setting means). patch holds only the settings to ' +
+      `Change How I build (see get_how_i_build for what each setting means; its sections are ${SECTIONS.join(', ')}). patch holds only the settings to ` +
       'change, like {"doors": {"mullion_w": 3}} or {"joints": {"tenon_len_fraction": 0.5}}; the rest stay as they ' +
       'are. Returns the whole of How I build as saved. It applies to parts made from now on (a new split\'s ' +
       'mullions, the next glass); parts already in a door keep the numbers they have. A setting that isn\'t one, or ' +

@@ -668,13 +668,39 @@ describe('hardware entries', () => {
     expect(() => updateHardwareEntry(starterId('Slab door'), { name: 'x' })).toThrowError('Only a hardware entry can be changed this way.')
   })
 
-  it('an edit keeps the entry’s key, and a name in it renames the entry', () => {
+  it('an edit that names the key is refused, and a name in it renames the entry, keeping its key', () => {
     const hinge = hardwareId('hinge_inset')
-    const edited = updateHardwareEntry(hinge, { key: 'something_else', name: 'Concealed hinge, inset, from the other maker' })!
+    const before = getLibraryItem(hinge)!
+    // The key is the app's: it tells a starter from his own, so a patch can't set it, even to what it is.
+    expect(() => updateHardwareEntry(hinge, { key: 'something_else', name: 'Renamed' })).toThrowError(LibraryError)
+    expect(() => updateHardwareEntry(hinge, { key: 'hinge_inset' })).toThrowError(/key.*isn't yours to set/)
+    expect(getLibraryItem(hinge)).toEqual(before)
+
+    const edited = updateHardwareEntry(hinge, { name: 'Concealed hinge, inset, from the other maker' })!
     expect(edited.starter_key).toBe('hinge_inset')
     expect(edited.doc).toMatchObject({ key: 'hinge_inset' })
     expect(edited.name).toBe('Concealed hinge, inset, from the other maker')
     expect(HardwareTypeSchema.parse(edited.doc).name).toBe('Concealed hinge, inset, from the other maker')
+  })
+
+  it('an edit merges a slide or a hinge onto the one stored, one level, and null clears it', () => {
+    const copy = copyHardwareEntry(hardwareId('slide_under'), 'Undermount to edit')!
+    const slide = (copy.doc as { slide: Record<string, unknown> }).slide
+    expect(slide.bottom_recess).not.toBeNull()
+    // Only the figure sent changes: every other slide figure stays, the bottom recess among them.
+    const edited = updateHardwareEntry(copy.id, { slide: { side_clear: 0.25 } })!
+    expect((edited.doc as { slide: unknown }).slide).toEqual({ ...slide, side_clear: 0.25 })
+    // A list inside it is a figure like any other: replaced whole.
+    const lengths = updateHardwareEntry(copy.id, { slide: { lengths: [12, 15, 18] } })!
+    expect((lengths.doc as { slide: unknown }).slide).toEqual({ ...slide, side_clear: 0.25, lengths: [12, 15, 18] })
+    // A figure the slide doesn't have is refused in the schema's words.
+    expect(() => updateHardwareEntry(copy.id, { slide: { min_len: 12 } })).toThrowError(/min_len/)
+
+    const hinge = copyHardwareEntry(hardwareId('hinge_inset'), 'Inset hinge to edit')!
+    const spec = (hinge.doc as { hinge: Record<string, unknown> }).hinge
+    expect((updateHardwareEntry(hinge.id, { hinge: { gap: 0.125 } })!.doc as { hinge: unknown }).hinge).toEqual({ ...spec, gap: 0.125 })
+    expect((updateHardwareEntry(hinge.id, { hinge: null })!.doc as { hinge: unknown }).hinge).toBeNull()
+    expect((updateHardwareEntry(copy.id, { slide: null })!.doc as { slide: unknown }).slide).toBeNull()
   })
 
   it('copying a hardware entry', () => {
