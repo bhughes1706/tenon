@@ -502,6 +502,31 @@ describe('starting a built-in starter', () => {
     const wall = createModel('A wall cabinet is fine', JOB, caseId('Wall cabinet, a pair and two shelves')).row
     expect(loadModel(wall.id)!.blocks.some((b) => b.type === 'case')).toBe(true)
   })
+
+  it('refuses a cabinet whose joints How I build makes too short, in the shop\'s words and with no op or code in them', () => {
+    // A mortise and tenon in the face frame, a third as long as the stile is wide: 0.438″ in a 1½″ stile.
+    setHowIBuild({ cases: { ff_joint: 'mt' }, joints: { tenon_len_fraction: 0.3 } })
+    const models = listModels().length
+    const say = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let refused: unknown
+      try {
+        createModel('Short tenons', JOB, caseId('Base cabinet, drawer over door'))
+      } catch (e) {
+        refused = e
+      }
+      expect(refused).toBeInstanceOf(LibraryError)
+      const { status, message } = refused as LibraryError
+      expect(status).toBe(400)
+      expect(message).toMatch(/^"Base cabinet, drawer over door" can't be built with How I build as it is: /)
+      expect(message).toContain('Top rail engages Left stile by only 0.438')
+      expect(message).not.toMatch(/ops\[|\(add_joint\)|RULE_|Fix that step|core\/src|\.ts\b/)
+      expect(listModels()).toHaveLength(models) // nothing was made
+      expect(say).not.toHaveBeenCalled()
+    } finally {
+      say.mockRestore()
+    }
+  })
 })
 
 describe('saving out of a cabinet', () => {

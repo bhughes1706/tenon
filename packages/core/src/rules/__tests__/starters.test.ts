@@ -19,8 +19,9 @@ import {
   withNames,
   worldAABB,
 } from '../../index.js'
-import type { Block, Board, CaseBlock, Fill, FrameBlock, Model, Section } from '../../index.js'
+import type { Block, Board, CaseBlock, Fill, FrameBlock, Model, Op, Section } from '../../index.js'
 import { sectionPlaces } from '../blocks/frame.js'
+import { inWords, runStarter, type StarterSpec } from '../starters/build.js'
 import { OPTS } from '../blocks/__tests__/helpers.js'
 import { isHinge } from '../hardware.js'
 import { MAX_BOARDS, boardLimit } from '../repeat.js'
@@ -476,6 +477,76 @@ describe('the starter cabinets', () => {
       expect(r.message).toContain(`The starter "${r.starter}" can't be built: ${r.reason}`)
       expect(r.message).toContain('Fix that step in core/src/rules/starters/cabinets.ts')
     }
+  })
+
+  it('a joint the rules turn down is refused in the rules\' words, with no op or code, and the same refusal said once', () => {
+    // Tenons a third as long as a 1½″ stile is wide are 0.438″ in the stile: under the half inch a mortise and tenon needs.
+    const short = { ...shop, cases: { ...shop.cases, ff_joint: 'mt' as const }, joints: { ...shop.joints, tenon_len_fraction: 0.3 } }
+    const refusal = (key: string, from: typeof shop): StarterRefused => {
+      try {
+        buildStarter(key, from, builtInSources(from))
+      } catch (e) {
+        expect(e).toBeInstanceOf(StarterRefused)
+        return e as StarterRefused
+      }
+      throw new Error(`${key} was built`)
+    }
+    const noDeveloperWords = /ops\[|\(add_joint\)|\(\w+_\w+\):|RULE_/
+    // The sentences a reason is made of, one to a refusal: each names the parts it is about.
+    const engagements = (reason: string): string[] => [...reason.matchAll(/(\S[\w ]*?) engages ([\w ]+?) by only/g)].map((m) => m[0])
+    for (const s of cabinets) {
+      const r = refusal(s.key, short)
+      expect(r.starter, s.key).toBe(s.name)
+      expect(r.reason, s.key).not.toMatch(noDeveloperWords)
+      expect(r.reason, s.key).toContain('Top rail engages Left stile by only 0.438')
+      const said = engagements(r.reason)
+      expect(new Set(said).size, s.key).toBe(said.length)
+    }
+    // A door says its four the same way: the stile is 5″ wide, a twentieth of it is a quarter inch.
+    const stub = refusal('three_panel', { ...shop, joints: { ...shop.joints, tenon_len_fraction: 0.05 } })
+    expect(stub.starter).toBe('Three-panel door')
+    expect(stub.reason).not.toMatch(noDeveloperWords)
+    expect(stub.reason).toMatch(/engages .+ by only/)
+    // A door or a cabinet has four of these: all four are told.
+    expect(stub.reason).not.toMatch(/more like/)
+    expect(engagements(stub.reason)).toHaveLength(4)
+  })
+
+  it('the engine\'s refusals as sentences: the place in the batch and the rule\'s code taken off, each said once, a long list cut short', () => {
+    const told = (...errors: string[]) => inWords(errors)
+    // What the engine's own prefixes look like: a rule, a joint's precondition, an op's references.
+    expect(told('RULE_NO_LENGTH_FITS: Slide has no length that fits.')).toBe('Slide has no length that fits.')
+    expect(told('ops[51] (add_joint): Top rail engages Left stile by only 0.438".')).toBe('Top rail engages Left stile by only 0.438".')
+    expect(told('ops[3] (add_board): RULE_X: Back has no room between the sides')).toBe('Back has no room between the sides.')
+    // The same refusal from two ops is one sentence; different ones (other parts) are each kept, in order.
+    expect(told('ops[1] (add_joint): A.', 'ops[2] (add_joint): B.', 'ops[3] (add_joint): A.')).toBe('A. B.')
+    // Four are told in full; more than four are cut at three, with how many more there were.
+    expect(told('a.', 'b.', 'c.', 'd.')).toBe('a. b. c. d.')
+    expect(told('a.', 'b.', 'c.', 'd.', 'e.')).toBe('a. b. c. And 2 more like them.')
+    expect(told(...'abcdefghij'.split('').map((c, i) => `ops[${i}] (add_joint): Part ${c} is short.`))).toBe(
+      'Part a is short. Part b is short. Part c is short. And 7 more like them.',
+    )
+  })
+
+  it('an op the starter itself wrote wrong is a fault in the starter, not a refusal of How I build', () => {
+    const wrong: StarterSpec = {
+      key: 'wrong',
+      id: 'wrong',
+      name: 'A starter with a malformed step',
+      file: 'wrong.ts',
+      build: (b) => b.apply([{ op: 'add_board' }] as unknown as Op[]),
+    }
+    let thrown: unknown
+    try {
+      runStarter(wrong, shop)
+    } catch (e) {
+      thrown = e
+    }
+    expect(thrown).toBeInstanceOf(Error)
+    expect(thrown).not.toBeInstanceOf(StarterRefused)
+    // The hint stays: it is the developer who reads this.
+    expect((thrown as Error).message).toContain('ops[0]')
+    expect((thrown as Error).message).toContain('Fix that step in core/src/rules/starters/wrong.ts')
   })
 
   it('buildStarter gives what buildStarterPieces holds', () => {

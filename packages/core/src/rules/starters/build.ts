@@ -9,6 +9,7 @@
 import type { Model } from '../../model.js'
 import { makeEmptyModel } from '../../model.js'
 import type { Op } from '../../ops.js'
+import { OpSchema } from '../../ops.js'
 import type { ShopDefaults } from '../../shop.js'
 import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
@@ -44,12 +45,26 @@ export class StarterRefused extends Error {
   }
 }
 
-// The engine's refusals as sentences: each rule's code (`RULE_NO_LENGTH_FITS: `) taken off its message.
-const inWords = (errors: string[]): string =>
-  errors
-    .map((e) => e.replace(/^RULE_[A-Z_]+: /, ''))
-    .map((e) => (/[.!?]$/.test(e) ? e : `${e}.`))
-    .join(' ')
+// How many refusals are told when there are more than a few (a cabinet whose every joint is too short has one
+// for each). One more than this is told in full: "and 1 more like it" says no less than the refusal itself.
+const TOLD = 3
+
+// The engine's refusals as sentences, for someone who is not a developer: what names where the refusal came
+// from is taken off each message (a rule's code, `RULE_NO_LENGTH_FITS: `, or the place in the batch,
+// `ops[51] (add_joint): `), a refusal said twice is said once, and the first few are told, with how many
+// more there are. (Exported for its test; the starters' index does not pass it on.)
+export const inWords = (errors: string[]): string => {
+  const told = [
+    ...new Set(
+      errors
+        .map((e) => e.replace(/^ops\[\d+\](?: \(\w+\))?: /, '').replace(/^RULE_[A-Z_]+: /, ''))
+        .map((e) => (/[.!?]$/.test(e) ? e : `${e}.`)),
+    ),
+  ]
+  if (told.length <= TOLD + 1) return told.join(' ')
+  const more = told.length - TOLD
+  return [...told.slice(0, TOLD), `And ${more} more like them.`].join(' ')
+}
 
 // The starter as a model document (at the current doc_version, evaluated, with its block), made fresh
 // from `shop`. Throws a StarterRefused, naming the starter and what refused it, if any edit is refused: the
@@ -72,7 +87,15 @@ export function runStarter({ key, id, name, file, build }: StarterSpec, shop: Sh
     apply(ops) {
       if (ops.length === 0) refuse('one of its steps changed nothing.')
       const checked = validateOps(ops, model)
-      if (!checked.ok) refuse(inWords(checked.errors))
+      if (!checked.ok) {
+        // An op the engine can't read is the starter's own mistake: How I build is checked before a starter
+        // is built from it, so no setting of the shop's can make one. It is a fault, for whoever fixes the
+        // starter, not a refusal to tell to the person who started from it.
+        if (ops.some((op) => !OpSchema.safeParse(op).success)) {
+          throw new Error(`The starter "${name}" has a step the engine can't read: ${checked.errors.join(' ')} Fix that step in core/src/rules/starters/${file}.`)
+        }
+        refuse(inWords(checked.errors))
+      }
       model = applyOps(model, checked.ops).model
     },
   })
