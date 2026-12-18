@@ -26,7 +26,7 @@ import type { HarnessJob } from './harness.js'
 type User = ReturnType<typeof renderScreen>['user']
 type Face = [part: string, axis: number, sign: number] // a face of the drawing: its part, world axis and which way
 
-const START = 'Start from this door' // on an empty piece (DoorsShelf)
+const START = 'Start from this door' // on an empty piece (the Doors shelf, Shelf.tsx)
 const JOB: HarnessJob = { id: 'job_front_hall', title: 'Front hall', models: [] }
 const meta = (m: Model): ModelMeta => ({
   id: m.id, job_id: JOB.id, name: m.name, rev: m.rev, thumbnail: null, created_at: '', updated_at: '',

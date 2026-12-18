@@ -3,26 +3,29 @@
 // and the refusal and the why popover over them; or, while a joint is up close, that joint with
 // the joint bar and its steppers. Ported from the approved mockup (M:283-371, M:397-404, its
 // pointer handlers and renderVals).
-//   - The drawing: a door through doorScene, any other model as plain boards (genericScene), each
-//     face a path that says its part, axis and sign; painted by stagePaths, sized by dims.ts. Up
-//     close: jointScene's solids, cut and hatched in half when asked, sized by jointDims.
-//   - Dragging turns it (up close, the close-up's own view); a click on a part picks it, on the
-//     background unpicks; up close a click only closes the why popover. With a tray item armed, a
-//     click on a part's face places the item there instead, and anywhere else does nothing; the
-//     tray's drop asks the stage where on a face it landed (`hitAt`). Hovering a number lights
+//   - The drawing: a door through doorScene, a cabinet through cabinetScene (its fronts shown or
+//     hidden), any other model as plain boards (genericScene), each face a path that says its part,
+//     axis and sign, and a cabinet's opening outline the opening it is; painted by stagePaths, sized
+//     by dims.ts. Up close: jointScene's solids, cut and hatched in half when asked, sized by jointDims.
+//   - Dragging turns it (up close, the close-up's own view); a click on a part picks it, on an
+//     opening's outline picks the opening, on the background unpicks; up close a click only closes
+//     the why popover. With a tray item armed, a click on a part's face places the item there
+//     instead, and anywhere else does nothing; the tray's drop asks the stage where on a face it
+//     landed (`hitAt`). Hovering a number lights
 //     the parts it moves (partsUsing), hovering a cut row the row's boards; up close nothing lights.
 //   - It fits the stage as D§2.6 says, measured by a ResizeObserver (772 × 756 while it measures
 //     nothing), and keeps its scale while a number is typed.
 //   - After an edit it eases from what it drew to the new drawing over 320 ms (tween), but not
 //     under reduced motion, nor from one kind of drawing to another.
-// A piece with no boards shows what to do instead. The stage has no Escape of its own: an input
-// on it cancels itself, and DesignerScreen has the screen's one Escape.
+// A piece with no boards shows what to do instead: start from a shelf. The stage has no Escape of its
+// own: an input on it cancels itself, and DesignerScreen has the screen's one Escape.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { Model, ShopDefaults } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
+import { drawCabinet, layOutlines, pickOnFront } from '../drawing/cabinetScene.js'
 import { doorDims, jointDims, placeLabels } from '../drawing/dims.js'
 import { HIDDEN_LINE, drawDoor } from '../drawing/doorScene.js'
 import type { DoorDrawOpts } from '../drawing/doorScene.js'
@@ -41,14 +44,14 @@ import type { Door, RailWhich } from '../model/door.js'
 import { faceOf, hitOnFace } from '../model/hardwarePlace.js'
 import type { HitAt, HitFace } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
-import type { ScreenState } from '../screenStore.js'
+import type { ScreenState, ShelfName } from '../screenStore.js'
 import { armedHint, usePlaceHardware } from './HardwareTray.js'
 import { JointBar } from './JointBar.js'
 import { closeUpTitle } from './JointCard.js'
 import { Refusal } from './Refusal.js'
 import { StageBar } from './StageBar.js'
 import { DimLines, StageLabels } from './StageLabels.js'
-import { disarm, openJoint, pickHardware, pickPart, reducedMotion, unpick } from './transitions.js'
+import { disarm, openJoint, pickHardware, pickOpening, pickPart, reducedMotion, unpick } from './transitions.js'
 import { designerData, pieceDoor, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
 import { WhyPopover } from './WhyPopover.js'
@@ -65,6 +68,10 @@ const HINT = {
   joint: 'Drag to turn the joint. Dashed lines are hidden edges.',
 }
 const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', divider: 'middle rail' }
+const SHELVES: [ShelfName, string][] = [
+  ['doors', 'Doors shelf'],
+  ['cases', 'Cases shelf'],
+]
 
 type Drag = {
   x0: number
@@ -73,6 +80,7 @@ type Drag = {
   pitch: number
   moved: boolean
   part: string | null
+  opening: string | null // a cabinet opening's outline pressed on: "<block>:<section>"
   face: HitFace | null // the face pressed on, for an armed item
   joint: string | null // the joint group whose close-up the drag turns; null: the whole door
 }
@@ -95,14 +103,15 @@ function litParts(model: Model | null, hoverNum: string | null, hoverRow: string
   return lit
 }
 
-// The drawing and its sizes for what is on screen now: a door on its own drawn as a door; any other
-// piece, a cabinet among them, as its boards (a cabinet's door picked is still the cabinet's).
-function frameOf(d: DesignerData, o: DoorDrawOpts): Frame | null {
-  const { model, result } = d
+// The drawing and its sizes for what is on screen now: a door on its own drawn as a door; a cabinet as
+// a cabinet, its fronts shown or hidden (a cabinet's door picked is still the cabinet's: never pulled
+// apart); any other piece as its boards.
+function frameOf(d: DesignerData, o: DoorDrawOpts, fronts: boolean): Frame | null {
+  const { model, result, cabinet } = d
   const door = pieceDoor(d)
   if (!model || !result) return null
-  const drawing = door ? drawDoor(model, door, o) : drawGeneric(model, o)
-  return { ...drawing, dims: doorDims(model, door, result.explain, o.pick, o.apart) }
+  const drawing = cabinet ? drawCabinet(model, cabinet, { ...o, fronts }) : door ? drawDoor(model, door, o) : drawGeneric(model, o)
+  return { ...drawing, dims: doorDims(model, door, result.explain, o.pick, cabinet ? false : o.apart) }
 }
 
 // A rail's joint up close: its solids and hidden lines, and the close-up's sizes and steppers.
@@ -168,7 +177,8 @@ function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch
 
 // `hitAt`: set to where on a face a point of the screen lies, for the tray's drop. `readOnly` (a
 // phone): the sizes on the drawing are text, and turning, picking and the pins still work. The
-// door's hint (it names the magnifier) and the empty piece's Doors shelf button are left off.
+// door's hint (it names the magnifier), "Hide the fronts" and the empty piece's shelf buttons are left
+// off: a phone draws a cabinet whole.
 export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | null>; readOnly: boolean }) {
   const data = useDesignerData()
   const { model, door } = data
@@ -176,6 +186,8 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const error = useModelStore((s) => s.error)
   const view = useScreenStore((s) => s.view)
   const apart = useScreenStore((s) => s.apart)
+  const shown = useScreenStore((s) => s.fronts)
+  const fronts = readOnly || shown // a phone has no button to show them again
   const pick = useScreenStore((s) => s.pick)
   const hoverPart = useScreenStore((s) => s.hoverPart)
   const hoverNum = useScreenStore((s) => s.hoverNum)
@@ -243,13 +255,18 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const lit = useMemo(() => litParts(model, hoverNum, hoverRow, data.cutRows?.rows ?? [], shop, data.scope?.block), [model, hoverNum, hoverRow, data.cutRows, shop, data.scope])
   const jointFrame = useMemo(() => (which ? jointFrameOf(data, which, jointMode, c) : null), [data, which, jointMode, c])
   const doorFrame = useMemo(
-    () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace, cam: c })),
-    [data, which, apart, pick, hoverPart, lit, dropFace, c],
+    () => (which ? null : frameOf(data, { apart, pick, hoverPart, lit, dropFace, cam: c }, fronts)),
+    [data, which, apart, pick, hoverPart, lit, dropFace, c, fronts],
   )
   const target = jointFrame ?? doorFrame
   const e = anim ? easeOut((now - anim.t0) / TWEEN_MS) : 1
   const frame = target && anim && e < 1 ? tweenFrame(anim.from, target, e) : target
-  const ordered = useMemo(() => (frame ? sortShapes(frame.shapes, c) : []), [frame, c])
+  const cabinet = which ? null : data.cabinet
+  const ordered = useMemo(() => {
+    if (!frame) return []
+    const sorted = sortShapes(frame.shapes, c)
+    return cabinet ? layOutlines(sorted, cabinet) : sorted
+  }, [frame, c, cabinet])
   const pr = useFit(ordered, c, stage, `${refits}|${stage.w}x${stage.h}|${which ?? ''}|${jointMode}`, which ? JOINT_PAD : DOOR_PAD)
   useLayoutEffect(() => {
     drawn.current = frame ? { frame, kind: kindOf(data, joint) } : null
@@ -276,6 +293,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
 
   // ── Turning and picking (the mockup's onStage* handlers) ──
   const partOf = (t: EventTarget): string | null => (t instanceof Element ? t.getAttribute('data-part') : null)
+  const openingOf = (t: EventTarget): string | null => (t instanceof Element ? t.getAttribute('data-opening') : null)
   const onDown = (ev: ReactPointerEvent<SVGSVGElement>) => {
     if (ev.button !== 0) return
     const svg = ev.currentTarget
@@ -288,7 +306,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
     }
     const { yaw, pitch } = turn
     const face = faceOf(ev.target instanceof Element ? ev.target : null)
-    drag.current = { x0: ev.clientX, y0: ev.clientY, yaw, pitch, moved: false, part: partOf(ev.target), face, joint: which }
+    drag.current = { x0: ev.clientX, y0: ev.clientY, yaw, pitch, moved: false, part: partOf(ev.target), opening: openingOf(ev.target), face, joint: which }
   }
   const onMove = (ev: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current
@@ -326,7 +344,10 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
       if (at) place(item.type, at)
     } else if (d.part?.startsWith('hw:')) pickHardware(d.part.slice(3))
     else if (d.part) pickPart(d.part)
-    else unpick()
+    else if (d.opening) {
+      const at = d.opening.indexOf(':') // a block's id has no colon; the section's may
+      pickOpening(d.opening.slice(0, at), d.opening.slice(at + 1))
+    } else unpick()
   }
   const onLeave = () => {
     if (screen().hoverPart !== null) screen().set({ hoverPart: null })
@@ -334,6 +355,13 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const onCancel = () => {
     drag.current = null
     setDragging(false)
+  }
+  // A cabinet's fronts hidden or shown again; a front picked, or a part or hardware on one, is let go
+  // as it leaves the drawing.
+  const toggleFronts = () => {
+    const hide = screen().fronts
+    if (hide && model && data.cabinet && pickOnFront(model, data.cabinet, screen().pick)) unpick()
+    screen().set({ fronts: !hide, why: null })
   }
   const empty = !loading && model !== null && model.boards.length === 0
   const draws = frame !== null && !empty
@@ -371,6 +399,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
                 data-part={p.part || undefined}
                 data-axis={p.axis}
                 data-sign={p.sign}
+                data-opening={p.opening}
               />
             ))}
             {frame.hidden.length > 0 && (
@@ -404,7 +433,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
               </button>
             )
           })}
-          {which && door ? <JointBar door={door} group={which} onRefit={refit} /> : <StageBar onRefit={refit} />}
+          {which && door ? <JointBar door={door} group={which} onRefit={refit} /> : <StageBar onRefit={refit} cabinet={data.cabinet !== null} readOnly={readOnly} onFronts={toggleFronts} />}
           {(which || armed || pins.length > 0 || !readOnly) && (
             <div className={armed && !which ? 'hint armed' : 'hint'}>
               <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail : HINT.door}</span>
@@ -419,12 +448,13 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
       )}
       {empty && (
         <div className="stagenote">
-          <p>This piece is empty. Start from a door on the Doors shelf.</p>
-          {!readOnly && (
-            <button className="btn" onClick={() => screen().set({ shelfOpen: true, saveOpen: false, why: null })}>
-              Doors shelf
-            </button>
-          )}
+          <p>This piece is empty. Start from the Doors shelf or the Cases shelf.</p>
+          {!readOnly &&
+            SHELVES.map(([shelf, words]) => (
+              <button key={shelf} className="btn" onClick={() => screen().set({ shelfOpen: true, shelf, saveOpen: false, why: null })}>
+                {words}
+              </button>
+            ))}
         </div>
       )}
       {!loading && !model && error && (

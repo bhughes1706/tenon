@@ -113,7 +113,7 @@ describe('the tray (digest §1.6)', () => {
 
   it('offers the starter hardware when the library can’t be read', async () => {
     await open(pocket(), {}, ({ api }) => api.listLibrary.mockRejectedValue(new Error('The library is not there.')))
-    // The six it started with, then the slides and concealed hinges build 2a added (drawn as the knob).
+    // The six it started with: the slides and concealed hinges build 2a added are placed by fills.
     expect(itemWords()).toEqual([
       ['Pocket door hanger', 'Top edge'],
       ['Flush cup pull', '2″ round'],
@@ -121,10 +121,33 @@ describe('the tray (digest §1.6)', () => {
       ['Butt hinge', '3″'],
       ['Knob', '1¼″'],
       ['Bar pull', '5″'],
-      ['Side-mount slide', 'full extension'],
-      ['Undermount slide', 'full extension'],
-      ['Concealed hinge', 'face frame, 1/2″ overlay'],
-      ['Concealed hinge', 'inset'],
+    ])
+  })
+
+  it('leaves off what a fill places: slides, runners and concealed hinges; butt hinges, pulls, knobs and hangers stay', async () => {
+    const slide = STARTER_HARDWARE.find((t) => t.key === 'slide_under')!
+    const concealed = STARTER_HARDWARE.find((t) => t.key === 'hinge_ff_half')!
+    // A type as build 1 stored it: no what, slide or hinge (they come from its kind).
+    const oldButt = { name: 'Butt hinge, 3″', kind: 'butt_hinge', size: [3, 1, 0.125] } as unknown as HardwareType
+    // Wooden runners: a slide by what it is, whatever figures it has.
+    const runners = { ...type('knob'), name: 'Wooden runners', kind: 'runners', what: 'runners', mount: 'between' } as HardwareType
+    const { api } = await open(pocket(), {
+      library: [
+        shelfItem('lib_hw_slide', slide),
+        shelfItem('lib_hw_old_butt', oldButt),
+        shelfItem('lib_hw_concealed', concealed),
+        shelfItem('lib_hw_runners', runners),
+        shelfItem('lib_hw_bar', type('bar_pull')),
+        shelfItem('lib_hw_hanger', type('pocket_hanger')),
+        shelfItem('lib_hw_knob', type('knob')),
+      ],
+    })
+    expect(api.listLibrary).toHaveBeenCalledWith('hardware')
+    expect(itemWords()).toEqual([
+      ['Butt hinge', '3″'],
+      ['Bar pull', '5″'],
+      ['Pocket door hanger', 'Top edge'],
+      ['Knob', '1¼″'],
     ])
   })
 

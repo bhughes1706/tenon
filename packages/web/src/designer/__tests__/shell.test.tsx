@@ -362,14 +362,18 @@ describe('a piece that will not load', () => {
 })
 
 describe('an empty piece', () => {
-  it('the stage says so and offers the Doors shelf', async () => {
+  it('the stage says so and offers the Doors shelf and the Cases shelf', async () => {
     const { user } = renderScreen(makeEmptyModel('mdl_new', 'Untitled'))
     expect(await within(await screen.findByRole('region', { name: 'The door' })).findByText(
-      'This piece is empty. Start from a door on the Doors shelf.',
+      'This piece is empty. Start from the Doors shelf or the Cases shelf.',
     )).toBeTruthy()
 
     await user.click(within(stage()).getByRole('button', { name: 'Doors shelf' }))
     expect(screenState().shelfOpen).toBe(true)
+    expect(screenState().shelf).toBe('doors')
+    act(() => screenState().set({ shelfOpen: false }))
+    await user.click(within(stage()).getByRole('button', { name: 'Cases shelf' }))
+    expect(screenState()).toMatchObject({ shelfOpen: true, shelf: 'cases' })
   })
 })
 

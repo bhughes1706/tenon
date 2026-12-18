@@ -230,6 +230,14 @@ export function blockBoxesOf(model: Model): Map<string, Box3> {
   return boxes
 }
 
+// The same as a lookup by block (core's BoxOf), for core's hardwareBox: a cabinet's many hinges and
+// pulls are placed from the boxes worked out once for the model, not an evaluation each (build 2a,
+// Task 19). Nothing is worked out until a block's box is asked for.
+export const blockBoxOf =
+  (model: Model) =>
+  (id: string): Box3 | undefined =>
+    blockBoxesOf(model).get(id)
+
 // The boxes evaluateRules gave (its `boxes`), kept for the model it gave with them: an evaluated
 // model evaluates the same again (core's blockBoxes), so its boxes are these.
 export function keepBoxes(model: Model, boxes: Record<string, Box3>): void {

@@ -1,5 +1,6 @@
 // "Save as a new style" (digest §2.10), ported from the approved mockup (M:671-681): a popover
-// under the top bar that saves the open door to the Doors shelf under a name.
+// under the top bar that saves the open door to the Doors shelf under a name, and a cabinet (a piece
+// with a case: build 2a, Task 19) to the Cases shelf.
 //   - It is not an edit: saveToLibrary is a plain request, so there is no undo step and nothing
 //     goes through useCommit.
 //   - The server saves its own copy of the piece, so the save waits for the edits still on their
@@ -15,6 +16,18 @@ import { useModelStore } from '../../lib/modelStore.js'
 import { frac } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
 import { pieceDoor, useDesignerData } from './useDesignerData.js'
+
+// The shelf a piece is saved to, in its words: a door to the Doors shelf, a cabinet to the Cases shelf.
+const DOORS = {
+  shelf: 'doors',
+  title: 'Doors shelf',
+  fine: 'Saves this door as it is now: its numbers, joints and hardware. Doors already made from a style never change when the style does.',
+} as const
+const CASES = {
+  shelf: 'cases',
+  title: 'Cases shelf',
+  fine: 'Saves this cabinet as it is now: its numbers, joints and hardware. Cabinets already made from a style never change when the style does.',
+} as const
 
 // Resolves once no edit is waiting to be posted.
 export function posted(): Promise<void> {
@@ -41,7 +54,8 @@ function SaveForm({ modelId }: { modelId: string }) {
   const data = useDesignerData()
   const { model } = data
   const door = pieceDoor(data) // the piece saved is the whole piece: a cabinet's door picked is not it
-  // "Pocket door, 42 × 80": the door's name and its width and height.
+  const words = data.cabinet ? CASES : DOORS
+  // "Pocket door, 42 × 80": the piece's name and its width and height.
   const [name, setName] = useState(() => {
     const size = door?.size ?? model?.piece?.size
     return model ? model.name + (size ? `, ${frac(size[0]).s} × ${frac(size[1]).s}` : '') : ''
@@ -57,9 +71,9 @@ function SaveForm({ modelId }: { modelId: string }) {
       await posted()
       // Closed, or another piece opened, while the edits were posted: nothing is saved.
       if (!useScreenStore.getState().saveOpen || useModelStore.getState().model?.id !== modelId) return
-      await saveToLibrary({ shelf: 'doors', name: trimmed, model_id: modelId })
+      await saveToLibrary({ shelf: words.shelf, name: trimmed, model_id: modelId })
       screen.set({ saveOpen: false })
-      screen.showToast(`Saved “${trimmed}” to the Doors shelf.`)
+      screen.showToast(`Saved “${trimmed}” to the ${words.title}.`)
     } catch (e) {
       screen.showToast(e instanceof Error ? e.message : String(e))
     } finally {
@@ -69,7 +83,7 @@ function SaveForm({ modelId }: { modelId: string }) {
 
   return (
     <div className="savepop" role="dialog" aria-label="Save as a new style">
-      <label htmlFor="savename">Name on the Doors shelf</label>
+      <label htmlFor="savename">Name on the {words.title}</label>
       <input
         id="savename"
         className="sin"
@@ -82,13 +96,10 @@ function SaveForm({ modelId }: { modelId: string }) {
           void save()
         }}
       />
-      <p className="fine">
-        Saves this door as it is now: its numbers, joints and hardware. Doors already made from a style never change when the
-        style does.
-      </p>
+      <p className="fine">{words.fine}</p>
       <div className="rowbtns">
         <button className="btn primary" onClick={() => void save()}>
-          Save to the Doors shelf
+          Save to the {words.title}
         </button>
         <button className="btn" onClick={() => useScreenStore.getState().set({ saveOpen: false })}>
           Cancel

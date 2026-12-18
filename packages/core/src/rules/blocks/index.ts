@@ -74,7 +74,7 @@ export {
 export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, siblingsToMatch } from './arrange.js'
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
-export { placeDoorOps, extractDoor, doorEntryRefusal, type PlaceInto } from './place.js'
+export { placeDoorOps, extractDoor, doorEntryRefusal, inOrder, type PlaceInto } from './place.js'
 export { makeCabinetOps, setCaseTop, setCaseBack, setCaseBase, setCaseJoint, setFaceFrameJoint, faceFrameJointOf, type CabinetSpec } from './case.js'
 export { setDrawerSlide, setDrawerJoint, setDrawerFront, slideSupportOps, drawerBoxWhy } from './drawer.js'
 export { cabinetWoodOf, setCabinetWood, lockedWoodNote, ALL_LOCKED } from './cabinetWood.js'

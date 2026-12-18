@@ -9,7 +9,8 @@
 //     the face it is let go over; let go anywhere else, nothing happens.
 // Placing is one commit; the new item is picked, so its card shows. A drop the engine refuses (on
 // a panel, on a copy) shows its refusal and disarms. The tray is for doors: a piece that isn't one
-// gets an empty tray.
+// gets an empty tray. It offers what is placed by hand only: slides and concealed hinges are placed by
+// a cabinet's fills (hardwarePlace fillPlaces), so they are left off it.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
@@ -17,7 +18,7 @@ import { STARTER_HARDWARE } from '@tenon/core'
 import type { HardwareType } from '@tenon/core'
 import { listLibrary } from '../../lib/libraryApi.js'
 import { useModelStore } from '../../lib/modelStore.js'
-import { faceOf, placeFromHit, trayNote } from '../model/hardwarePlace.js'
+import { faceOf, fillPlaces, placeFromHit, trayNote } from '../model/hardwarePlace.js'
 import type { FaceHit, HitAt } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
 import type { Armed } from '../screenStore.js'
@@ -44,7 +45,8 @@ const iconOf = (kind: string): string => (Object.hasOwn(ICONS, kind) ? ICONS[kin
 export const armedHint = (t: HardwareType): string =>
   `Click a face of the door to place the ${trayNote(t).name.toLowerCase()}. It snaps to the middle of a stile and to 36″ up.`
 
-// The library's hardware shelf, in its order; the starter hardware if it can't be read.
+// The library's hardware shelf, in its order; the starter hardware if it can't be read. Either way
+// without what a fill places (fillPlaces).
 function useTrayItems(): Armed[] {
   const [items, setItems] = useState<Armed[]>([])
   useEffect(() => {
@@ -54,7 +56,7 @@ function useTrayItems(): Armed[] {
       .then((shelf) => shelf.flatMap((s): Armed[] => (s.hardware_type ? [{ key: s.id, type: s.hardware_type }] : [])))
       .catch(starters)
       .then((found) => {
-        if (!gone) setItems(found)
+        if (!gone) setItems(found.filter((item) => !fillPlaces(item.type)))
       })
     return () => {
       gone = true

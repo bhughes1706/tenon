@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { makeEmptyModel } from '@tenon/core'
-import type { Model } from '@tenon/core'
+import { blockBoxes, buildStarterPieces, builtInSources, evaluateRules, makeEmptyModel, SHOP_DEFAULTS, STARTER_HARDWARE } from '@tenon/core'
+import type { Model, ShopDefaults } from '@tenon/core'
 import { invertOps } from '../../lib/clientOps.js'
-import { fillOps } from '../model/fillOps.js'
-import { change, starter } from './fixtures.js'
+import { readCabinet } from '../model/cabinet.js'
+import { asStarted, fillOps } from '../model/fillOps.js'
+import { cabinet, change, starter } from './fixtures.js'
+import type { CabinetKey } from './fixtures.js'
 
 // Filling an empty piece from a door on the Doors shelf: the batches that make the piece the
 // door, through the engine's own path (validated, then applied), as the server takes them.
@@ -37,7 +39,7 @@ const parts = (m: Model) => ({
 })
 
 // The empty piece filled: the piece batch (when there is one), then the build batch.
-function fill(empty: Model, item: ReturnType<typeof itemOf>) {
+function fill(empty: Model, item: { id: string; name: string; doc: Model }) {
   const { piece, build } = fillOps(empty, item)
   const sized = piece.length > 0 ? change(empty, piece) : empty
   return { sized, build, after: change(sized, build) }
@@ -98,4 +100,92 @@ describe('fillOps: an empty piece made into a door from the shelf', () => {
       expect(parts(change(undone, build))).toEqual(parts(after))
     })
   }
+})
+
+// The five starter cabinets (build 2a, Task 19): a board may be set against an opening (a drawer box
+// against its opening), so each board and opening goes after what it is set against.
+const CABINETS: CabinetKey[] = ['base_drawer_door', 'base_drawers_pair', 'drawer_bank', 'sink_base', 'wall_pair']
+
+describe('fillOps: an empty piece made into a cabinet from the Cases shelf', () => {
+  for (const key of CABINETS) {
+    it(`makes ${key} exactly as starting a new cabinet from it would, and undoes back to empty`, () => {
+      const doc = cabinet(key)
+      const item = { id: `lib_${key}`, name: doc.name, doc }
+      const { sized, build, after } = fill(makeEmptyModel('mdl_blank', 'Untitled'), item)
+      expect(evaluateRules(after).errors).toEqual([])
+      expect(parts(after)).toEqual(parts({ ...doc, piece: doc.piece && { ...doc.piece, from: { library_id: item.id, name: doc.name } } }))
+      const undone = change(after, invertOps(build, sized))
+      expect(undone.boards).toEqual([])
+      expect(undone.blocks).toEqual([])
+      expect(undone.hardware).toEqual([])
+      expect(undone.openings).toEqual([])
+      expect(parts(change(undone, build))).toEqual(parts(after))
+    })
+  }
+
+  it('a door’s boards and openings land in the order they did before', () => {
+    for (const name of STARTERS) {
+      const doc = starter(name)
+      const { build } = fillOps(makeEmptyModel('mdl_blank', 'Untitled'), itemOf(name))
+      const made = build.flatMap((op) => (op.op === 'add_board' ? [op.board.id] : []))
+      const fills = (b: Model['boards'][number]) => b.place?.kind === 'fills'
+      const boards = doc.boards.filter((b) => !b.generated)
+      expect(made, name).toEqual([...boards.filter((b) => !fills(b)), ...boards.filter(fills)].map((b) => b.id))
+      expect(build.flatMap((op) => (op.op === 'add_opening' ? [op.opening.id] : [])), name).toEqual(doc.openings.map((o) => o.id))
+    }
+  })
+})
+
+// A shelf item as a piece starts from it (build 2a, Task 19): a built-in starter built fresh from How I
+// build, as the server builds one (server lib/library.ts freshStarter); anything Brian saved as stored.
+describe('asStarted: a built-in starter is built fresh', () => {
+  const shelfItem = (key: string | null, shelf = 'cases', doc: Model = cabinet('base_drawer_door')) => ({
+    id: 'lib_b18', name: doc.name, shelf, starter_key: key, doc,
+  })
+  const undermount = STARTER_HARDWARE.find((t) => t.key === 'slide_under')!
+  const boxWidth = (m: Model): number => {
+    const cab = readCabinet(m)!
+    const box = blockBoxes(m).get(cab.blocks.find((b) => b.words === 'Drawer box, upper')!.id)!
+    return box.max[0] - box.min[0]
+  }
+
+  it('builds a starter fresh from How I build and the slide it names; the item keeps its id and name', () => {
+    const sources = { ...builtInSources(SHOP_DEFAULTS), slide: undermount }
+    const item = shelfItem('base_drawer_door')
+    const made = asStarted(item, SHOP_DEFAULTS, sources)
+    if ('refusal' in made) throw new Error(made.refusal)
+    expect(made.id).toBe('lib_b18')
+    expect(made.name).toBe(item.name)
+    expect(boxWidth(item.doc)).toBe(14) // stored with the side-mount slide
+    expect(boxWidth(made.doc)).toBe(14.375) // built with the undermount
+    // A door starter too, from How I build's joints.
+    const half: ShopDefaults = { ...SHOP_DEFAULTS, joints: { ...SHOP_DEFAULTS.joints, tenon_len_fraction: 0.5 } }
+    const door = asStarted(shelfItem('three_panel', 'doors', starter('Three-panel door')), half, builtInSources(half))
+    if ('refusal' in door) throw new Error(door.refusal)
+    expect(door.doc.piece!.numbers.find((n) => n.name === 'tenon_len')!.value).toBe(2.5)
+  })
+
+  it('copies an item Brian saved as stored, and one off the Doors and Cases shelves', () => {
+    const mine = shelfItem(null)
+    expect(asStarted(mine, SHOP_DEFAULTS, builtInSources(SHOP_DEFAULTS))).toEqual({ id: mine.id, name: mine.name, doc: mine.doc })
+    const parts = shelfItem('base_drawer_door', 'parts')
+    expect(asStarted(parts, SHOP_DEFAULTS, builtInSources(SHOP_DEFAULTS))).toEqual({ id: parts.id, name: parts.name, doc: parts.doc })
+  })
+
+  it('refuses a starter How I build makes impossible in the server’s words', () => {
+    const long = { ...builtInSources(SHOP_DEFAULTS), slide: { ...undermount, slide: { ...undermount.slide!, lengths: [30] } } }
+    const made = asStarted(shelfItem('base_drawer_door'), SHOP_DEFAULTS, long)
+    expect('refusal' in made && made.refusal).toMatch(/^"Base cabinet, drawer over door" can't be built with How I build as it is: /)
+    expect('refusal' in made && made.refusal).toContain('the shortest is 30″')
+    expect('refusal' in made && made.refusal).not.toMatch(/RULE_|Fix that step|core\/src|\.ts\b/)
+  })
+
+  it('lets anything else through: a fault is not a refusal', () => {
+    expect(() => asStarted(shelfItem('no_such_starter'), SHOP_DEFAULTS, builtInSources(SHOP_DEFAULTS))).toThrow(/There is no starter "no_such_starter"/)
+    // Every starter the shelves seed is one it can build.
+    for (const p of buildStarterPieces()) {
+      const made = asStarted(shelfItem(p.key, p.shelf, p.doc), SHOP_DEFAULTS, builtInSources(SHOP_DEFAULTS))
+      expect('refusal' in made, p.key).toBe(false)
+    }
+  })
 })

@@ -19,7 +19,7 @@
 
 import { findNumber, fitPanel, hardwareBox, localAxisAlong, scopeOfBoard, scopeOfJoint, worldAABB } from '@tenon/core'
 import type { Board, CutlistSpecies, Explain, ExplainTerm, Model, Op, Scope, Vec3 } from '@tenon/core'
-import { closeUpRail, groupOf, groupWord, panelBeside, partNoun } from '../model/door.js'
+import { blockBoxOf, closeUpRail, groupOf, groupWord, panelBeside, partNoun } from '../model/door.js'
 import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { frac, r32 } from '../model/inches.js'
 import { haunchDepth, railEnd } from '../model/joinery.js'
@@ -263,14 +263,19 @@ function boardDims(model: Model, explain: Explain, door: Door | null, b: Board, 
 
 // A piece of hardware: from the door's edge to its centre, on the face it sits on, one per
 // distance it is placed by. The thickness is never measured on the drawing: the screen centres
-// hardware in it (digest §2.4, §2.12). Null when the model has no such hardware.
+// hardware in it (digest §2.4, §2.12). Null when the model has no such hardware. Its box is placed
+// from the block boxes worked out once for the model (door.ts blockBoxOf).
+//   - Brian's own (one he placed from the tray) is his: violet, typed in place, it moves.
+//   - One an opening's fill placed (its `placed_by`: a cabinet door's hinges) is placed by its door's
+//     hinge side and size, and the fill places it again as the door changes: its distances follow,
+//     with nothing to type (build 2a, Task 19; the hardware card says so, HardwareCard PLACED_NOTE).
 function hardwareDims(model: Model, door: Door | null, id: string, offsetOf: (boardId: string) => Vec3): Dim[] | null {
   const p = model.hardware?.find((h) => h.id === id)
   const board = p && model.boards.find((b) => b.id === p.on)
   if (!p || !board) return null
   let hb: ReturnType<typeof hardwareBox>
   try {
-    hb = hardwareBox(model, p)
+    hb = hardwareBox(model, p, blockBoxOf(model))
   } catch {
     return null
   }
@@ -280,6 +285,7 @@ function hardwareDims(model: Model, door: Door | null, id: string, offsetOf: (bo
   const [u, v] = ([0, 1, 2] as const).filter((i) => i !== n)
   const c = plus(hb.center, d)
   const face = c[n] - (sign * hb.size[n]) / 2
+  const placed = (p.placed_by ?? null) !== null // read with its default: a stored placement has none
   const out: Dim[] = []
   for (const [which, A, B] of [['u', u, v], ['v', v, u]] as const) {
     if (A === 2) continue
@@ -293,7 +299,8 @@ function hardwareDims(model: Model, door: Door | null, id: string, offsetOf: (bo
     const off: Vec3 = [0, 0, 0]
     off[B] = c[B] - (box.min[B] + box.max[B]) / 2 >= 0 ? 1 : -1
     const title = `From the ${DOOR_EDGE[A][o.from]}`
-    out.push(dimOf(`hw-${which}`, p1, p2, off, 0, { kind: 'yours', value: o.dist, title }, { editHw: { id, axis: which } }))
+    if (placed) out.push(dimOf(`hw-${which}`, p1, p2, off, 0, follows(o.dist, title, null)))
+    else out.push(dimOf(`hw-${which}`, p1, p2, off, 0, { kind: 'yours', value: o.dist, title }, { editHw: { id, axis: which } }))
   }
   return out
 }

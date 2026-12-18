@@ -17,7 +17,7 @@
 
 import { hardwareBox, worldOBB } from '@tenon/core'
 import type { Board, Model, Vec3 } from '@tenon/core'
-import { groupOf } from '../model/door.js'
+import { blockBoxOf, groupOf } from '../model/door.js'
 import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { boardEnds, haunchDepth } from '../model/joinery.js'
 import type { BoardEnd, RailEnd } from '../model/joinery.js'
@@ -43,8 +43,8 @@ export const HIDDEN_LINE = { stroke: '#56606B', width: 1.4, dash: '5 4' } as con
 
 export interface DoorDrawOpts {
   apart: boolean
-  // what is picked (screenStore Pick): the drawing marks a picked part or piece of hardware; a block
-  // or an opening picked marks nothing
+  // what is picked (screenStore Pick): the drawing marks a picked part or piece of hardware, and a
+  // cabinet's opening its outline (cabinetScene); a block picked marks nothing
   pick: { part?: string; hw?: string; block?: string; opening?: { block: string; section: string } } | null
   hoverPart: string | null // a face's part: a board id, or hwPart(id) for hardware
   lit: Set<string> // the parts a hovered number or cut row lights
@@ -100,13 +100,22 @@ export function markDrop(faces: Face[], drop: DoorDrawOpts['dropFace']): Face[] 
 // ── Hardware ────────────────────────────────────────────────────────────────
 
 // Every piece of hardware at the engine's box, moved as the board it sits on was moved. One the
-// engine can't place (its board is gone) is left out.
-export function hardwareShapes(model: Model, o: DoorDrawOpts, offsetOf: (boardId: string) => Vec3): Shape[] {
+// engine can't place (its board is gone) is left out, and so is one on a board `shows` leaves out (a
+// cabinet's hidden fronts). Each box is placed from the block boxes worked out once for the model
+// (door.ts blockBoxOf): a cabinet's many hinges are not an evaluation each.
+export function hardwareShapes(
+  model: Model,
+  o: DoorDrawOpts,
+  offsetOf: (boardId: string) => Vec3,
+  shows: (boardId: string) => boolean = () => true,
+): Shape[] {
   const out: Shape[] = []
+  const boxOf = blockBoxOf(model)
   for (const p of model.hardware ?? []) {
+    if (!shows(p.on)) continue
     let hb: ReturnType<typeof hardwareBox>
     try {
-      hb = hardwareBox(model, p)
+      hb = hardwareBox(model, p, boxOf)
     } catch {
       continue
     }
@@ -316,6 +325,19 @@ function facingEdges(t: Box, c: Cam): [Vec3, Vec3][] {
 // ── The door ────────────────────────────────────────────────────────────────
 
 export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing {
+  const { drawing, offset } = doorParts(model, door, o)
+  drawing.shapes.push(...hardwareShapes(model, o, (boardId) => {
+    const p = door.partById[boardId]
+    return p ? offset(p) : ZERO
+  }))
+  return drawing
+}
+
+// A door's own parts, as drawDoor draws them, without the piece's hardware: a cabinet draws each of its
+// doors this way, and its hardware once (cabinetScene).
+export const drawDoorParts = (model: Model, door: Door, o: DoorDrawOpts): DoorDrawing => doorParts(model, door, o).drawing
+
+function doorParts(model: Model, door: Door, o: DoorDrawOpts): { drawing: DoorDrawing; offset: (p: DoorPart) => Vec3 } {
   const body = bodies(model, door)
   const offset = apartOffsets(model, door, o.apart)
   const drawn = new Map<string, Box>()
@@ -356,11 +378,6 @@ export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing
     }
   }
 
-  shapes.push(...hardwareShapes(model, o, (boardId) => {
-    const p = door.partById[boardId]
-    return p ? offset(p) : ZERO
-  }))
-
   const badges: DoorDrawing['badges'] = []
   for (const p of door.parts) {
     const note = (door.partById[p.source] ?? p).board.shape_note // a copy or mirror shows its source's
@@ -369,5 +386,5 @@ export function drawDoor(model: Model, door: Door, o: DoorDrawOpts): DoorDrawing
     badges.push({ part: p.id, at: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.max[2]], text: `Shaped later: ${note}` })
   }
 
-  return { shapes, hidden: hiddenTenons(model, door, o, drawn), decals, badges }
+  return { drawing: { shapes, hidden: hiddenTenons(model, door, o, drawn), decals, badges }, offset }
 }

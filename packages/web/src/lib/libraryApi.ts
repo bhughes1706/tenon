@@ -13,6 +13,9 @@ export interface LibraryItem {
   thumbnail: string | null
   created_at: string | null
   updated_at: string | null
+  // The key of the built-in starter this item is, or null for one he saved (or saved over): a piece
+  // started from a starter is built fresh from How I build (server lib/library.ts freshStarter).
+  starter_key?: string | null
 }
 
 // What a shelf listing carries: no piece docs (getLibraryItem has them), but a hardware item's
@@ -24,6 +27,7 @@ export interface LibrarySummary {
   thumbnail: string | null
   created_at: string | null
   updated_at: string | null
+  starter_key?: string | null
   hardware_type?: HardwareType
 }
 

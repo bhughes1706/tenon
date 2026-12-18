@@ -1,7 +1,7 @@
 // The top bar (digest §1.1): the brand, the door's name for screen readers, the job and its doors
-// as tabs, where the piece is saved, then Undo, Redo, the Doors shelf, "Save as a new style" and
-// the piece's menu (rename, job, delete, the classic designer). Read-only (a phone), it leaves off
-// those last five, as each changes the piece, the job or the shelf (spec §5.5 "No editing").
+// as tabs, where the piece is saved, then Undo, Redo, the Doors shelf, the Cases shelf, "Save as a new
+// style" and the piece's menu (rename, job, delete, the classic designer). Read-only (a phone), it
+// leaves off those last six, as each changes the piece, the job or a shelf (spec §5.5 "No editing").
 // The brand and the job are the ways out of the designer, on a phone too (an installed app has no
 // back button): the brand links to the jobs board, the job's name to the job's page. With no
 // model (loading, or a piece that would not load) there is no save line: the stage says why.
@@ -15,7 +15,7 @@ import { ModelMenu } from '../../ui/ModelMenu.js'
 import { useScreenStore } from '../screenStore.js'
 
 // The job the piece is in, fetched again when the piece changes (a door started from the shelf is
-// a new tab). The last answer stays while the next is on its way. The Doors shelf names the job too.
+// a new tab). The last answer stays while the next is on its way. The shelves name the job too.
 export function useJob(jobId: string | null, modelId: string | null): JobDetail | null {
   const [job, setJob] = useState<JobDetail | null>(null)
   useEffect(() => {
@@ -103,8 +103,11 @@ export function TopBar({ readOnly }: { readOnly: boolean }) {
             </svg>
             Redo
           </button>
-          <button className="tb" onClick={() => screen().set({ shelfOpen: true, saveOpen: false, why: null })}>
+          <button className="tb" onClick={() => screen().set({ shelfOpen: true, shelf: 'doors', saveOpen: false, why: null })}>
             Doors shelf
+          </button>
+          <button className="tb" onClick={() => screen().set({ shelfOpen: true, shelf: 'cases', saveOpen: false, why: null })}>
+            Cases shelf
           </button>
           <button className="tb" onClick={() => screen().set({ saveOpen: !screen().saveOpen, shelfOpen: false })}>
             Save as a new style

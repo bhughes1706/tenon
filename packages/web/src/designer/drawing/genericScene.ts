@@ -1,10 +1,11 @@
 // Any model as plain boards (Review Focus 1): a v1 model of free boards, a piece that isn't a
 // door, a door turned on its side. Each board is drawn as the engine places it, a box at its
 // worldOBB corners (turned however it is turned), with its hardware. Nothing is pulled apart and
-// nothing is hidden. Pure: no React.
+// nothing is hidden. A cabinet's boards that are not a door's are drawn the same way (boardShape,
+// cabinetScene). Pure: no React.
 
 import { worldOBB } from '@tenon/core'
-import type { Model, OBB, Vec3 } from '@tenon/core'
+import type { Board, Model, OBB, Vec3 } from '@tenon/core'
 import { hardwareShapes, markDrop, paint, woodRgb } from './doorScene.js'
 import type { DoorDrawing, DoorDrawOpts } from './doorScene.js'
 import { nearestAxis } from './projection.js'
@@ -38,13 +39,16 @@ function obbFaces({ center, axes, halfExtents: h }: OBB, part: string): Face[] {
   return faces
 }
 
+// One board as the engine places it.
+export const boardShape = (b: Board, o: DoorDrawOpts): Shape => ({
+  id: b.id,
+  kind: 'part',
+  faces: markDrop(obbFaces(worldOBB(b), b.id), o.dropFace),
+  ...paint(woodRgb(b.species), { part: b.id }, o),
+})
+
 export function drawGeneric(model: Model, o: DoorDrawOpts): DoorDrawing {
-  const shapes: Shape[] = model.boards.map((b) => ({
-    id: b.id,
-    kind: 'part',
-    faces: markDrop(obbFaces(worldOBB(b), b.id), o.dropFace),
-    ...paint(woodRgb(b.species), { part: b.id }, o),
-  }))
+  const shapes: Shape[] = model.boards.map((b) => boardShape(b, o))
   shapes.push(...hardwareShapes(model, o, () => [0, 0, 0]))
   return { shapes, hidden: [], decals: [], badges: [] }
 }

@@ -26,6 +26,7 @@ import { alignedExtent, eulerXYZToMat3, isAxisAligned, localAxisAlong, worldAABB
 import { jointLayout, type MTLayoutSummary } from '../geometry/jointLayout.js'
 import { fmtInches } from '../cutlist/format.js'
 import type { Box3 } from './boxRules.js'
+import type { BoxOf } from './anchors.js'
 import { boxesOf } from './blockBoxes.js'
 import { blockBoards } from './blocks/tree.js'
 import type { HardwarePlacement, HardwareType, HingeSpec, SlideSpec } from './schema.js'
@@ -73,12 +74,12 @@ function extentOf(board: Board, axis: Axis): Span {
 
 // The block that names a board, with its box, when its box is one of its own (a block whose box is the
 // piece's, and a part no block names, are measured from the piece's): undefined for those, and for a
-// box the rules couldn't work out. The boxes are worked out the first time one is asked for.
+// box the rules couldn't work out. The boxes are `boxOf`'s, else worked out the first time one is
+// asked for.
 type Owner = { name: string; box: Box3 }
 type OwnerOf = (board: string) => Owner | undefined
 
-function ownerOf(model: Model): OwnerOf {
-  const boxOf = boxesOf(model)
+function ownerOf(model: Model, boxOf: BoxOf = boxesOf(model)): OwnerOf {
   const blocks = model.blocks ?? []
   return (id) => {
     const block = blocks.find((b) => blockBoards(b).includes(id))
@@ -97,8 +98,11 @@ function reference(model: Model, board: Board, axis: Axis, owner: Owner | undefi
 const along = (r: Span, o: HardwarePlacement['u']): number => (o.from === 'min' ? r.min + o.dist : r.max - o.dist)
 
 // The box an item fills, in world coordinates. Throws when the board it sits on isn't in the
-// model (validateOps refuses that, so it only happens to a model edited by hand).
-export const hardwareBox = (model: Model, p: HardwarePlacement): HardwareBox => boxOfItem(model, p, ownerOf(model))
+// model (validateOps refuses that, so it only happens to a model edited by hand). `boxOf`: the model's
+// block boxes, from a caller that has them already (the screen, drawing a cabinet's many hinges and
+// pulls, keeps them per model); left out, they are worked out (an evaluation) when one is needed.
+export const hardwareBox = (model: Model, p: HardwarePlacement, boxOf?: BoxOf): HardwareBox =>
+  boxOfItem(model, p, ownerOf(model, boxOf))
 
 // hardwareBox, with the block boxes of a caller placing many items (hardwareWarnings) worked out once.
 function boxOfItem(model: Model, p: HardwarePlacement, owners: OwnerOf): HardwareBox {

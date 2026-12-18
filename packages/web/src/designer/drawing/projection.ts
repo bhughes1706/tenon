@@ -40,6 +40,9 @@ export const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2
 //     fill, so the seams between cells don't show, and draws these in the shape's stroke.
 //   - cut: a section face, where the close-up cuts a part off or in half. The stage fills it
 //     with the shape's colour × 1.05 and hatches it as the shape's `hatch` says.
+//
+// A cabinet's opening drawn as a faint outline (cabinetScene) names no part (`part` is ''): its face
+// carries `opening`, "<block>:<section>", which a click picks.
 export interface Face {
   pts: Vec3[]
   n: Vec3
@@ -49,6 +52,7 @@ export interface Face {
   fill?: string
   edges?: [Vec3, Vec3][]
   cut?: boolean
+  opening?: string
 }
 
 // A solid drawn in one colour and outline: a part, a tenon, a loose tenon, hardware, or (in the
@@ -58,7 +62,7 @@ export interface Face {
 // glass: every face is filled in it, unshaded, at `fillOpacity`; the outline is still the shape's.
 export interface Shape {
   id: string
-  kind: 'part' | 'hw' | 'tenon' | 'loose' | 'cut' | 'gap'
+  kind: 'part' | 'hw' | 'tenon' | 'loose' | 'cut' | 'gap' | 'opening'
   faces: Face[]
   rgb: RGB
   stroke: string

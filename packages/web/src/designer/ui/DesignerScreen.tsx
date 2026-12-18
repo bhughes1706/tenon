@@ -1,7 +1,7 @@
 // The drawing-first designer screen at /designer/:modelId (digest §1): the top bar over three
 // columns (your numbers, the drawing, the picked part and the cut list) over the hardware tray.
 // One column at 1100px and below, the drawing first. On a phone (useIsMobile) the screen only
-// reads the piece: no numbers column, tray, save popover or Doors shelf, and the rest is told
+// reads the piece: no numbers column, tray, save popover or shelves, and the rest is told
 // `readOnly`, so it offers nothing that changes the piece (spec §5.5). Later parts of the build
 // fill the slots.
 // The screen's one Escape handler is here (§2.14); the rest of the screen only sets state. The
@@ -28,10 +28,10 @@ import { useScreenStore } from '../screenStore.js'
 import { Card } from './Card.js'
 import { ChangeStrip } from './ChangeStrip.js'
 import { CutPanel } from './CutPanel.js'
-import { DoorsShelf } from './DoorsShelf.js'
 import { HardwareTray } from './HardwareTray.js'
 import { NumbersColumn, rowKeys } from './NumbersColumn.js'
 import { SaveStyle } from './SaveStyle.js'
+import { OpenShelf } from './Shelf.js'
 import { Stage } from './Stage.js'
 import { Toast } from './Toast.js'
 import { TopBar } from './TopBar.js'
@@ -67,7 +67,7 @@ export function DesignerScreen() {
 
   // A screen that turns read-only (a phone turned from landscape to portrait) drops what was
   // being changed: an input, armed hardware, the note editor, a refusal and its fix, the save
-  // popover and the Doors shelf.
+  // popover and the open shelf.
   useEffect(() => {
     if (!readOnly) return
     dismissRefusals()
@@ -88,7 +88,7 @@ export function DesignerScreen() {
       </div>
       {!readOnly && <HardwareTray hitAt={hitAt} />}
       {!readOnly && <SaveStyle />}
-      {!readOnly && <DoorsShelf />}
+      {!readOnly && <OpenShelf />}
       <Toast />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} ctx={ctx} />
     </div>
@@ -96,7 +96,7 @@ export function DesignerScreen() {
 }
 
 // Escape closes one thing, the first of these that is open (digest §2.14): the why popover, the
-// refusal, the save popover, the Doors shelf, the hardware armed to place, the note editor, the
+// refusal, the save popover, the open shelf, the hardware armed to place, the note editor, the
 // close-up. With nothing open the key is left alone. An input being typed in cancels itself and
 // keeps the key (InlineInch); so does anything that took it first (a menu closing).
 function escapeOne(): boolean {

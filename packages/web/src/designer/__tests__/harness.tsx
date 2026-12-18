@@ -133,21 +133,26 @@ class FakeEventSource {
   }
 }
 
-// ── The library the server seeds: the three starter doors and the starter hardware ────────────
+// ── The library the server seeds: the starter doors and cabinets, and the starter hardware ─────
 
 const STAMP = '2026-12-15T00:00:00.000Z'
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
 
+// The starters, built once for the test file (each test's server gets its own copy): the nine doors
+// and five cabinets, from How I build's defaults, each with its starter_key, as the server seeds them.
+let seeded: LibraryItem[] | null = null
 function starterItems(): LibraryItem[] {
-  // The doors only, as the server seeds them (the Cases shelf comes with Task 15).
-  const doors = buildStarterPieces().filter((p) => p.shelf === 'doors').map(({ shelf, name, doc }) => ({
-    id: `lib_${slug(name)}`, shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP,
-  }))
-  // By key: the two concealed hinges share a kind.
-  const hardware = STARTER_HARDWARE.map((type) => ({
-    id: `lib_hw_${type.key ?? type.kind}`, shelf: 'hardware', name: type.name, doc: type, thumbnail: null, created_at: STAMP, updated_at: STAMP,
-  }))
-  return [...doors, ...hardware]
+  seeded ??= [
+    ...buildStarterPieces().map(({ shelf, key, name, doc }) => ({
+      id: `lib_${slug(name)}`, shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP, starter_key: key,
+    })),
+    // By key: the two concealed hinges share a kind.
+    ...STARTER_HARDWARE.map((type) => ({
+      id: `lib_hw_${type.key ?? type.kind}`, shelf: 'hardware', name: type.name, doc: type, thumbnail: null, created_at: STAMP, updated_at: STAMP,
+      starter_key: type.key ?? null,
+    })),
+  ]
+  return clone(seeded)
 }
 
 const summaryOf = ({ doc, ...item }: LibraryItem): LibrarySummary =>
@@ -248,7 +253,8 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
     }),
     saveToLibrary: vi.fn(async ({ shelf, name, model_id, replace_id }) => {
       const doc = clone(docOf(model_id))
-      const item: LibraryItem = { id: replace_id ?? makeLibraryId(), shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP }
+      // Whatever he saves is his own: no built-in starter, and one saved over is no longer one.
+      const item: LibraryItem = { id: replace_id ?? makeLibraryId(), shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP, starter_key: null }
       items.set(item.id, item)
       const at = listing.findIndex((i) => i.id === item.id)
       if (at >= 0) listing[at] = summaryOf(item)

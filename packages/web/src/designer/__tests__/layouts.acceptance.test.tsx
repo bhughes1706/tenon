@@ -21,7 +21,7 @@ import { renderScreen } from './harness.js'
 type User = ReturnType<typeof renderScreen>['user']
 type Harness = ReturnType<typeof renderScreen>
 
-const START = 'Start from this door' // on an empty piece (DoorsShelf)
+const START = 'Start from this door' // on an empty piece (the Doors shelf, Shelf.tsx)
 
 const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()

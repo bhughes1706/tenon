@@ -15,12 +15,12 @@
 // The engine owns the rest: the box an item fills (hardwareBox), whether it may go there
 // (validateOps, whose first refusal is shown as it is) and the warnings about it.
 
-import { hardwareBox, makeHardwarePlacementId, validateOps, worldAABB, worldOBB } from '@tenon/core'
+import { hardwareBox, makeHardwarePlacementId, validateOps, whatOf, worldAABB, worldOBB } from '@tenon/core'
 import type { Board, HardwarePlacement, HardwareType, Model, Op, Vec3 } from '@tenon/core'
 import { apartOffsets } from '../drawing/doorScene.js'
 import { boundsOf, nearestAxis } from '../drawing/projection.js'
 import type { Cam, Projected, Shape } from '../drawing/projection.js'
-import { blockBoxesOf } from './door.js'
+import { blockBoxOf, blockBoxesOf } from './door.js'
 import type { Door } from './door.js'
 import { inT } from './inches.js'
 
@@ -175,7 +175,7 @@ export function placeFromHit(model: Model, door: Door | null, hit: FaceHit, type
 // it sat on is gone.
 export function hardwareFacing(model: Model, p: HardwarePlacement): { axis: Axis; sign: 1 | -1 } | null {
   try {
-    return nearestAxis(hardwareBox(model, p).normal)
+    return nearestAxis(hardwareBox(model, p, blockBoxOf(model)).normal)
   } catch {
     return null
   }
@@ -249,6 +249,15 @@ export function hardwareDistanceOps(model: Model, placementId: string, axis: 'u'
 }
 
 // ── The tray ────────────────────────────────────────────────────────────────
+
+// Whether a hardware type is one a fill places, never the tray (build 2a): a slide (wooden runners
+// too), which a drawer is hung on, or a hinge with a concealed hinge's figures, which a door's opening
+// hangs. Butt hinges, pulls, knobs and hangers are the tray's. Read as a stored type may be: one build
+// 1 stored has no `what`, `slide` or `hinge` (whatOf takes what it is from its kind).
+export function fillPlaces(t: HardwareType): boolean {
+  const what = whatOf(t)
+  return what === 'slide' || what === 'runners' || (t.slide ?? null) !== null || (t.hinge ?? null) !== null
+}
 
 // A tray item's two lines (digest §1.6): the name up to its comma, then what follows it ("Flush
 // cup pull" + "2″ round"), or where it goes on a door ("Top edge"). `round`: drawn round.

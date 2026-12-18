@@ -6,7 +6,7 @@ import { useIsMobile } from '../../lib/useIsMobile.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { numberOps } from '../model/doorOps.js'
 import { useScreenStore } from '../screenStore.js'
-import { change, starter } from './fixtures.js'
+import { cabinet, change, starter } from './fixtures.js'
 import { renderScreen } from './harness.js'
 
 // The designer on a phone (spec §5.5 "Phone"): the drawing, then the picked part's card and the
@@ -161,12 +161,26 @@ describe('the designer on a phone', () => {
     expect(store().commit.kind).toBe('edit')
   })
 
-  it('an empty piece keeps its sentence, with no Doors shelf to start a door from', async () => {
+  it('an empty piece keeps its sentence, with no Doors shelf or Cases shelf to start from', async () => {
     renderScreen(makeEmptyModel('mdl_new', 'Untitled'))
     await screen.findByRole('heading', { level: 1, name: 'Untitled' }, { timeout: 5000 })
     await waitFor(() => expect(store().loading).toBe(false))
-    expect(within(stage()).getByText('This piece is empty. Start from a door on the Doors shelf.')).toBeTruthy()
+    expect(within(stage()).getByText('This piece is empty. Start from the Doors shelf or the Cases shelf.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Doors shelf' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cases shelf' })).toBeNull()
+  })
+
+  it('a cabinet has no fronts to hide on a phone: it is drawn whole', async () => {
+    const b18 = cabinet('base_drawer_door')
+    renderScreen(b18)
+    await screen.findByRole('heading', { level: 1, name: b18.name }, { timeout: 5000 })
+    await waitFor(() => expect(store().loading).toBe(false))
+    await waitFor(() => expect(stage().querySelectorAll('path[data-part]').length).toBeGreaterThan(0))
+    expect(within(stage()).queryByRole('button', { name: 'Hide the fronts' })).toBeNull()
+    expect(within(stage()).queryByRole('button', { name: 'Show the fronts' })).toBeNull()
+    const drawn = new Set([...stage().querySelectorAll('path[data-part]')].map((p) => p.getAttribute('data-part')))
+    for (const b of b18.boards) expect(drawn.has(b.id), b.id).toBe(true)
+    expect(within(banner()).queryByRole('button', { name: 'Cases shelf' })).toBeNull()
   })
 
   it('the hints about changing the door are left off; the ones about turning and close-ups stay', async () => {

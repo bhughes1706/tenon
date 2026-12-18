@@ -13,7 +13,8 @@
 //   - a section face (`cut`) is filled with the shape's colour × 1.05 and hatched as the shape's
 //     `hatch` says, in its colour × 0.66;
 //   - then the decals on that face, so the shapes drawn after cover them too.
-// Every path of a face carries the face's part, axis and sign, for picking and for hardware drops.
+// Every path of a face carries the face's part, axis and sign, for picking and for hardware drops;
+// an opening's outline carries its opening, for picking it.
 
 import type { Vec3 } from '@tenon/core'
 import { hatchPath } from './jointScene.js'
@@ -29,6 +30,7 @@ export interface StagePath {
   part: string
   axis: number
   sign: number
+  opening?: string // a cabinet's opening drawn as an outline: "<block>:<section>"
 }
 
 const CUT_TONE = 1.05 // a section face, of its shape's colour
@@ -59,7 +61,7 @@ export function stagePaths(ordered: Shape[], decals: Shape[], c: Cam, pr: Projec
   const out: StagePath[] = []
   // One face of a shape (a part, or a decal on one), as the paths it draws.
   const draw = (sh: Shape, f: Face) => {
-    const tag = { part: f.part, axis: f.axis, sign: f.sign }
+    const tag = { part: f.part, axis: f.axis, sign: f.sign, ...(f.opening !== undefined ? { opening: f.opening } : {}) }
     if (f.pts.length === 2) {
       out.push({ d: segPath([[f.pts[0], f.pts[1]]], c, pr), fill: 'none', stroke: sh.stroke, sw: sh.strokeW, ...tag })
       return

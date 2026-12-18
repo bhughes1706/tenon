@@ -340,7 +340,7 @@ describe('an empty piece started from a door on the shelf', () => {
   const FILL = 'Start from this door'
   const blank = () => makeEmptyModel('mdl_blank', 'Untitled')
   const stage = () => screen.getByRole('region', { name: 'The door' })
-  const EMPTY_NOTE = 'This piece is empty. Start from a door on the Doors shelf.'
+  const EMPTY_NOTE = 'This piece is empty. Start from the Doors shelf or the Cases shelf.'
 
   async function openEmptyShelf(h: Awaited<ReturnType<typeof open>>) {
     await h.user.click(within(stage()).getByRole('button', { name: 'Doors shelf' }))
