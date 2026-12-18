@@ -9,22 +9,25 @@
 // The box's numbers are its own (D5): How I build's box (`shop.drawers`), and the slide's clearances
 // (source `block`). Its parts are set against its box (D4): a Box front across its front end (none
 // for an integral front, whose board the sides join instead); the Left and Right sides along it; the
-// Bottom in grooves in the sides and the front, bottom_up off the box's lower edge; the Back on the
-// bottom, in dadoes back_in from the sides' rear ends (or at their ends, for the other joints).
+// Bottom in grooves in the sides and the front, bottom_up off the box's lower edge; the Back in
+// dadoes back_in from the sides' rear ends, on the bottom, or, for the other joints, across the sides'
+// rear ends, the box's full height, the sides set against its front face (so each joint's hidden
+// length makes them as long as it calls for) and the bottom in a groove in it too (boxLayout).
 //
 // What stands behind each side of the opening carries the slide: a case side behind a stile, a case
 // partition behind a mullion (one whose x extent lies within the mullion's, ½″ either way, and spans
 // the drawer's height). A Slide spacer (the box's) fills the gap from that part's face to the opening's
 // edge, when there is more than 1/32″ of it. A mullion with nothing behind it has a Slide support
-// behind it instead: a case part (case.parts.supports), 3″ tall on the drawer's middle, from the Back
-// to the face frame. withNames (names.ts) brings both into line with the drawers and what stands
+// behind it instead: a case part (case.parts.supports), 3″ tall, from the Back to the face frame.
+// Each backs the slide's mounting line (mountOf): the box's middle for a side-mount slide, the
+// runners' middle for wooden runners. withNames (names.ts) brings both into line with the drawers and what stands
 // behind them after every edit (drawerWork), so a partition put in or taken out, a new mullion or a
 // resize leaves each drawer the spacers and supports it calls for. A drawer on wooden runners rides
 // on two Runners under its sides.
 //
 // The edits: a drawer made in an opening (setOpeningFill, through drawerIn), its slide changed
 // (setDrawerSlide), one end's joint changed (setDrawerJoint), its front changed (setDrawerFront); each
-// one batch ending with withNames. Its fill hooks (registered at the end) make a new section's drawer
+// one batch ending with withNames. A new front keeps the box, and its parts as they stand. Its fill hooks (registered at the end) make a new section's drawer
 // like a kept one, take one out, and move one to a new opening.
 
 import type { Board } from '../../board.js'
@@ -54,6 +57,7 @@ import { hooksOf, onFrame, openBlock, type Laid } from './kits.js'
 import { withNames } from './names.js'
 import {
   canon,
+  clearBlocksOps,
   clearFillOps,
   keptFitNumbers,
   keptNumbers,
@@ -242,13 +246,13 @@ function behindEdge(
 }
 
 // A spacer's placement: against the opening's edge, running out from it (its thickness the gap,
-// which drawerWork keeps in line), 2″ tall on box `blk`'s middle, from the box's back end to the
-// case's front. It is set against nothing the drawer can outlive, so the part behind it can change or
-// go (a partition taken out) and the spacers follow after.
-const spacerPlace = (edge: Edge, opening: string, blk: string, caseId: string): Placement => ({
+// which drawerWork keeps in line), 2″ tall on the slide's mounting line (`y`, mountOf), from box
+// `blk`'s back end to the case's front. It is set against nothing the drawer can outlive, so the part
+// behind it can change or go (a partition taken out) and the spacers follow after.
+const spacerPlace = (edge: Edge, opening: string, y: AxisRule, blk: string, caseId: string): Placement => ({
   kind: 'axes',
   x: edge === 'left' ? at('max', face(opening, 'min')) : at('min', face(opening, 'max')),
-  y: at('mid', face(blk, 'mid')),
+  y,
   z: span(face(blk, 'min'), face(caseId, 'max')),
 })
 
@@ -294,6 +298,67 @@ function slabIn(ops: Op[], id: string): string | null {
   return null
 }
 
+// The ids of a box and its parts, and the board its front end is: its Box front, or an integral
+// front's board.
+type BoxIds = { blk: string; sideL: string; sideR: string; bottom: string; back: string; end: string }
+// A part's placement and the links it follows.
+type PartAt = { place: Placement; links: Record<string, string> }
+
+// Where the back, the sides and the bottom go for the back's joint (D4):
+//   - a dado: the back in dadoes back_in from the box's back end, between the sides, standing on the
+//     bottom, which runs back under it to its back face; the sides from the box's back end;
+//   - the others (through or box joints, a rabbet): the back across the sides' rear ends, the box's
+//     full height, with the bottom in a groove in it too; the sides from its front face, so the
+//     hidden length their joint gives (hidden.ts) makes each as long as that joint calls for: the
+//     back's thickness for a box joint or through dovetails, a rabbet's depth. (A back standing on the
+//     bottom here would read the bottom, which reads the sides, which read the back: a cycle.)
+// `v`: the box's groove depth, the back's inset and the bottom's height, as they stand.
+function boxLayout(k: BoxIds, dadoBack: boolean, v: { dado: number; backIn: number; up: number }): { back: PartAt; side: PartAt; bottom: PartAt } {
+  const { blk, sideL, sideR, bottom, back, end } = k
+  const from = dadoBack ? face(blk, 'min') : face(back, 'max')
+  const inBy = dadoBack && v.backIn > 0 ? v.backIn : 0
+  return {
+    back: dadoBack
+      ? {
+          place: { kind: 'axes', x: span(face(sideL, 'max'), face(sideR, 'min')), y: span(face(bottom, 'max'), face(blk, 'max')), z: at('min', face(blk, 'min'), inBy) },
+          links: { 'dims.t': 'box_t', 'place.z.offset': 'back_in' },
+        }
+      : { place: { kind: 'axes', x: through(blk), y: through(blk), z: at('min', face(blk, 'min')) }, links: { 'dims.t': 'box_t' } },
+    side: { place: { kind: 'axes', x: at('min', face(blk, 'min')), y: through(blk), z: span(from, face(end, 'min')) }, links: { 'dims.t': 'box_t' } },
+    bottom: {
+      place: {
+        kind: 'axes',
+        x: { rule: 'span', from: face(sideL, 'max'), to: face(sideR, 'min'), extend: [v.dado, v.dado] },
+        y: at('min', face(blk, 'min'), v.up),
+        z: { rule: 'span', from, to: face(end, 'min'), extend: [inBy > 0 ? -inBy : 0, 0] },
+      },
+      links: {
+        'dims.t': 'bottom_t',
+        'place.x.extend.0': 'box_dado_d',
+        'place.x.extend.1': 'box_dado_d',
+        'place.y.offset': 'bottom_up',
+        ...(dadoBack ? { 'place.z.extend.0': '-back_in' } : {}),
+      },
+    },
+  }
+}
+
+// The grooves the bottom sits in: in both sides and the front end, and in a back across the sides'
+// ends. A front's board is the front block's, whose numbers the groove's depth can't follow.
+const bottomGrooves = (k: BoxIds, dadoBack: boolean, slab: string | null, dado: number, ids: IdMaker): JointInput[] =>
+  [k.sideL, k.sideR, k.end, ...(dadoBack ? [] : [k.back])].map((a) => housing(ids('jnt_'), a, k.bottom, dado, a !== slab))
+
+// A Box front across the box's front end.
+const boxFrontBoard = (id: string, blk: string, species: string, w: number, h: number, t: number): BoardInput =>
+  boardInput({
+    id,
+    name: 'Box front',
+    species,
+    dims: size(w, h, t),
+    place: { kind: 'axes', x: through(blk), y: through(blk), z: at('max', face(blk, 'max')) },
+    links: { 'dims.t': 'box_t' },
+  })
+
 // A drawer in the opening `opening` of face frame `ff`, its section's words `words`: its front
 // (placeFrontBlock), its box and the box's numbers, its parts, its joints, one batch; and the fill that
 // holds them. Its spacers are withNames's (drawerWork), as the parts behind the opening call for.
@@ -337,29 +402,10 @@ function makeDrawer(
     z: { rule: 'longest', mine: 'max', to: face(front.block, integral ? 'max' : 'min'), room_to: backFace(c), clear: { n: 'back_clear' }, lengths },
   }
 
-  const parts: BoardInput[] = []
-  if (boxFront) {
-    parts.push(
-      boardInput({
-        id: boxFront,
-        name: 'Box front',
-        species: make.stock,
-        dims: size(boxW, boxH, t),
-        place: { kind: 'axes', x: through(blk), y: through(blk), z: at('max', face(blk, 'max')) },
-        links: { 'dims.t': 'box_t' },
-      }),
-    )
-  }
-  parts.push(
-    boardInput({
-      id: sideL,
-      name: 'Left side',
-      species: make.stock,
-      dims: size(depth, boxH, t),
-      transform: turned(END_ON),
-      place: { kind: 'axes', x: at('min', face(blk, 'min')), y: through(blk), z: span(face(blk, 'min'), face(end, 'min')) },
-      links: { 'dims.t': 'box_t' },
-    }),
+  const k: BoxIds = { blk, sideL, sideR, bottom, back, end }
+  const at_ = boxLayout(k, dadoBack, { dado, backIn, up })
+  const sides: BoardInput[] = [
+    boardInput({ id: sideL, name: 'Left side', species: make.stock, dims: size(depth, boxH, t), transform: turned(END_ON), ...at_.side }),
     boardInput({
       id: sideR,
       name: 'Right side',
@@ -368,45 +414,35 @@ function makeDrawer(
       transform: turned(END_ON),
       place: { kind: 'mirror', of: sideL, axis: 'x', about: blk },
     }),
-    boardInput({
-      id: bottom,
-      name: 'Bottom',
-      kind: 'sheet',
-      species: make.bottomStock,
-      dims: size(depth, boxW - 2 * t + 2 * dado, bottomT),
-      transform: turned(LYING),
-      place: {
-        kind: 'axes',
-        x: { rule: 'span', from: face(sideL, 'max'), to: face(sideR, 'min'), extend: [dado, dado] },
-        y: at('min', face(blk, 'min'), up),
-        z: { rule: 'span', from: face(blk, 'min'), to: face(end, 'min'), extend: [dadoBack && backIn > 0 ? -backIn : 0, 0] },
-      },
-      links: {
-        'dims.t': 'bottom_t',
-        'place.x.extend.0': 'box_dado_d',
-        'place.x.extend.1': 'box_dado_d',
-        'place.y.offset': 'bottom_up',
-        ...(dadoBack ? { 'place.z.extend.0': '-back_in' } : {}),
-      },
-    }),
-    boardInput({
-      id: back,
-      name: 'Back',
-      species: make.stock,
-      dims: size(boxW - 2 * t + 2 * dado, boxH - up - bottomT, t),
-      place: { kind: 'axes', x: span(face(sideL, 'max'), face(sideR, 'min')), y: span(face(bottom, 'max'), face(blk, 'max')), z: at('min', face(blk, 'min'), dadoBack ? backIn : 0) },
-      links: { 'dims.t': 'box_t', ...(dadoBack ? { 'place.z.offset': 'back_in' } : {}) },
-    }),
-  )
+  ]
+  const bottomBoard = boardInput({
+    id: bottom,
+    name: 'Bottom',
+    kind: 'sheet',
+    species: make.bottomStock,
+    dims: size(depth, boxW - 2 * t + 2 * dado, bottomT),
+    transform: turned(LYING),
+    ...at_.bottom,
+  })
+  const backBoard = boardInput({
+    id: back,
+    name: 'Back',
+    species: make.stock,
+    dims: dadoBack ? size(boxW - 2 * t + 2 * dado, boxH - up - bottomT, t) : size(boxW, boxH, t),
+    ...at_.back,
+  })
+  // Each part after what it is set against: a back in dadoes stands on the bottom between the sides;
+  // one across their ends comes first, the sides and the bottom set against it.
+  const parts: BoardInput[] = [
+    ...(boxFront ? [boxFrontBoard(boxFront, blk, make.stock, boxW, boxH, t)] : []),
+    ...(dadoBack ? [...sides, bottomBoard, backBoard] : [backBoard, ...sides, bottomBoard]),
+  ]
   const runners = runnerBoards(make.slide, ff, c, opening, blk, wood, depth, ids)
 
-  const sides = [sideL, sideR]
   const joints: JointInput[] = [
-    ...sides.map((s) => endJoint(make.joints.front_joint, end, s, dado, ids('jnt_'))),
-    ...sides.map((s) => endJoint(make.joints.back_joint, back, s, dado, ids('jnt_'))),
-    // The bottom in grooves in the sides and the front; a front's board is the front block's, whose
-    // numbers the groove's depth can't follow.
-    ...[sideL, sideR, end].map((a) => housing(ids('jnt_'), a, bottom, dado, a !== slab)),
+    ...[sideL, sideR].map((s) => endJoint(make.joints.front_joint, end, s, dado, ids('jnt_'))),
+    ...[sideL, sideR].map((s) => endJoint(make.joints.back_joint, back, s, dado, ids('jnt_'))),
+    ...bottomGrooves(k, dadoBack, slab, dado, ids),
   ]
 
   const record: DrawerBoxBlock = {
@@ -508,6 +544,21 @@ function drawersIn(model: Model, ff: FrameBlock, boxOf: BoxOf): Drawer[] | null 
   return out
 }
 
+// Where drawer `d`'s slide is mounted, which a spacer or a support backs: a side-mount slide on the
+// box's height middle; wooden runners on their own middle, under the box (their tops level with the
+// opening's bottom, as runnerBoards sets them). `mid` is its height up the cabinet, `y` a spacer's
+// rule for it, `ys` the height a part behind the edge must cover to carry the drawer (the box's, and
+// its runners').
+type Mount = { mid: number; y: AxisRule; ys: [number, number] }
+function mountOf(boards: Map<string, Board>, d: Drawer): Mount {
+  const box: [number, number] = [d.at.min[1], d.at.max[1]]
+  const runners = (d.box.parts.runners ?? []).flatMap((id) => (boards.has(id) ? [worldAABB(boards.get(id)!)] : []))
+  if (runners.length === 0) return { mid: (box[0] + box[1]) / 2, y: at('mid', face(d.box.id, 'mid')), ys: box }
+  const [lo, hi] = [Math.min(...runners.map((r) => r.min[1])), Math.max(...runners.map((r) => r.max[1]))]
+  const w = runners[0]!.max[1] - runners[0]!.min[1]
+  return { mid: (lo + hi) / 2, y: at('mid', face(d.fill.opening, 'min'), round9(-w / 2)), ys: [Math.min(lo, box[0]), Math.max(hi, box[1])] }
+}
+
 // A support wanted behind mullion `mullion`, from `lo` to `hi` up the cabinet.
 type Wanted = { mullion: string; lo: number; hi: number }
 
@@ -517,10 +568,20 @@ const faceFrameOn = (model: Model, c: CaseBlock): FrameBlock | undefined =>
 
 // The ops that bring drawer `d`'s spacers into line with what stands behind its opening's edges
 // (`behind`): a spacer at each edge with a part behind it more than MIN_GAP from the edge, as thick as
-// the gap. One already at that edge keeps its id, placed and sized again; a locked one is never
+// the gap, on the slide's mounting line (`mount`). One already at that edge keeps its id, placed and sized again; a locked one is never
 // changed or taken away, and stays in the box's record as it is. The rest go, or are made (ids from
 // `ids`). Then the box's record, its spacers left to right, when they change.
-function drawerSpacers(model: Model, boards: Map<string, Board>, c: CaseBlock, ff: FrameBlock, caseBox: Box3 | undefined, d: Drawer, behind: (Behind | null)[], ids: IdMaker): Op[] {
+function drawerSpacers(
+  model: Model,
+  boards: Map<string, Board>,
+  c: CaseBlock,
+  ff: FrameBlock,
+  caseBox: Box3 | undefined,
+  d: Drawer,
+  mount: Mount,
+  behind: (Behind | null)[],
+  ids: IdMaker,
+): Op[] {
   const want = behind.filter((b): b is Extract<Behind, { part: string }> => b !== null && 'part' in b && b.gap - MIN_GAP > EPS)
   const had = (d.box.parts.spacers ?? []).flatMap((id) => (boards.has(id) ? [boards.get(id)!] : []))
   if (want.length === 0 && had.length === 0 && (d.box.parts.spacers ?? []).length === 0) return []
@@ -535,7 +596,7 @@ function drawerSpacers(model: Model, boards: Map<string, Board>, c: CaseBlock, f
   const adds: Op[] = []
   const updates: Op[] = []
   for (const w of want) {
-    const place = spacerPlace(w.edge, d.fill.opening, d.box.id, c.id)
+    const place = spacerPlace(w.edge, d.fill.opening, mount.y, d.box.id, c.id)
     const t = round9(w.gap)
     const hit = had.find((b) => !used.has(b.id) && edgeOf(b) === w.edge)
     if (hit) {
@@ -658,8 +719,8 @@ const supportPlace = (c: CaseBlock, ff: FrameBlock, caseBox: Box3, m: Box3, w: W
 
 // Case `c`'s drawers and what stands behind them, brought into line (D4): for each drawer in its face
 // frame's openings, what stands behind each edge (behindEdge) gives its spacers (drawerSpacers) or,
-// a mullion with nothing behind it, a slide support SUPPORT_H tall on the drawer's middle
-// (caseSupports). Nothing, when a drawer's box can't be worked out.
+// a mullion with nothing behind it, a slide support SUPPORT_H tall (caseSupports), each on the slide's
+// mounting line (mountOf). Nothing, when a drawer's box can't be worked out.
 function caseWork(model: Model, boards: Map<string, Board>, c: CaseBlock, boxOf: BoxOf, ids: IdMaker): Op[] {
   const ff = faceFrameOn(model, c)
   const caseBox = boxOf(c.id)
@@ -669,10 +730,10 @@ function caseWork(model: Model, boards: Map<string, Board>, c: CaseBlock, boxOf:
   const ops: Op[] = []
   const want: Wanted[] = []
   for (const d of drawers) {
-    const ys: [number, number] = [d.at.min[1], d.at.max[1]]
-    const behind = (['left', 'right'] as const).map((edge) => behindEdge(boards, ff!, c, d.place.bounds, edge, ys, mullions))
-    ops.push(...drawerSpacers(model, boards, c, ff!, caseBox, d, behind, ids))
-    const mid = (ys[0] + ys[1]) / 2
+    const mount = mountOf(boards, d)
+    const behind = (['left', 'right'] as const).map((edge) => behindEdge(boards, ff!, c, d.place.bounds, edge, mount.ys, mullions))
+    ops.push(...drawerSpacers(model, boards, c, ff!, caseBox, d, mount, behind, ids))
+    const { mid } = mount
     for (const b of behind) if (b && 'mullion' in b) want.push({ mullion: b.mullion, lo: mid - SUPPORT_H / 2, hi: mid + SUPPORT_H / 2 })
   }
   return [...ops, ...caseSupports(model, boards, c, ff, caseBox, mergeWanted(want), ids)]
@@ -742,9 +803,10 @@ export function setDrawerSlide(model: Model, ffId: string, sectionId: string, sl
 }
 
 // One end of the drawer's box (its front, or its back) → `joint`, one batch: that end's joints to the
-// sides made again; at the back, moving to or from a dado, the back in back_in from the sides' rear
-// ends (or at them) and the bottom with it, their links following; the box's choices. [] for the
-// joint it has, a joint that end can't take, or a section that holds no drawer.
+// sides made again; at the back, moving to or from a dado, the back, the sides and the bottom laid out
+// again as boxLayout has them for the new joint (the back in back_in from the box's back end, or across
+// the sides' rear ends with the bottom grooved into it), their links following; the box's choices.
+// [] for the joint it has, a joint that end can't take, or a section that holds no drawer.
 export function setDrawerJoint(model: Model, ffId: string, sectionId: string, end: 'front' | 'back', joint: string, ids: IdMaker): Op[] {
   const d = drawerAt(model, ffId, sectionId)
   if (!d) return []
@@ -755,46 +817,71 @@ export function setDrawerJoint(model: Model, ffId: string, sectionId: string, en
   const was = end === 'front' ? box.choices.front_joint : box.choices.back_joint
   if (was === choice) return []
   const front = blockById(model, fill.front)
-  const target = end === 'front' ? (box.parts.front ?? (front?.type === 'slab' ? front.parts.slab : null)) : box.parts.back
+  const slab = front?.type === 'slab' ? front.parts.slab : null
+  const boxEnd = box.parts.front ?? slab
+  const target = end === 'front' ? boxEnd : box.parts.back
   if (target === null) return []
   const sides = [box.parts.side_l, box.parts.side_r]
-  const dado = findNumber(model, box.id, 'box_dado_d')?.value ?? 0
-  const old = model.joints.filter((j) => !j.generated && ((j.a === target && sides.includes(j.b)) || (j.b === target && sides.includes(j.a))))
-  const ops: Op[] = [
-    ...old.map((j): Op => ({ op: 'remove_joint', id: j.id })),
-    ...sides.map((s) => addJoint(endJoint(choice, target, s, Number.isFinite(dado) ? dado : 0, ids('jnt_')))),
-  ]
-
+  const numberOf = (name: string): number => {
+    const v = findNumber(model, box.id, name)?.value
+    return v !== undefined && Number.isFinite(v) ? v : 0
+  }
+  const dado = numberOf('box_dado_d')
   const toDado = choice === 'dado'
-  if (end === 'back' && (was === 'dado') !== toDado) {
-    const backIn = findNumber(model, box.id, 'back_in')?.value ?? 0
-    const inBy = toDado && Number.isFinite(backIn) && backIn > 0 ? backIn : 0
-    const back = model.boards.find((b) => b.id === box.parts.back)
-    const bottom = model.boards.find((b) => b.id === box.parts.bottom)
-    const moves: { board: Board; key: string; link: string; place: Placement }[] = []
-    if (back?.place?.kind === 'axes' && back.place.z.rule === 'at') {
-      moves.push({ board: back, key: 'place.z.offset', link: 'back_in', place: { ...back.place, z: { ...back.place.z, offset: inBy } } })
+  const relaid = end === 'back' && (was === 'dado') !== toDado && boxEnd !== null
+  const { back, bottom } = box.parts
+  const between = (j: { a: string; b: string }, x: string, ys: string[]): boolean => (j.a === x && ys.includes(j.b)) || (j.b === x && ys.includes(j.a))
+  const old = model.joints.filter((j) => !j.generated && (between(j, target, sides) || (relaid && toDado && between(j, back, [bottom]))))
+  const ops: Op[] = old.map((j): Op => ({ op: 'remove_joint', id: j.id }))
+
+  if (relaid) {
+    const k: BoxIds = { blk: box.id, sideL: box.parts.side_l, sideR: box.parts.side_r, bottom, back, end: boxEnd! }
+    const v = { dado, backIn: numberOf('back_in'), up: numberOf('bottom_up') }
+    const [from, to] = [boxLayout(k, !toDado, v), boxLayout(k, toDado, v)]
+    const boardOf = (id: string): Board | undefined => model.boards.find((b) => b.id === id)
+    // The back takes its new place whole; the sides and the bottom only their rear ends.
+    const rearEnd = (b: Board | undefined, laid: PartAt): Placement | null => {
+      if (b?.place?.kind !== 'axes' || b.place.z.rule !== 'span' || laid.place.kind !== 'axes' || laid.place.z.rule !== 'span') return null
+      const z = laid.place.z
+      return { ...b.place, z: { ...b.place.z, from: z.from, extend: [z.extend[0], b.place.z.extend[1]] } }
     }
-    if (bottom?.place?.kind === 'axes' && bottom.place.z.rule === 'span') {
-      const z = bottom.place.z
-      moves.push({ board: bottom, key: 'place.z.extend.0', link: '-back_in', place: { ...bottom.place, z: { ...z, extend: [inBy > 0 ? -inBy : 0, z.extend[1]] } } })
+    const moves: { board: Board; was: PartAt; now: PartAt; place: Placement | null }[] = []
+    const move = (id: string, w: PartAt, n: PartAt, place: Placement | null): void => {
+      const board = boardOf(id)
+      if (board) moves.push({ board, was: w, now: n, place })
+    }
+    // Each after what it is set against, so no step reads a part that reads it.
+    const order = toDado ? ['side', 'bottom', 'back'] : ['back', 'side', 'bottom']
+    for (const part of order) {
+      if (part === 'back') move(back, from.back, to.back, to.back.place)
+      if (part === 'side') move(box.parts.side_l, from.side, to.side, rearEnd(boardOf(box.parts.side_l), to.side))
+      if (part === 'bottom') move(bottom, from.bottom, to.bottom, rearEnd(boardOf(bottom), to.bottom))
     }
     // A link taken away before its field moves; one made after.
-    if (!toDado) {
-      for (const m of moves) if (m.board.links[m.key] !== undefined) ops.push({ op: 'set_links', target: m.board.id, links: { [m.key]: null } })
+    for (const m of moves) {
+      const gone = Object.keys(m.was.links).filter((key) => m.now.links[key] === undefined && m.board.links[key] !== undefined)
+      if (gone.length > 0) ops.push({ op: 'set_links', target: m.board.id, links: Object.fromEntries(gone.map((key) => [key, null])) })
     }
-    for (const m of moves) if (canon(m.place) !== canon(m.board.place)) ops.push({ op: 'set_placement', id: m.board.id, place: m.place })
-    if (toDado) for (const m of moves) ops.push({ op: 'set_links', target: m.board.id, links: { [m.key]: m.link } })
+    for (const m of moves) if (m.place && canon(m.place) !== canon(m.board.place)) ops.push({ op: 'set_placement', id: m.board.id, place: m.place })
+    for (const m of moves) {
+      const made = Object.entries(m.now.links).filter(([key, name]) => m.was.links[key] !== name && m.board.links[key] !== name)
+      if (made.length > 0) ops.push({ op: 'set_links', target: m.board.id, links: Object.fromEntries(made) })
+    }
   }
+  ops.push(...sides.map((s) => addJoint(endJoint(choice, target, s, dado, ids('jnt_')))))
+  if (relaid && !toDado) ops.push(addJoint(housing(ids('jnt_'), back, bottom, dado, true)))
   ops.push({ op: 'set_block', block: { ...box, choices: end === 'front' ? { ...box.choices, front_joint: choice as DrawerFrontJoint } : { ...box.choices, back_joint: choice as DrawerBackJoint } } })
   return withNames(model, ops, ids)
 }
 
 // The drawer's front → `change`, one batch: a door style (a Doors shelf entry) or a slab (as thick as
 // the front is, in the cabinet's wood), and applied (a box front of its own) or integral (the sides
-// join the front's board). The drawer is made again around it (clearFillOps, then as it was: its fit,
-// slide, joints, numbers and stock kept). [] for what it has, an entry that isn't one door
-// (doorEntryRefusal), an integral front that isn't a slab, or a section that holds no drawer.
+// join the front's board). The box stays, and its parts with their names, their wood and their locks:
+// a new style is a new front block in the old one's place, its fit numbers kept, the box measured from
+// it; applied ↔ integral adds the box front or takes it away, and the sides, the bottom and their
+// joints are set against the board that is now the box's front end. [] for what it has, an entry that
+// isn't one door (doorEntryRefusal), an integral front that isn't a slab, or a section that holds no
+// drawer.
 export function setDrawerFront(
   model: Model,
   ffId: string,
@@ -806,33 +893,87 @@ export function setDrawerFront(
   const d = drawerAt(model, ffId, sectionId)
   const front = d && blockById(model, d.fill.front)
   if (!d || !front || !isDoorBlock(front)) return []
-  const { ff, place, fill } = d
+  const { ff, place, fill, box } = d
   const attached = change.attached ?? fill.attached
-  let style: Style
+  let style: Style | null = null
   if (change.style === 'slab') {
-    if (front.type === 'slab' && attached === fill.attached) return []
-    const laid = openBlock(model, ffId, shop, ids)
-    const t = findNumber(model, front.id, 'door_t')?.value ?? NaN
-    const own = blockBoards(front)
-    const species = model.boards.find((b) => own.includes(b.id) && b.kind !== 'glass')?.species
-    const slab = laid && slabStyle(laid, ff, place, fill.fit, shop, Number.isFinite(t) && t > 0 ? t : 0.75, species)
-    if (!slab) return []
-    style = slab
+    if (front.type !== 'slab') {
+      const laid = openBlock(model, ffId, shop, ids)
+      const t = findNumber(model, front.id, 'door_t')?.value ?? NaN
+      const own = blockBoards(front)
+      const species = model.boards.find((b) => own.includes(b.id) && b.kind !== 'glass')?.species
+      const slab = laid && slabStyle(laid, ff, place, fill.fit, shop, Number.isFinite(t) && t > 0 ? t : 0.75, species)
+      if (!slab) return []
+      style = slab
+    }
   } else if (change.style) {
     if (doorEntryRefusal(change.style) !== null) return []
     style = { door: change.style }
-  } else {
-    if (attached === fill.attached) return []
-    if (attached === 'integral' && front.type !== 'slab') return []
-    style = { door: extractDoor(model, front.id, 'mdl_style', 'Style') }
   }
-  const like = makeLike(model, fill, style, shop)
-  if (!like) return []
-  const boards = new Map(model.boards.map((b) => [b.id, b]))
-  const { x, y } = openingSize({ boards }, place.bounds)
-  const made = makeDrawer(model, ff, place.words, fill.opening, { across: x[1] - x[0], up: y[1] - y[0] }, { ...like, attached }, ids)
-  if (!made) return []
-  return withNames(model, [...clearFillOps(model, fill), ...made.ops, withFill(ff, place, made.fill)], ids)
+  if (style === null && attached === fill.attached) return []
+
+  // The front: the one it has, or a new one in its place.
+  const ops: Op[] = []
+  let frontId = front.id
+  let slab = front.type === 'slab' ? front.parts.slab : null
+  if (style) {
+    const made = placeFrontBlock(model, ff, place.words, fill.opening, fill.fit, 'whole', 'Drawer front', style, null, keptFitNumbers(model, front.id), ids)
+    ops.push(...made.ops)
+    frontId = made.block
+    slab = slabIn(made.ops, made.block)
+  }
+  if (attached === 'integral' && slab === null) return []
+  const oldEnd = box.parts.front ?? (front.type === 'slab' ? front.parts.slab : null)
+  if (oldEnd === null) return []
+
+  // The box's front end: its own box front (the one it has, or a new one across its front), or the
+  // front's board.
+  const numberOf = (name: string): number => {
+    const v = findNumber(model, box.id, name)?.value
+    return v !== undefined && Number.isFinite(v) ? v : 0
+  }
+  const dado = numberOf('box_dado_d')
+  const boxFront = attached === 'applied' ? (box.parts.front ?? ids('brd_')) : null
+  if (boxFront !== null && box.parts.front === null) {
+    const at = boxesOf(model)(box.id)
+    const across = at ? at.max[0] - at.min[0] : 0
+    const up = at ? at.max[1] - at.min[1] : 0
+    const species = model.boards.find((b) => b.id === box.parts.side_l)?.species ?? shop.drawers.stock
+    ops.push(addBoard(boxFrontBoard(boxFront, box.id, species, across, up, numberOf('box_t'))))
+  }
+  const end = boxFront ?? slab!
+  const sides = [box.parts.side_l, box.parts.side_r]
+  const { bottom } = box.parts
+  if (end !== oldEnd) {
+    // The sides (the right one mirrors the left) and the bottom run to the new end's back face.
+    for (const id of [box.parts.side_l, bottom]) {
+      const b = model.boards.find((x) => x.id === id)
+      if (b?.place?.kind !== 'axes' || b.place.z.rule !== 'span') continue
+      ops.push({ op: 'set_placement', id, place: { ...b.place, z: { ...b.place.z, to: face(end, 'min') } } })
+    }
+    const joined = (j: { a: string; b: string }): boolean =>
+      (j.a === oldEnd && [...sides, bottom].includes(j.b)) || (j.b === oldEnd && [...sides, bottom].includes(j.a))
+    ops.push(
+      ...model.joints.filter((j) => !j.generated && joined(j)).map((j): Op => ({ op: 'remove_joint', id: j.id })),
+      ...sides.map((s) => addJoint(endJoint(box.choices.front_joint, end, s, dado, ids('jnt_')))),
+      addJoint(housing(ids('jnt_'), end, bottom, dado, end !== slab)),
+    )
+  }
+  // The box measured from the front: from its back face (applied), or its face (integral).
+  const z = box.box.kind === 'axes' && 'to' in box.box.z ? { ...box.box.z, to: face(frontId, attached === 'applied' ? 'min' : 'max') } : null
+  const gone = boxFront === null ? box.parts.front : null
+  ops.push({
+    op: 'set_block',
+    block: {
+      ...box,
+      ...(z && box.box.kind === 'axes' ? { box: { ...box.box, z } } : {}),
+      renamed: box.renamed.filter((id) => id !== gone),
+      parts: { ...box.parts, front: boxFront },
+    },
+  })
+  if (gone !== null) ops.push({ op: 'remove_board', id: gone })
+  if (style) ops.push(...clearBlocksOps(model, [front.id]))
+  return withNames(model, [...ops, withFill(ff, place, { ...fill, front: frontId, attached })], ids)
 }
 
 // ── Why the box is the size it is ────────────────────────────────────────────

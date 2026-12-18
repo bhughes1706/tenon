@@ -342,11 +342,14 @@ const makeLike = (fill: Front, numbers: SetNumberOp[]): Make => ({
 
 // ── Taking a front out ───────────────────────────────────────────────────────
 
-// Everything `fill` holds, one batch: the blocks it holds and every block in them (a child block, a
-// block a section of theirs holds), deepest first; the hardware on their boards or placed by them;
-// their boards and openings, each before what it is set against; their numbers; then the blocks.
-// A board's joints go with it, and the copies the rules made with their sources.
-export function clearFillOps(model: Model, fill: Fill): Op[] {
+// Everything `fill` holds, one batch (clearBlocksOps of the blocks it holds).
+export const clearFillOps = (model: Model, fill: Fill): Op[] => clearBlocksOps(model, heldBlocks(fill))
+
+// The blocks `blockIds` taken out, one batch: each and every block in it (a child block, a block a
+// section of theirs holds), deepest first; the hardware on their boards or placed by them; their
+// boards and openings, each before what it is set against; their numbers; then the blocks. A board's
+// joints go with it, and the copies the rules made with their sources.
+export function clearBlocksOps(model: Model, blockIds: readonly string[]): Op[] {
   const blocks: Block[] = []
   const seen = new Set<string>()
   const visit = (id: string): void => {
@@ -357,7 +360,7 @@ export function clearFillOps(model: Model, fill: Fill): Op[] {
     for (const s of blockSections(block)) if (s.fill) heldBlocks(s.fill).forEach(visit)
     blocks.push(block)
   }
-  heldBlocks(fill).forEach(visit)
+  blockIds.forEach(visit)
 
   const ids = new Set(blocks.map((b) => b.id))
   const boards = new Set(blocks.flatMap(blockBoards))

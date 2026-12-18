@@ -505,11 +505,16 @@ describe('slide spacers and slide supports', () => {
 describe('the drawer edits', () => {
   it('an integral front', () => {
     const { m, ids, ffId, upper } = drawerOverDoor()
+    const was = drawerOf(m, ffId, upper)
+    const { front: boxFront, ...kept } = boxOf(m, was.box).parts
     const integral = edit(m, setDrawerFront(m, ffId, upper, { attached: 'integral' }, shop, ids))
     const fill = drawerOf(integral, ffId, upper)
     expect(fill).toMatchObject({ attached: 'integral', fit: 'overlay', slide: sources.slide })
+    // The same box, front block and parts; only the box front goes.
+    expect([fill.box, fill.front]).toEqual([was.box, was.front])
     const box = boxOf(integral, fill.box)
-    expect(box.parts.front).toBeNull()
+    expect(box.parts).toEqual({ ...kept, front: null })
+    expect(integral.boards.some((b) => b.id === boxFront)).toBe(false)
     const front = frontBoard(integral, fill)
     expect(board(integral, front).name).toBe('Drawer front')
     // The sides are dovetailed into the front's board; the bottom is in its groove.
@@ -524,11 +529,54 @@ describe('the drawer edits', () => {
     expect(setDrawerFront(integral, ffId, upper, { attached: 'integral' }, shop, ids)).toEqual([])
     expect(withNames(integral, [], ids)).toEqual([])
 
-    // Applied again: a box front of its own.
+    // Applied again: a box front of its own, in the same box.
     const applied = edit(integral, setDrawerFront(integral, ffId, upper, { attached: 'applied' }, shop, ids))
-    const again = boxOf(applied, drawerOf(applied, ffId, upper).box)
-    expect(board(applied, again.parts.front!).name).toBe('Box front')
+    expect(drawerOf(applied, ffId, upper)).toMatchObject({ box: was.box, front: was.front, attached: 'applied' })
+    const again = boxOf(applied, was.box)
+    expect(again.parts).toMatchObject(kept)
+    cutClose(board(applied, again.parts.front!), ['Box front', 14, 4, 0.5])
     expectBox(applied, again.id, [2, 16], [28.5, 32.5], [2, 24])
+    expectAt(board(applied, again.parts.side_l), [2, 2.5], [28.5, 32.5], [2, 23.875])
+    const ofBoxFront = jointsAmong(applied, [again.parts.front!, kept.side_l, kept.side_r, kept.bottom]).filter((j) => j.a === again.parts.front)
+    expect(ofBoxFront.map((j) => [j.type, j.a, j.links['params.depth'] ?? null])).toEqual([
+      ['dovetail', again.parts.front, null],
+      ['dovetail', again.parts.front, null],
+      ['housing', again.parts.front, 'box_dado_d'],
+    ])
+    expect(ruleErrors(applied)).toEqual([])
+    expect(withNames(applied, [], ids)).toEqual([])
+  })
+
+  it("a new front style keeps the box and its parts as they are: Brian's names, his wood, his locks", () => {
+    const { m, ids, ffId, upper } = drawerOverDoor()
+    const was = drawerOf(m, ffId, upper)
+    const box = boxOf(m, was.box)
+    const p = box.parts
+    // A cherry back he renamed, and a locked left side.
+    const touched = edit(m, [
+      { op: 'update_board', id: p.back, patch: { species: 'spc_black_cherry', name: 'Cherry back' } },
+      { op: 'set_block', block: { ...box, renamed: [p.back] } },
+      { op: 'update_board', id: p.side_l, patch: { locked: true } },
+    ])
+    const styled = edit(touched, setDrawerFront(touched, ffId, upper, { style: sources.door }, shop, ids))
+    const fill = drawerOf(styled, ffId, upper)
+    expect(fill.box).toBe(was.box)
+    expect(fill.front).not.toBe(was.front)
+    expect(blockById(styled, was.front)).toBeUndefined()
+    expect(boxOf(styled, was.box).parts).toEqual(p)
+    expect(board(styled, p.back)).toMatchObject({ species: 'spc_black_cherry', name: 'Cherry back' })
+    expect(board(styled, p.side_l)).toMatchObject({ locked: true, dims: board(touched, p.side_l).dims })
+    // The box measured from the new front's back face, as it was from the slab's.
+    expect(boxOf(styled, was.box).box).toMatchObject({ z: { to: { of: fill.front, at: 'min' } } })
+    expectBox(styled, was.box, [2, 16], [28.5, 32.5], [2, 24])
+    expect(withNames(styled, [], ids)).toEqual([])
+
+    // A slab again: still the same box.
+    const slab = edit(styled, setDrawerFront(styled, ffId, upper, { style: 'slab' }, shop, ids))
+    expect(drawerOf(slab, ffId, upper).box).toBe(was.box)
+    expect(boxOf(slab, was.box).parts).toEqual(p)
+    expect(board(slab, p.back)).toMatchObject({ species: 'spc_black_cherry', name: 'Cherry back' })
+    expect(withNames(slab, [], ids)).toEqual([])
   })
 
   it('a door style as the front: a five-piece drawer front, which is never integral', () => {
@@ -555,20 +603,61 @@ describe('the drawer edits', () => {
     // Through dovetails: the sides run to the box's front, 22″.
     expect(board(through, p.side_l).dims.l).toBeCloseTo(22, 9)
 
-    // Box joints at the back: the back at the box's back end, between the sides' ends, and the bottom under it.
+    // Box joints at the back: the back the box's full height across its back end, the sides into it
+    // (still 22″), and the bottom in a groove in it too.
     const boxed = edit(through, setDrawerJoint(through, ffId, upper, 'back', 'box', ids))
     expect(jointsAmong(boxed, [p.back, p.side_l, p.side_r]).map((j) => [j.type, j.a])).toEqual(Array(2).fill(['box_joint', p.back]))
-    expectAt(board(boxed, p.back), [2, 16], [29.25, 32.5], [2, 2.5])
-    expectAt(board(boxed, p.bottom), [2.25, 15.75], [29, 29.25], [2, 23.75])
+    cutClose(board(boxed, p.back), ['Back', 14, 4, 0.5])
+    expectAt(board(boxed, p.back), [2, 16], [28.5, 32.5], [2, 2.5])
+    expectAt(board(boxed, p.side_l), [2, 2.5], [28.5, 32.5], [2, 24])
+    expectAt(board(boxed, p.bottom), [2.25, 15.75], [29, 29.25], [2.25, 23.75])
+    expect(jointsAmong(boxed, [p.back, p.bottom]).map((j) => [j.type, j.a, j.links['params.depth']])).toEqual([['housing', p.back, 'box_dado_d']])
     expect(board(boxed, p.back).links['place.z.offset']).toBeUndefined()
+    expect(board(boxed, p.bottom).links['place.z.extend.0']).toBeUndefined()
+    expect(withNames(boxed, [], ids)).toEqual([])
     expect(setDrawerJoint(boxed, ffId, upper, 'back', 'box', ids)).toEqual([])
     expect(setDrawerJoint(boxed, ffId, upper, 'back', 'half_blind', ids)).toEqual([]) // not a back joint
     expect(ruleErrors(boxed)).toEqual([])
 
-    // A dado again: in 1/2″ from the back end.
+    // A dado again: in 1/2″ from the back end, on the bottom, which slides in under it.
     const dado = edit(boxed, setDrawerJoint(boxed, ffId, upper, 'back', 'dado', ids))
     expectAt(board(dado, p.back), [2.25, 15.75], [29.25, 32.5], [2.5, 3])
+    expectAt(board(dado, p.side_l), [2, 2.5], [28.5, 32.5], [2, 24])
     expectAt(board(dado, p.bottom), [2.25, 15.75], [29, 29.25], [2.5, 23.75])
+    expect(jointsAmong(dado, [p.back, p.bottom])).toEqual([])
+    expect(board(dado, p.back).links['place.z.offset']).toBe('back_in')
+    expect(board(dado, p.bottom).links['place.z.extend.0']).toBe('-back_in')
+    expect(withNames(dado, [], ids)).toEqual([])
+  })
+
+  it('the rabbet and dowel joints give the sides their lengths', () => {
+    const { m, ids, ffId, upper } = drawerOverDoor()
+    const p = boxOf(m, drawerOf(m, ffId, upper).box).parts
+
+    // A back rabbeted at its ends: the sides go into it only the rabbet's depth, 1/4″: 21 5/8 long.
+    const rabbet = edit(m, setDrawerJoint(m, ffId, upper, 'back', 'rabbet', ids))
+    cutClose(board(rabbet, p.side_l), ['Left side', 21.625, 4, 0.5])
+    expectAt(board(rabbet, p.side_l), [2, 2.5], [28.5, 32.5], [2.25, 23.875])
+    expectAt(board(rabbet, p.side_r), [15.5, 16], [28.5, 32.5], [2.25, 23.875])
+    cutClose(board(rabbet, p.back), ['Back', 14, 4, 0.5])
+    expectAt(board(rabbet, p.back), [2, 16], [28.5, 32.5], [2, 2.5])
+    expectAt(board(rabbet, p.bottom), [2.25, 15.75], [29, 29.25], [2.25, 23.75])
+    expect(ruleErrors(rabbet)).toEqual([])
+    expect(withNames(rabbet, [], ids)).toEqual([])
+
+    // A front rabbeted at its ends: the sides go into it 1/4″: 21 3/4.
+    const front = edit(m, setDrawerJoint(m, ffId, upper, 'front', 'rabbet', ids))
+    expect(jointsAmong(front, [p.front!, p.side_l]).map((j) => [j.type, j.a])).toEqual([['rabbet', p.front]])
+    cutClose(board(front, p.side_l), ['Left side', 21.75, 4, 0.5])
+    expectAt(board(front, p.side_l), [2, 2.5], [28.5, 32.5], [2, 23.75])
+    expect(ruleErrors(front)).toEqual([])
+
+    // Dowels: the sides stop at the box front's back face: 21 1/2.
+    const dowels = edit(m, setDrawerJoint(m, ffId, upper, 'front', 'dowels', ids))
+    expect(jointsAmong(dowels, [p.front!, p.side_l]).map((j) => [j.type, j.params])).toEqual([['butt', expect.objectContaining({ fastener: 'dowel' })]])
+    cutClose(board(dowels, p.side_l), ['Left side', 21.5, 4, 0.5])
+    expectAt(board(dowels, p.side_l), [2, 2.5], [28.5, 32.5], [2, 23.5])
+    expect(ruleErrors(dowels)).toEqual([])
   })
 
   it('wooden runners', () => {
@@ -595,6 +684,46 @@ describe('the drawer edits', () => {
     const slid = edit(wood, setDrawerSlide(wood, ffId, upper, sources.slide, shop, ids))
     expect(boxOf(slid, box).parts.runners).toEqual([])
     expect(slid.boards.some((b) => b.id === l.id || b.id === r.id)).toBe(false)
+  })
+
+  it("wooden runners: the spacers back the runners, not the box's middle", () => {
+    const { m, ids, ffId, upper } = drawerOverDoor()
+    const box = drawerOf(m, ffId, upper).box
+    const spacers = boxOf(m, box).parts.spacers
+    const wood = edit(m, setDrawerSlide(m, ffId, upper, woodenRunners(shop), shop, ids))
+    const p = boxOf(wood, box).parts
+    expect(p.spacers).toEqual(spacers) // the same spacers, moved down
+    const runners = p.runners.map((id) => worldAABB(board(wood, id)))
+    for (const id of p.spacers) {
+      const s = worldAABB(board(wood, id))
+      // 2″ tall on the runners' middle, 27 5/8″.
+      expect(s.min[1]).toBeCloseTo(26.625, 9)
+      expect(s.max[1]).toBeCloseTo(28.625, 9)
+      for (const r of runners) expect(s.min[1] <= r.min[1] + 1e-9 && s.max[1] >= r.max[1] - 1e-9).toBe(true)
+    }
+    expect(withNames(wood, [], ids)).toEqual([])
+    expect(ruleErrors(wood)).toEqual([])
+
+    // Back on slides: on the box's middle again.
+    const slid = edit(wood, setDrawerSlide(wood, ffId, upper, sources.slide, shop, ids))
+    expectAt(board(slid, spacers[0]), [1, 1.5], [29.5, 31.5], [2, 23.25])
+    expect(withNames(slid, [], ids)).toEqual([])
+  })
+
+  it('wooden runners: two drawers by a mullion share one support, behind both runners', () => {
+    const c = b36('runners')
+    let m = withDrawer(c, withDrawer(c, c.m, c.left), c.right)
+    const support = supportsOf(m)[0].board
+    for (const s of [c.left, c.right]) m = edit(m, setDrawerSlide(m, c.ffId, s, woodenRunners(shop), shop, c.ids))
+    expect(supportsOf(m).map((s) => s.board)).toEqual([support])
+    const at = worldAABB(board(m, support))
+    expect([at.min[1], at.max[1]]).toEqual([expect.closeTo(26.125, 9), expect.closeTo(29.125, 9)])
+    const runners = [c.left, c.right].flatMap((s) => boxOf(m, drawerOf(m, c.ffId, s).box).parts.runners).map((id) => worldAABB(board(m, id)))
+    expect(runners).toHaveLength(4)
+    for (const r of runners) expect(at.min[1] <= r.min[1] + 1e-9 && at.max[1] >= r.max[1] - 1e-9).toBe(true)
+    expect(withNames(m, [], c.ids)).toEqual([])
+    expect(slideSupportOps(m, c.ids)).toEqual([])
+    expect(ruleErrors(m)).toEqual([])
   })
 })
 
