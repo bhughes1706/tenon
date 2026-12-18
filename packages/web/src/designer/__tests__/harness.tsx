@@ -24,7 +24,9 @@ import {
   applyOps,
   buildStarterPieces,
   evaluateRules,
+  extractDoor,
   HardwareTypeSchema,
+  isDoorBlock,
   makeEmptyModel,
   makeLibraryId,
   makeModelId,
@@ -181,6 +183,21 @@ function starterItems(): LibraryItem[] {
 const summaryOf = ({ doc, ...item }: LibraryItem): LibrarySummary =>
   item.shelf === 'hardware' ? { ...item, hardware_type: doc as LibrarySummary['hardware_type'] } : item
 
+// Door `blockId` of `model` as a door on its own, named `name`, as the server's saveToLibrary keeps one
+// (lib/library.ts doorOut and lib/shelvedDoc.ts): refused in its words when the piece has no such door.
+function doorOut(model: Model, blockId: string, name: string): Model {
+  const block = (model.blocks ?? []).find((b) => b.id === blockId)
+  if (!block || !isDoorBlock(block)) throw new Error(`That piece has no door ${blockId}.`)
+  const door = extractDoor(model, blockId, makeModelId(), name)
+  return {
+    ...door,
+    boards: door.boards.filter((b) => b.generated == null),
+    joints: door.joints.filter((j) => j.generated == null),
+    rev: 0,
+    piece: door.piece && { ...door.piece, from: null },
+  }
+}
+
 // ── The fake server ──────────────────────────────────────────────────────────
 
 type Reply = { ok: boolean; status: number; json: () => Promise<unknown> }
@@ -294,8 +311,10 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
       if (!item) throw notFound()
       return item
     }),
-    saveToLibrary: vi.fn(async ({ shelf, name, model_id, replace_id }) => {
-      const doc = clone(docOf(model_id))
+    saveToLibrary: vi.fn(async ({ shelf, name, model_id, replace_id, block_id }) => {
+      // With block_id, that door of the piece alone, taken out of it (core's extractDoor) and kept as a
+      // shelf keeps a piece (no generated copies, rev 0, from nothing), as the server's saveToLibrary does.
+      const doc = block_id ? doorOut(docOf(model_id), block_id, name) : clone(docOf(model_id))
       // Whatever he saves is his own: no built-in starter, and one saved over is no longer one.
       const item: LibraryItem = { id: replace_id ?? makeLibraryId(), shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP, starter_key: null }
       items.set(item.id, item)
