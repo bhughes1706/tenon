@@ -28,12 +28,22 @@ export interface LibrarySummary {
 }
 
 // The routes answer a refusal with a teaching `error` string (400 bad input, 404 unknown id):
-// that string is what the thrown Error says, so the screen can show it as is.
+// that string is what the thrown Error says, so the screen can show it as is. It carries the status,
+// so a reader can tell an entry that isn't there (404) from a library that didn't answer.
+export class LibraryError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'LibraryError'
+    this.status = status
+  }
+}
+
 async function libraryFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null
-    throw new Error(typeof body?.error === 'string' ? body.error : `${init?.method ?? 'GET'} ${url}: ${res.status}`)
+    throw new LibraryError(typeof body?.error === 'string' ? body.error : `${init?.method ?? 'GET'} ${url}: ${res.status}`, res.status)
   }
   return res.json() as Promise<T>
 }

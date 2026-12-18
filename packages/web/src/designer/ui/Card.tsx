@@ -17,7 +17,8 @@
 //     card (DrawerCard, for its front or its box), the case's (CaseCard) or the face frame's
 //     (FaceFrameCard);
 //   - an opening: OpeningCard;
-//   - a piece of hardware on a door: its card, measured from that door;
+//   - a piece of hardware on a door: its card, measured from that door; on a part of no door (the case,
+//     a drawer box), its facts and its block, with no distances and nothing to move it by;
 //   - nothing: the cabinet, its name and its overall size.
 
 import { blockById, holderOf, isFaceFrame, sectionPlaces } from '@tenon/core'
@@ -38,7 +39,7 @@ import { DividerCard } from './DividerCard.js'
 import { DrawerCard } from './DrawerCard.js'
 import { FaceFrameCard } from './FaceFrameCard.js'
 import { GLASS_PLACE, GlassCard, glassOf, glassSub } from './GlassCard.js'
-import { HardwareCard } from './HardwareCard.js'
+import { HardwareCard, HardwareFacts } from './HardwareCard.js'
 import { JointCard } from './JointCard.js'
 import { NoteEditor } from './NoteEditor.js'
 import { OpeningCard } from './OpeningCard.js'
@@ -258,8 +259,10 @@ function CabinetCard({ data, model, cabinet, readOnly }: { data: DesignerData; m
   if (door && joint && closeUpRail(door, joint.key)) {
     return <JointCard data={data} model={model} door={door} group={joint.key} readOnly={readOnly} />
   }
-  if (pick && 'hw' in pick && door && model.hardware.some((h) => h.id === pick.hw)) {
-    return <HardwareCard model={model} door={door} id={pick.hw} readOnly={readOnly} cabinet />
+  if (pick && 'hw' in pick && model.hardware.some((h) => h.id === pick.hw)) {
+    if (door) return <HardwareCard model={model} door={door} id={pick.hw} readOnly={readOnly} cabinet />
+    const blockId = data.scope?.block ?? cabinet.caseId // the block of the part it is on (blockOfPick)
+    return <HardwareFacts model={model} id={pick.hw} blockId={blockId} words={wordsOf(cabinet, blockId)} />
   }
   if (pick && 'part' in pick) {
     const part = door?.partById[pick.part]

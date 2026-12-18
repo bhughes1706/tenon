@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { blockById, builtInSources, doorEntryRefusal, evaluateRules, findNumber, seqIds, setOpeningFill, SHOP_DEFAULTS } from '@tenon/core'
-import type { Block, Model } from '@tenon/core'
+import { applyOps, blockById, builtInSources, doorEntryRefusal, evaluateRules, findNumber, seqIds, setOpeningFill, SHOP_DEFAULTS, splitSection, validateOps } from '@tenon/core'
+import type { Block, HardwarePlacement, Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import type { LibraryItem } from '../../lib/libraryApi.js'
 import { readCabinet } from '../model/cabinet.js'
@@ -57,9 +57,15 @@ const blockOf = <T extends Block['type']>(m: Model, id: string, type: T): Extrac
 const opening = (cab: Cabinet, words: string) => must(cab.openings.find((o) => o.block === cab.faceFrameId && o.words === words))
 // The cabinet as it is on screen, read again.
 const now = (): Cabinet => must(readCabinet(evaluateRules(model()).model))
+// `m` with `ops` applied, as the engine takes them (a cabinet changed before it is opened).
+function applied(m: Model, ops: Op[]): Model {
+  const checked = validateOps(ops, m)
+  if (!checked.ok) throw new Error(checked.errors.join(' '))
+  return applyOps(m, checked.ops).model
+}
 
-async function open(m: Model) {
-  const harness = renderScreen(m)
+async function open(m: Model, opts?: Parameters<typeof renderScreen>[1]) {
+  const harness = renderScreen(m, opts)
   // The first test of the file waits for the designer chunk to load cold.
   await screen.findByRole('heading', { level: 1, name: m.name }, { timeout: 5000 })
   await waitFor(() => expect(store().loading).toBe(false))
@@ -403,6 +409,23 @@ describe('the numbers column by block', () => {
     expect(headings()).toEqual(['Size', 'Left door'])
     expect(labels()).toEqual(expect.arrayContaining(['Stile width', 'Gap between the doors']))
   })
+
+  it("a fixed shelf's thickness is on the shelf's card, not in the case's column", async () => {
+    const plain = cabinet('wall_pair')
+    const caseId = must(readCabinet(plain)).caseId
+    const m = applied(plain, splitSection(plain, caseId, blockOf(plain, caseId, 'case').root.id, 'rails', 1, SHOP_DEFAULTS, seqIds('fix')))
+    const shelf = must(blockOf(m, caseId, 'case').root.split?.dividers[0])
+    await open(m)
+    expect(headings()).toEqual(['Size', 'Case'])
+    expect(labels()).not.toContain('Shelf thickness')
+
+    await picked({ part: shelf })
+    expect(title()).toBe('Shelf · Case')
+    expect(within(card()).getByRole('button', { name: 'Shelf thickness, 3/4″. Click to change.' })).toBeTruthy()
+    expect(headings()).toEqual(['Size', 'Case'])
+    expect(labels()).not.toContain('Shelf thickness')
+    noNaN()
+  })
 })
 
 describe('Claude changes the cabinet', () => {
@@ -418,6 +441,54 @@ describe('Claude changes the cabinet', () => {
     expect(title()).toBe('Face frame')
     expect(headings()).toEqual(['Size', 'Face frame'])
     noNaN()
+  })
+})
+
+describe('hardware on a part of no door', () => {
+  it('an item on the case has its facts and its block, with no distances and nothing to move it by', async () => {
+    const { m: plain, caseId } = b18()
+    const side = blockOf(plain, caseId, 'case').parts.side_l
+    const placement: HardwarePlacement = {
+      ...must(plain.hardware[0]),
+      id: 'hwp_case_item',
+      on: side,
+      face: 'right',
+      u: { from: 'min', dist: 2 },
+      v: { from: 'min', dist: 10 },
+      placed_by: null,
+    }
+    const m = applied(plain, [{ op: 'add_hardware', placement }])
+    await open(m)
+    await picked({ hw: placement.id })
+    expect(title()).toBe('Concealed hinge · Case')
+    expect(subs()[0]).toMatch(/^On the left side, /)
+    expect(places().join(' ')).not.toMatch(/ from the /)
+    expect(within(card()).getAllByRole('button').map((b) => b.textContent)).toEqual(['‹ Case'])
+    fireEvent.click(link('‹ Case'))
+    expect(pick()).toEqual({ block: caseId })
+    noNaN()
+  })
+})
+
+describe('the library entries How I build names', () => {
+  it("a slide that can't be read yet holds the edits that need it, and is never the built-in one", async () => {
+    const { m, ff, lower } = b18()
+    const shop = { ...SHOP_DEFAULTS, drawers: { ...SHOP_DEFAULTS.drawers, slide: 'lib_hw_slide_under' } }
+    // How I build is held until the Hardware shelf is made to fail, so the first read of the slide fails.
+    let release = () => {}
+    const shopWait = new Promise<void>((resolve) => (release = resolve))
+    const { api } = await open(m, { shop, shopWait })
+    const listed = must(api.listLibrary.getMockImplementation())
+    api.listLibrary.mockImplementation(async (shelf) => (shelf === 'hardware' ? Promise.reject(new Error('The library is not answering.')) : listed(shelf)))
+    release()
+    await waitFor(() => expect(api.listLibrary).toHaveBeenCalledWith('hardware'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0))) // the failed read lands
+    await picked({ opening: { block: ff, section: lower.section } })
+    const drawer = choice('Holds', 'Drawer') as HTMLButtonElement
+    expect(drawer.disabled).toBe(true)
+    fireEvent.click(drawer)
+    await settled()
+    expect(api.applyModelOps).not.toHaveBeenCalled()
   })
 })
 

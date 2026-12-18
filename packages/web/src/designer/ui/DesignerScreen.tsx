@@ -18,6 +18,7 @@ import { findNumber, SPLIT_OWNED } from '@tenon/core'
 import type { NamedNumber } from '@tenon/core'
 import { useAppCtx } from '../../lib/AppContext.js'
 import { useModelStore } from '../../lib/modelStore.js'
+import { useCabinetSources } from '../../lib/useCabinetSources.js'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { CommandPalette } from '../../ui/CommandPalette.js'
@@ -49,6 +50,7 @@ export function DesignerScreen() {
   usePieceChanges()
   useRemoteRefusals()
   useHowIBuild({ revalidate: true }) // new parts start from How I build, which may have been changed in another tab
+  useCabinetSources({ revalidate: true }) // and a new door, hinge and slide from the library entries it names, read again too
 
   // A piece opened (or another tab): nothing on screen points into it yet.
   useEffect(() => {

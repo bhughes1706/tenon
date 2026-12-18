@@ -3,8 +3,11 @@
 // as it is when it is made, as one commit. The shop's "How I build" defaults (useHowIBuild) are what
 // the parts it makes start from, a cabinet's new door, hinge and slide come from How I build's library
 // entries (useCabinetSources), and new parts take random ids. The first reads of them are waited for:
-// until they have landed (or failed, when the standard defaults and the built-in door, hinge and slide
-// apply) an edit does nothing, and the controls that make one are disabled (useBlockEditReady).
+// until they have landed an edit does nothing, and the controls that make one are disabled
+// (useBlockEditReady). How I build that can't be read gives the standard defaults; the library
+// entries it names wait on a cabinet until they are read (a read that fails leaves the edits waiting
+// until a reader mounts and reads them again), and never wait on a piece that isn't a cabinet, whose
+// edits use none of them.
 
 import { useCallback } from 'react'
 import { randomIds } from '@tenon/core'
@@ -12,6 +15,7 @@ import type { IdMaker, Model, Op, ShopDefaults, Sources } from '@tenon/core'
 import { useCabinetSources } from '../../lib/useCabinetSources.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
+import { isCabinet } from '../model/cabinet.js'
 import { useScreenStore } from '../screenStore.js'
 import { useSendBatch } from './useCommit.js'
 import type { DoorEditOpts } from './useCommit.js'
@@ -19,18 +23,19 @@ import { designerData, useCutlistOpts } from './useDesignerData.js'
 
 export type BlockEdit = (build: (model: Model, shop: ShopDefaults, ids: IdMaker, sources: Sources) => Op[], opts?: DoorEditOpts) => boolean
 
-// Whether a layout edit can be made yet: false only while How I build, or the library entries it
-// names for a cabinet, are on their first read.
+// Whether a layout edit can be made yet: false while How I build is on its first read, and on a
+// cabinet while the library entries it names have not been read.
 export function useBlockEditReady(): boolean {
   const shop = useHowIBuild()
-  const sources = useCabinetSources() // both read every render: a hook is never skipped
-  return !shop.loading && !sources.loading
+  const sources = useCabinetSources() // every hook read every render: none is ever skipped
+  const cabinet = useModelStore((s) => s.model !== null && isCabinet(s.model))
+  return !shop.loading && !(cabinet && sources.loading)
 }
 
 // `build` is given the latest evaluated model, so one click after another each see the one before,
 // and the batch goes out through useSendBatch: true when the engine on this side took it; false
-// when there was nothing to change (no undo step), no piece, the engine refused, or How I build has
-// not arrived.
+// when there was nothing to change (no undo step), no piece, the engine refused, How I build has
+// not arrived, or (on a cabinet) the library entries it names have not been read.
 export function useBlockEdit(): BlockEdit {
   const send = useSendBatch()
   const cutOpts = useCutlistOpts()
@@ -38,9 +43,10 @@ export function useBlockEdit(): BlockEdit {
   const { sources, loading: reading } = useCabinetSources()
   return useCallback(
     (build, opts) => {
-      if (loading || reading) return false
+      if (loading) return false
       const { model } = designerData(useModelStore.getState().model, cutOpts)
-      return model ? send(build(model, shop, randomIds, sources), opts) : false
+      if (!model || (reading && isCabinet(model))) return false
+      return send(build(model, shop, randomIds, sources), opts)
     },
     [send, cutOpts, shop, loading, sources, reading],
   )

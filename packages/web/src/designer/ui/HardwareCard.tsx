@@ -55,6 +55,28 @@ function overTenon(model: Model, id: string): string[] {
     .map((w) => w.msg)
 }
 
+// A piece of hardware on a cabinet's part of no door (the case, a drawer box: one Claude placed, say):
+// its name and the block it is in, with a step up to it (BlockLine), and the part and face it is on.
+// Its distances are measured from a door's edges, and it is on no door, so the card gives none, and
+// nothing to move it by; the engine's warnings about it stay.
+export function HardwareFacts({ model, id, blockId, words }: { model: Model; id: string; blockId: string; words: string }) {
+  const p = model.hardware.find((h) => h.id === id)
+  if (!p) return null
+  const { name } = trayNote(p.type)
+  const { sub } = hardwareWords(model, null, id)
+  return (
+    <section className="card">
+      <BlockLine title={`${name} · ${words}`} up={words} onUp={() => pickBlock(blockId)} />
+      {sub && <p className="sub">{sub}</p>}
+      {overTenon(model, id).map((msg) => (
+        <p key={msg} className="warn">
+          {msg}
+        </p>
+      ))}
+    </section>
+  )
+}
+
 // On a cabinet (build 2a, Task 18) the card's first line names the door it is on and steps up to it
 // (BlockLine), and its distances are from that door's edges, as the engine measures them. A hinge an
 // opening hung (its `placed_by`) is placed by its door's hinge side and size: the card says so, and
