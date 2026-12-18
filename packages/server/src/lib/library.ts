@@ -415,7 +415,8 @@ function startersVersion(): number {
 //   2. adds each of the nine doors (below version 2 only) and each of the five cabinets whose key
 //      isn't on its shelf yet, with its starter_key;
 //   3. gives each hardware item with the name of a starter and no key that starter's key (in the
-//      starter_key column and in its document), which is how the six of version 2 are told from his own;
+//      starter_key column and in its document, which is otherwise left as stored: final review M19),
+//      which is how the six of version 2 are told from his own;
 //   4. adds each hardware starter whose key isn't on the shelf (from version 2: only the four it
 //      didn't have, so one he deleted is not brought back);
 //   5. records version 3.
@@ -488,7 +489,10 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
       const starter = STARTER_HARDWARE.find((h) => h.name === row.name && !have.has(`hardware/${h.key}`))
       const type = starter && hardwareTypeOf(row.id, row.doc)
       if (!starter || !type) continue
-      db.prepare('UPDATE library_items SET doc = ?, starter_key = ? WHERE id = ?').run(JSON.stringify({ ...type, key: starter.key }), starter.key, row.id)
+      // Its document as stored, plus the key: the fields the schema derives from its kind stay derived (no
+      // stored document is converted), and `type` is only the check that the row is a hardware type.
+      const stored = JSON.parse(row.doc) as Record<string, unknown>
+      db.prepare('UPDATE library_items SET doc = ?, starter_key = ? WHERE id = ?').run(JSON.stringify({ ...stored, key: starter.key }), starter.key, row.id)
       have.add(`hardware/${starter.key}`)
     }
     for (const type of STARTER_HARDWARE) {

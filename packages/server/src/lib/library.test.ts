@@ -735,3 +735,32 @@ describe('hardware entries', () => {
     expect(over.starter_key).toBeNull()
   })
 })
+
+// ── Seeding over his own library (final review M19) ──
+// Each test opens a database of its own, so these run last.
+
+describe('seeding keeps what he has', () => {
+  const freshDb = () => openDb(fs.mkdtempSync(path.join(os.tmpdir(), 'tenon-seeding-')))
+
+  it('a hardware row stored by build 1 under a starter\'s name gains its key, and nothing else', () => {
+    // The library as build 1 left it (starters at version 2): the knob stored with no key, and none of the
+    // fields build 2a reads from its kind (what, mount, slide, hinge, holes); his cost on it.
+    freshDb()
+    seedStarterLibrary({ info: () => {} })
+    const knob = STARTER_HARDWARE.find((h) => h.key === 'knob')!
+    getDb().prepare("DELETE FROM library_items WHERE starter_key = 'knob'").run()
+    const stored = { name: knob.name, kind: knob.kind, size: knob.size, unit_cost: 3.5, supplier: null }
+    getDb()
+      .prepare("INSERT INTO library_items (id, shelf, name, doc, created_at, updated_at) VALUES ('lib_OLDKNOB0001', 'hardware', ?, ?, 't0', 't0')")
+      .run(knob.name, JSON.stringify(stored))
+    getDb().prepare("UPDATE settings SET value = '2' WHERE key = 'library_starters_version'").run()
+
+    seedStarterLibrary({ info: () => {} })
+    const row = getDb().prepare("SELECT doc, starter_key, updated_at FROM library_items WHERE id = 'lib_OLDKNOB0001'").get() as
+      { doc: string; starter_key: string | null; updated_at: string }
+    expect(row.starter_key).toBe('knob')
+    expect(JSON.parse(row.doc)).toEqual({ ...stored, key: 'knob' }) // as stored, plus its key: no field derived from its kind
+    expect(row.updated_at).toBe('t0')
+    expect(listLibrary('hardware').find((i) => i.id === 'lib_OLDKNOB0001')!.hardware_type).toMatchObject({ key: 'knob', what: knob.what, mount: knob.mount, unit_cost: 3.5 }) // read in full, as before
+  })
+})
