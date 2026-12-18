@@ -284,6 +284,23 @@ describe('rabbets, dovetails and box joints hide a length', () => {
     expect(spanLength(m)).toBeCloseTo(16.5, 9)
   })
 
+  it('a half-blind lap as thick as the pin board leaves no tails, and is refused in words', () => {
+    for (const lap of [0.5, 0.75]) {
+      const m = between({ type: 'dovetail', params: { variant: 'half_blind', lap }, ends: [0.5, 0.5] })
+      const errors = evaluateRules(m).errors.filter((e) => e.code === 'RULE_LAP_TOO_DEEP')
+      expect(errors.map((e) => e.joints), `lap ${lap}`).toEqual([['jnt_l'], ['jnt_r']])
+      const [left] = errors
+      expect(left.boards).toEqual(['brd_span', 'brd_end_l'])
+      expect(left.msg).toBe(
+        `The half-blind dovetails of Span board into Left end have no tails: a ${lap === 0.5 ? '1/2' : '3/4'}″ lap in the 1/2″ Left end ` +
+          'leaves nothing for them. Make the lap less than 1/2″.',
+      )
+    }
+    // Just short of it: tails 1/32″ long, and no refusal.
+    const m = between({ type: 'dovetail', params: { variant: 'half_blind', lap: 0.46875 }, ends: [0.5, 0.5] })
+    expect(spanLength(m)).toBeCloseTo(16.0625, 9)
+  })
+
   it('a through tail board hides the whole thickness', () => {
     const m = between({ type: 'dovetail', params: { variant: 'through' }, ends: [0.5, 0.5] })
     expect(spanLength(m)).toBeCloseTo(17, 9)

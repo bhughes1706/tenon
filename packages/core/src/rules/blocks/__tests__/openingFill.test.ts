@@ -644,19 +644,21 @@ describe('a locked part of a placed front', () => {
 })
 
 describe('the fill hooks', () => {
-  it('door, pair and fixed are registered however core is loaded, and a drawer has no hook yet', async () => {
+  it('door, pair, fixed and drawer are registered however core is loaded', async () => {
+    const kinds = ['door', 'pair', 'fixed', 'drawer'] as const
     // As the web and the server load it: from the package's index.
     vi.resetModules()
     const core = await import('../../../index.js')
-    for (const kind of ['door', 'pair', 'fixed'] as const) expect(() => core.hooksOf(kind)).not.toThrow()
-    expect(() => core.hooksOf('drawer')).toThrow('no fill hook for drawer')
-    // From the kits first, the module the registry was in.
-    vi.resetModules()
-    await import('../kits.js')
-    const again = await import('../../../index.js')
-    for (const kind of ['door', 'pair', 'fixed'] as const) expect(() => again.hooksOf(kind)).not.toThrow()
+    for (const kind of kinds) expect(() => core.hooksOf(kind)).not.toThrow()
+    // From the kits first, the module the registry was in; from the drawers first (Task 12).
+    for (const first of ['../kits.js', '../drawer.js']) {
+      vi.resetModules()
+      await import(first)
+      const again = await import('../../../index.js')
+      for (const kind of kinds) expect(() => again.hooksOf(kind), `${first}: ${kind}`).not.toThrow()
+    }
 
     const c = b18()
-    expect(() => setOpeningFill(c.m, c.ffId, c.upper, { kind: 'drawer' }, sources, shop, c.ids)).toThrow('no fill hook for drawer')
+    expect(setOpeningFill(c.m, c.ffId, c.upper, { kind: 'drawer' }, sources, shop, c.ids).length).toBeGreaterThan(0)
   })
 })

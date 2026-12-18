@@ -18,6 +18,9 @@ export {
   type CaseBlock,
   type CaseParts,
   type CaseChoices,
+  type DrawerBoxBlock,
+  type DrawerBoxParts,
+  type DrawerBoxChoices,
 } from './schema.js'
 export { blockRefusals } from './validate.js'
 export { blockBoards, blockOfBoard, blockById, childBlocks, topBlocks, holderOf, blockWords, isDoorBlock, isFaceFrame } from './tree.js'
@@ -61,3 +64,4 @@ export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
 export { placeDoorOps, extractDoor, doorEntryRefusal, type PlaceInto } from './place.js'
 export { makeCabinetOps, setCaseTop, setCaseBack, setCaseBase, setCaseJoint, setFaceFrameJoint, type CabinetSpec } from './case.js'
+export { setDrawerSlide, setDrawerJoint, setDrawerFront, slideSupportOps, drawerBoxWhy } from './drawer.js'

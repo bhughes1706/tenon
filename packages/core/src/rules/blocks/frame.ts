@@ -25,7 +25,7 @@ import type { Op } from '../../ops.js'
 import { tenonLenRule, tenonThickRule, type ShopDefaults } from '../../shop.js'
 import type { NumberRule } from '../numberRules.js'
 import type { Anchor, AxisRule } from '../schema.js'
-import type { Block, BlockBox, CaseBlock, FrameBlock, Section } from './schema.js'
+import type { Block, BlockBox, CaseBlock, DrawerBoxBlock, FrameBlock, Section } from './schema.js'
 import { blockSections, isFaceFrame, sectionPlaces, type SectionBounds, type SectionPlace } from './tree.js'
 
 // The section tree's readers live with what a block holds (tree.ts); the layout edits find them here.
@@ -483,7 +483,8 @@ export function shoulderOps(model: Model): Op[] {
 //   - a frame's (a door's or a face frame's): stiles, rails, dividers, and a door's panels, glass and stops;
 //   - a case's: its sides, bottom, back, top or stretchers, nailer, base parts and slide supports
 //     (each with the face frame mullion it is behind), its dividers (fixed shelves and partitions)
-//     and its adjustable shelves.
+//     and its adjustable shelves;
+//   - a drawer box's: its front, sides, bottom and back, its slide spacers and its runners.
 export type BlockPartRole =
   | { role: 'stile'; side: 'left' | 'right' }
   | { role: 'rail'; which: 'top' | 'bottom' }
@@ -495,6 +496,7 @@ export type BlockPartRole =
   | { role: 'base'; which: CaseBasePart }
   | { role: 'support'; mullion: string }
   | { role: 'shelf'; section: string }
+  | { role: 'front' | 'spacer' | 'runner' }
 
 // What each board of a case's `base` is, by the base it is (rules/blocks/schema.ts CasePartsSchema).
 export type CaseBasePart = 'front' | 'back' | 'left_rail' | 'right_rail' | 'toe_kick'
@@ -507,10 +509,11 @@ export const BASE_PARTS: Record<CaseBlock['choices']['base'], CaseBasePart[]> = 
 // Each board a frame or case block names, by id, with its role: a divider by the section its split
 // divides and its place among the split's dividers, a fill by the section it fills. A face frame's
 // openings hold blocks, not boards, so its fills have no roles. A slab block's one board is the door
-// itself and has no frame role (an empty map).
+// itself and has no frame role (an empty map). A drawer box's parts have theirs (drawerBoxRoles).
 export function partRoles(block: Block): Map<string, BlockPartRole> {
   const roles = new Map<string, BlockPartRole>()
   if (block.type === 'slab') return roles
+  if (block.type === 'drawer_box') return drawerBoxRoles(block, roles)
   if (block.type === 'case') caseRoles(block, roles)
   else {
     const { stile_l, stile_r, rail_top, rail_bottom } = block.parts
@@ -549,4 +552,16 @@ function caseRoles(block: CaseBlock, roles: Map<string, BlockPartRole>): void {
     if (base[k]) roles.set(id, { role: 'base', which: base[k] })
   })
   for (const s of p.supports) roles.set(s.board, { role: 'support', mullion: s.mullion })
+}
+
+function drawerBoxRoles(block: DrawerBoxBlock, roles: Map<string, BlockPartRole>): Map<string, BlockPartRole> {
+  const p = block.parts
+  if (p.front) roles.set(p.front, { role: 'front' })
+  roles.set(p.side_l, { role: 'side', side: 'left' })
+  roles.set(p.side_r, { role: 'side', side: 'right' })
+  roles.set(p.bottom, { role: 'bottom' })
+  roles.set(p.back, { role: 'back' })
+  for (const id of p.spacers ?? []) roles.set(id, { role: 'spacer' })
+  for (const id of p.runners ?? []) roles.set(id, { role: 'runner' })
+  return roles
 }

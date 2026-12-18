@@ -18,6 +18,12 @@ import type { NumberExpr, NumberRule } from './rules/numberRules.js'
 export const CaseJointSchema = z.enum(['dado', 'rabbet', 'screws', 'dowels', 'pocket_screws', 'dovetails'])
 export type CaseJoint = z.infer<typeof CaseJointSchema>
 
+// How a drawer box's front and its back meet its sides.
+export const DrawerFrontJointSchema = z.enum(['half_blind', 'through', 'box', 'rabbet', 'dowels'])
+export const DrawerBackJointSchema = z.enum(['dado', 'through', 'box', 'rabbet'])
+export type DrawerFrontJoint = z.infer<typeof DrawerFrontJointSchema>
+export type DrawerBackJoint = z.infer<typeof DrawerBackJointSchema>
+
 export const ShopDefaultsSchema = z
   .object({
     joints: z
@@ -82,8 +88,8 @@ export const ShopDefaultsSchema = z
         bottom_up: z.number().nonnegative().default(0.5), // the bottom's groove, up from the box's lower edge
         dado_d: z.number().positive().default(0.25), // the depth of the dadoes and grooves
         back_in: z.number().nonnegative().default(0.5), // the back, in from the sides' rear ends
-        front_joint: z.enum(['half_blind', 'through', 'box', 'rabbet', 'dowels']).default('half_blind'),
-        back_joint: z.enum(['dado', 'through', 'box', 'rabbet']).default('dado'),
+        front_joint: DrawerFrontJointSchema.default('half_blind'),
+        back_joint: DrawerBackJointSchema.default('dado'),
         front: z.enum(['applied', 'integral']).default('applied'),
         slide: idSchema('lib_').nullable().default(null), // null: the built-in side-mount slide
         runner_side: z.number().nonnegative().default(0.03125), // wooden runners' room beside the box

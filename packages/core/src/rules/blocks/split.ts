@@ -294,7 +294,7 @@ function unusedNumbers(after: Model, blockId: string, candidates: string[]): Nam
     ...after.joints.filter((j) => !j.generated).flatMap((j) => linked(j.links, scopeOf(j.a) ?? scopeOf(j.b))),
     ...after.openings.flatMap((o) => openingReads(o).flatMap((name) => keyIn(scopeOfOpening(after, o.id), name))),
     ...(after.blocks ?? []).flatMap((b) =>
-      [...(b.type === 'slab' ? [] : splitNumbers(b.root)), ...boxExprs(b.box).flatMap((e) => namesIn(e))].flatMap((name) => keyIn(b.id, name)),
+      [...(b.type === 'frame' || b.type === 'case' ? splitNumbers(b.root) : []), ...boxExprs(b.box).flatMap((e) => namesIn(e))].flatMap((name) => keyIn(b.id, name)),
     ),
   ])
   const unread = new Map<string, NamedNumber>()

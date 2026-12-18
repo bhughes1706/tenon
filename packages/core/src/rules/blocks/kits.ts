@@ -161,7 +161,7 @@ export function kitOf(block: Block): SectionKit {
 // edits can't find their way around).
 export function openBlock(model: Model, blockId: string, shop: ShopDefaults, ids: IdMaker): Laid | null {
   const block = blockById(model, blockId)
-  if (!block || block.type === 'slab') return null
+  if (!block || (block.type !== 'frame' && block.type !== 'case')) return null
   const kit = kitOf(block)
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   if (!Object.values(kit.rootBounds(block)).every((id) => boards.has(id))) return null

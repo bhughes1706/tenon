@@ -85,7 +85,7 @@ export type RuleErrorCode =
   | 'RULE_SPAN_JOINT_UNSUPPORTED' | 'RULE_STUB_NO_GROOVE' | 'RULE_REPEAT_NEEDS_SPAN' | 'RULE_OPENING_EMPTY'
   | 'RULE_FILL_NEEDS_PANEL_FIT' | 'RULE_FILL_NO_GROOVE' | 'RULE_PANEL_PROUD' | 'RULE_BAD_COUNT'
   | 'RULE_TOO_MANY_BOARDS' | 'RULE_NUMBER_LOOP' | 'RULE_BAD_RULE' | 'RULE_DIVIDE_TOO_SHORT' | 'RULE_TENONS_MEET'
-  | 'RULE_NO_LENGTH_FITS' | 'RULE_BOX_TOO_SMALL'
+  | 'RULE_NO_LENGTH_FITS' | 'RULE_BOX_TOO_SMALL' | 'RULE_LAP_TOO_DEEP'
 
 // Each error names the parts (by name in `msg`, by id in `boards`/`joints`) and says what to
 // change (spec §11.4). An error about named numbers (a loop, a rule that can't be worked out)

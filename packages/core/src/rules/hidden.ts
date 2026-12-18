@@ -11,8 +11,8 @@
 //     rabbeted board's thickness); the rabbeted one spanning to its mate runs the rabbet's width
 //     (else the mate's thickness);
 //   - a dovetail: the tail board runs the pin board's extent along the span, less the lap on a
-//     half-blind one (else a quarter of the pin board's thickness); the pin board runs the tail
-//     board's extent;
+//     half-blind one (else a quarter of the pin board's thickness), which must leave the tails some
+//     length; the pin board runs the tail board's extent;
 //   - a box joint: the mate's extent along the span, either way.
 
 import type { Model } from '../model.js'
@@ -152,10 +152,20 @@ export function engagementAt(model: Model, span: Board, anchor: Board, axis: Axi
     const through = extent.max - extent.min
     // a pin board (`a`) spanning to the tail boards, or a through tail board: the whole extent
     if (j.a === span.id || j.params.variant !== 'half_blind') return { value: through, joint: j.id, number: null }
-    // half-blind: the tails stop a lap short of the pin board's far face
+    // half-blind: the tails stop a lap short of the pin board's far face; a lap as thick as the pin
+    // board leaves them nothing
     const lap = typeof j.params.lap === 'number' ? j.params.lap : anchor.dims.t / 4
+    if (through - lap <= 1e-9) {
+      return {
+        code: 'RULE_LAP_TOO_DEEP',
+        ...where,
+        msg:
+          `The half-blind dovetails of ${span.name} into ${anchor.name} have no tails: a ${fmtInches(lap)} lap in the ` +
+          `${fmtInches(through)} ${anchor.name} leaves nothing for them. Make the lap less than ${fmtInches(through)}.`,
+      }
+    }
     return {
-      value: Math.max(0, through - lap),
+      value: through - lap,
       joint: j.id,
       number: linkedNumber(model, j.links, 'params.lap', scopeOfJoint(model, j)) ?? null,
     }

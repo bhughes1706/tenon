@@ -6,17 +6,19 @@
 // ("Mullion width, top section"), and labelOps keeps them in step the same way. withNames, which
 // every layout edit ends with, also brings the stepped shoulders at rabbet-first glass corners into
 // line with the layout (frame.ts shoulderOps), a cabinet's hinges into line with its doors
-// (openingFill.ts hingeWork), and the name of each block an opening holds into line with where it is
-// (tree.ts blockWords: "Door, lower").
+// (openingFill.ts hingeWork), a cabinet's slide supports into line with its drawers (drawer.ts
+// supportWork), and the name of each block an opening holds into line with where it is (tree.ts
+// blockWords: "Door, lower").
 
 import type { Model } from '../../model.js'
 import type { Op, SetNumberOp } from '../../ops.js'
 import { validateOps } from '../../validators.js'
 import { applyOps } from '../../apply.js'
-import type { Block, CaseBlock, FrameBlock, SlabBlock } from './schema.js'
+import type { Block, CaseBlock, DrawerBoxBlock, FrameBlock, SlabBlock } from './schema.js'
 import { nestsIn, partRoles, randomIds, sectionPlaces, shoulderOps, type BlockPartRole, type IdMaker } from './frame.js'
 import { blockWords, holderOf, isFaceFrame } from './tree.js'
 import { glueWork, hingeWork } from './openingFill.js'
+import { supportWork } from './drawer.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
@@ -46,15 +48,16 @@ const EPS = 1e-9
 // A face frame's parts are named as a door's (build 1's frame names), but its stiles are always the
 // left and the right, and its middle rails never a lock rail. A slab block's board is the "Door", or
 // in an opening the "Fixed front" or the "Drawer front".
-// A case's parts are named by their role (caseNames). `boxOf` gives the boxes of the model's blocks
+// A case's parts are named by their role (roleNames), and so are a drawer box's: "Box front", "Left
+// side", "Right side", "Bottom", "Back", "Slide spacer", "Runner". `boxOf` gives the boxes of the model's blocks
 // (the evaluated model's, rules/blockBoxes.ts), worked out only for a block with a box of its own.
 export function partNames(model: Model, block: Block, boxOf: BoxOf = boxesOf(model)): Record<string, string> {
   const renamed = new Set(block.renamed)
   const names =
     block.type === 'slab'
       ? { [block.parts.slab]: slabName(model, block) }
-      : block.type === 'case'
-        ? caseNames(block)
+      : block.type === 'case' || block.type === 'drawer_box'
+        ? roleNames(block)
         : frameNames(model, block, renamed, boxOf)
   for (const id of Object.keys(names)) {
     const own = renamed.has(id) ? model.boards.find((b) => b.id === id)?.name : undefined
@@ -163,11 +166,12 @@ function frameNames(model: Model, block: FrameBlock, renamed: Set<string>, boxOf
 // A case's parts, by their role (cabinets design §5.2): "Left side", "Right side", "Bottom", "Back",
 // "Top", "Front stretcher", "Back stretcher", "Nailer"; the base's "Base front", "Base back", "Left
 // base rail", "Right base rail" or "Toe kick"; a "Slide support"; a fixed "Shelf" or a "Partition"
-// dividing the interior; an "Adjustable shelf".
-function caseNames(block: CaseBlock): Record<string, string> {
+// dividing the interior; an "Adjustable shelf". A drawer box's (§5.4): its "Box front", "Left side",
+// "Right side", "Bottom" and "Back", a "Slide spacer", a "Runner".
+function roleNames(block: CaseBlock | DrawerBoxBlock): Record<string, string> {
   const names: Record<string, string> = {}
   for (const [id, role] of partRoles(block)) {
-    const name = caseRoleName(role)
+    const name = roleName(role)
     if (name !== null) names[id] = name
   }
   return names
@@ -175,7 +179,7 @@ function caseNames(block: CaseBlock): Record<string, string> {
 
 const BASE_NAMES = { front: 'Base front', back: 'Base back', left_rail: 'Left base rail', right_rail: 'Right base rail', toe_kick: 'Toe kick' }
 
-function caseRoleName(r: BlockPartRole): string | null {
+function roleName(r: BlockPartRole): string | null {
   switch (r.role) {
     case 'side':
       return r.side === 'left' ? 'Left side' : 'Right side'
@@ -197,8 +201,14 @@ function caseRoleName(r: BlockPartRole): string | null {
       return r.dir === 'rails' ? 'Shelf' : 'Partition'
     case 'shelf':
       return 'Adjustable shelf'
+    case 'front':
+      return 'Box front'
+    case 'spacer':
+      return 'Slide spacer'
+    case 'runner':
+      return 'Runner'
     default:
-      return null // a frame's roles: never a case's
+      return null // a frame's roles: never a case's or a drawer box's
   }
 }
 
@@ -233,23 +243,35 @@ function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
 
 // A layout edit's batch, then the hinges it moves, adds or takes away (openingFill.ts hingeWork: new
 // ones take their ids from `ids`), the strips its placed fronts' panels are glued from (glueWork), the
+// slide supports its drawers call for (drawer.ts supportWork: new ones take their ids from `ids`), the
 // renames and relabels it brings (nameOps, labelOps) and the stepped shoulders its glass calls for
 // (shoulderOps), worked out on the one model it leaves (the hinges change nothing but its hardware,
-// the strips nothing but its panels' glue-up). A number the batch makes takes its label in the op that
-// makes it. Numbers are told apart by their keys, their block and their name (rules/scope.ts).
+// the strips nothing but its panels' glue-up, the supports nothing but themselves and the case's
+// record). A number the batch makes takes its label in the op that makes it. Numbers are told apart by
+// their keys, their block and their name (rules/scope.ts).
 export function withNames(model: Model, batch: Op[], ids: IdMaker = randomIds): Op[] {
   const settled = settle(model, batch)
   if (!settled) return batch
   const boxOf = boxesOf(settled) // the boxes of the blocks as the batch leaves them, worked out once
   const hinges = hingeWork(settled, boxOf, ids)
   const glue = glueWork(settled, boxOf)
-  const after = { ...settled, hardware: hinges.hardware, boards: glue.boards }
+  const supports = supportWork(settled, boxOf, ids)
+  const glued = { ...settled, hardware: hinges.hardware, boards: glue.boards }
+  const after = supports.length > 0 ? applyOps(glued, supports).model : glued
   const had = numberKeys(model)
   const labels = relabels(model, after, boxOf)
   const key = (o: SetNumberOp): string => numberKey({ block: o.block ?? null, name: o.name })
   const made = new Map(labels.filter((o) => !had.has(key(o))).map((o) => [key(o), o.label]))
   const labelled = batch.map((op): Op => (op.op === 'set_number' && op.label !== undefined && made.has(key(op)) ? { ...op, label: made.get(key(op)) } : op))
-  return [...labelled, ...hinges.ops, ...glue.ops, ...renames(after, boxOf), ...shoulderOps(after), ...labels.filter((o) => had.has(key(o)))]
+  return [
+    ...labelled,
+    ...hinges.ops,
+    ...glue.ops,
+    ...supports,
+    ...renames(after, boxOf),
+    ...shoulderOps(after),
+    ...labels.filter((o) => had.has(key(o))),
+  ]
 }
 
 const numberKeys = (model: Model): Set<string> => new Set((model.piece?.numbers ?? []).map(numberKey))
@@ -303,7 +325,7 @@ function splitLabels(model: Model, boxOf: BoxOf = boxesOf(model)): Map<string, s
     users.set(key, u)
   }
   for (const block of model.blocks ?? []) {
-    if (block.type === 'slab') continue
+    if (block.type === 'slab' || block.type === 'drawer_box') continue
     const names = partNames(model, block, boxOf)
     const widths = block.type === 'case' ? ['Shelf thickness', 'Partition thickness'] : ['Middle rail width', 'Mullion width']
     for (const { section, words } of sectionPlaces(block)) {

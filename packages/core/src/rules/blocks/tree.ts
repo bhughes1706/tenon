@@ -22,12 +22,15 @@ export const isDoorBlock = (block: Block): block is FrameBlock | SlabBlock =>
 // Every section of a tree, parents before the sections they hold.
 const sectionsOf = (s: Section): Section[] => [s, ...(s.split?.sections ?? []).flatMap(sectionsOf)]
 
-// Every section a block's record holds: a frame's or a case's tree; none for a slab.
-export const blockSections = (block: Block): Section[] => (block.type === 'slab' ? [] : sectionsOf(block.root))
+// Every section a block's record holds: a frame's or a case's tree; none for a slab or a drawer box.
+export const blockSections = (block: Block): Section[] =>
+  block.type === 'frame' || block.type === 'case' ? sectionsOf(block.root) : []
 
 // The boards a block's parts are, each once for each use: a frame's stiles and rails, a slab's board,
 // a case's sides, bottom, back, top or stretchers, nailer, base parts and slide supports (not the
-// face frame mullions the supports are behind, which are the face frame's).
+// face frame mullions the supports are behind, which are the face frame's), a drawer box's front,
+// sides, bottom and back, its slide spacers and its runners (each list may be missing from a record
+// the screen reads unparsed: none).
 export function blockParts(block: Block): string[] {
   switch (block.type) {
     case 'frame':
@@ -48,6 +51,10 @@ export function blockParts(block: Block): string[] {
         ...p.base,
         ...p.supports.map((s) => s.board),
       ]
+    }
+    case 'drawer_box': {
+      const p = block.parts
+      return [...(p.front ? [p.front] : []), p.side_l, p.side_r, p.bottom, p.back, ...(p.spacers ?? []), ...(p.runners ?? [])]
     }
   }
 }

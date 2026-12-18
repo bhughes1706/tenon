@@ -1,7 +1,8 @@
 // The block record (the furniture foundation, Task 3): what a door IS, stored on the model beside
 // its ordinary boards. A Frame block is stiles, a top and a bottom rail, and a tree of sections,
 // each split by dividers or filled with a panel or glass; a Slab block is one board; a Case block
-// (build 2a) is a cabinet's plywood box, its base and its interior. The record
+// (build 2a) is a cabinet's plywood box, its base and its interior; a Drawer box block (build 2a) is a
+// drawer's box, its sides, front, back and bottom, and the spacers and runners it rides on. The record
 // only NAMES real boards, openings and numbers: the boards keep their own placements and rules,
 // so the evaluator, the cut list, the joints, hardware and undo work on them as they always did.
 // The layout edits (Tasks 6-9) write the record and the boards in one batch; blockRefusals
@@ -14,7 +15,7 @@
 
 import { z } from 'zod'
 import { idSchema } from '../../ids.js'
-import { CaseJointSchema } from '../../shop.js'
+import { CaseJointSchema, DrawerBackJointSchema, DrawerFrontJointSchema } from '../../shop.js'
 import { AnchorSchema, HardwareTypeSchema, NamedNumberSchema, SpacingSchema } from '../schema.js'
 import { NumberExprSchema } from '../numberRules.js'
 
@@ -225,6 +226,25 @@ const CaseChoicesSchema = z
   })
   .strict()
 
+// A drawer box (build 2a, Task 12; cabinets design §5.4): its parts, and how its front and its back
+// meet its sides. It has no interior.
+//   front   — the box's own front; null when the drawer front is the box's front (attached integral).
+//   spacers — the slide spacers between the case (a side or a partition) and the opening's edges.
+//   runners — the two wooden runners it rides on (a slide that is wooden runners), else none.
+const DrawerBoxPartsSchema = z
+  .object({
+    side_l: board,
+    side_r: board,
+    back: board,
+    bottom: board,
+    front: board.nullable(),
+    spacers: z.array(board).default([]),
+    runners: z.array(board).default([]),
+  })
+  .strict()
+
+const DrawerBoxChoicesSchema = z.object({ front_joint: DrawerFrontJointSchema, back_joint: DrawerBackJointSchema }).strict()
+
 // A frame is a door's frame, or a cabinet's face frame (`use`): the same stiles, rails and sections,
 // a face frame's openings holding doors, drawers or nothing (§5.3). A stored frame is a door.
 export const BlockSchema = z.discriminatedUnion('type', [
@@ -239,6 +259,7 @@ export const BlockSchema = z.discriminatedUnion('type', [
     .strict(),
   z.object({ ...blockBase, type: z.literal('slab'), parts: z.object({ slab: board }).strict() }).strict(),
   z.object({ ...blockBase, type: z.literal('case'), parts: CasePartsSchema, choices: CaseChoicesSchema, root: SectionSchema }).strict(),
+  z.object({ ...blockBase, type: z.literal('drawer_box'), parts: DrawerBoxPartsSchema, choices: DrawerBoxChoicesSchema }).strict(),
 ])
 export type Block = z.infer<typeof BlockSchema>
 export type FrameBlock = Extract<Block, { type: 'frame' }>
@@ -246,3 +267,6 @@ export type SlabBlock = Extract<Block, { type: 'slab' }>
 export type CaseBlock = Extract<Block, { type: 'case' }>
 export type CaseParts = CaseBlock['parts']
 export type CaseChoices = CaseBlock['choices']
+export type DrawerBoxBlock = Extract<Block, { type: 'drawer_box' }>
+export type DrawerBoxParts = DrawerBoxBlock['parts']
+export type DrawerBoxChoices = DrawerBoxBlock['choices']

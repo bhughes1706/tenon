@@ -30,11 +30,12 @@ const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${on
 const namedBoards = (block: Block): string[] => [...blockBoards(block), ...block.renamed]
 
 // How a refusal names a block's record, and where Brian changes one of its parts: a door's layout
-// (a frame door or a slab), the face frame, the case.
+// (a frame door or a slab), the face frame, the case, a drawer box.
 type Layout = { the: string; of: string; change: string }
 const DOOR: Layout = { the: "The door's layout", of: "the door's layout", change: 'pick it on the door and use Remove there' }
 function layoutOf(block: Block): Layout {
   if (block.type === 'case') return { the: 'The case', of: 'the case', change: 'pick the case and change it there' }
+  if (block.type === 'drawer_box') return { the: 'The drawer box', of: 'the drawer box', change: 'pick the drawer and change it there' }
   if (isFaceFrame(block)) {
     return { the: 'The face frame', of: 'the face frame', change: 'pick the face frame and change it there' }
   }
@@ -80,7 +81,7 @@ function problems(model: Model, was: Model): string[] {
       uses.set(id, (uses.get(id) ?? 0) + 1)
       if (!usedBy.has(id)) usedBy.set(id, layout)
     }
-    if (block.type !== 'slab') {
+    if (block.type === 'frame' || block.type === 'case') {
       const lacks = (id: string): void => void out.push(`${layout.the} names ${id}, which isn't in the piece.`)
       sectionProblems(model, block, {
         boards,

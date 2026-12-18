@@ -1,6 +1,6 @@
 // Doors, pairs and fixed fronts in a face frame's openings (build 2a, Task 11; cabinets design §5.4,
-// plan D4 and D5). An opening holds nothing, a door, a pair of doors, a drawer (Task 12) or a fixed
-// front; each front is a block of its own, in a box the opening and the fit give:
+// plan D4 and D5). An opening holds nothing, a door, a pair of doors, a drawer (drawer.ts, Task 12) or
+// a fixed front; each front is a block of its own, in a box the opening and the fit give:
 //   - overlay: the opening grown by `overlay` each side, in front of the face frame, `door_t` thick;
 //   - inset: the opening shrunk by `inset_gap` each side, flush with the face frame's front;
 //   - a pair: the left door from the opening's left edge to its middle, the right from the middle to
@@ -30,9 +30,10 @@ import type { Sources } from '../starters/sources.js'
 import { swapBoxAxis } from './case.js'
 import { face, glueUp, makeSlabDoorOps, randomIds, rectOpening, replaceSection, type BlockAt, type IdMaker } from './frame.js'
 import { registerFill } from './fillRegistry.js'
-import { hooksOf, onFrame, openBlock, type FillHooks } from './kits.js'
+import { hooksOf, onFrame, openBlock, type FillHooks, type Laid } from './kits.js'
 import { withNames } from './names.js'
 import { doorEntryRefusal, extractDoor, inOrder, placeDoorOps } from './place.js'
+import { drawerIn } from './drawer.js'
 import type { Block, BlockBox, Fill, FrameBlock } from './schema.js'
 import { openingSize } from './split.js'
 import {
@@ -61,7 +62,7 @@ export type OpeningChoice =
 // The child blocks a fill holds.
 export { heldBlocks as fillBlocks } from './tree.js'
 
-type Fit = 'overlay' | 'inset'
+export type Fit = 'overlay' | 'inset'
 type Side = 'left' | 'right'
 type Front = Extract<Fill, { kind: 'door' | 'pair' | 'fixed' }>
 const isFront = (fill: Fill): fill is Front => fill.kind === 'door' || fill.kind === 'pair' || fill.kind === 'fixed'
@@ -72,8 +73,8 @@ const isFront = (fill: Fill): fill is Front => fill.kind === 'door' || fill.kind
 type FitName = 'overlay' | 'inset_gap' | 'pair_gap'
 const FIT_LABELS: Record<FitName, string> = { overlay: 'Overlay', inset_gap: 'Gap', pair_gap: 'Gap between the doors' }
 const FIT_NAMES = new Set<string>(Object.keys(FIT_LABELS))
-const fitName = (fit: Fit): FitName => (fit === 'overlay' ? 'overlay' : 'inset_gap')
-const fitNumber = (name: FitName, shop: ShopDefaults, block: string | null = null): SetNumberOp => ({
+export const fitName = (fit: Fit): FitName => (fit === 'overlay' ? 'overlay' : 'inset_gap')
+export const fitNumber = (name: FitName, shop: ShopDefaults, block: string | null = null): SetNumberOp => ({
   op: 'set_number',
   name,
   value: shop.doors[name],
@@ -83,11 +84,12 @@ const fitNumber = (name: FitName, shop: ShopDefaults, block: string | null = nul
   source: 'how_i_build',
 })
 
-// A front's own fit numbers as they stand, made again for the block that takes its place (a new
-// style, a new section's copy): its value, rule and words kept.
-const keptFitNumbers = (model: Model, blockId: string): SetNumberOp[] =>
+// A block's own numbers as they stand (those named `names`, else all of them), made again for the
+// block that takes its place (a new style, a new section's copy, a drawer box made again): its value,
+// rule and words kept. A front's own fit numbers are keptFitNumbers.
+export const keptNumbers = (model: Model, blockId: string, names?: ReadonlySet<string>): SetNumberOp[] =>
   numbersOwnedBy(model, blockId)
-    .filter((n) => FIT_NAMES.has(n.name))
+    .filter((n) => !names || names.has(n.name))
     .map((n: NamedNumber): SetNumberOp => ({
       op: 'set_number',
       name: n.name,
@@ -99,12 +101,13 @@ const keptFitNumbers = (model: Model, blockId: string): SetNumberOp[] =>
       block: null,
       source: n.source ?? null,
     }))
+export const keptFitNumbers = (model: Model, blockId: string): SetNumberOp[] => keptNumbers(model, blockId, FIT_NAMES)
 
 // Where a front's block sits (D4): across the opening, or the left or right half of it for a pair;
 // grown by the overlay or shrunk by the gap; in front of the face frame (overlay) or flush with its
 // front (inset), `door_t` thick. Its expressions read the front's numbers (the right door of a pair
 // reads the left's).
-type Part = 'whole' | 'left' | 'right'
+export type Part = 'whole' | 'left' | 'right'
 const minus = (e: NumberExpr): NumberExpr => ({ op: 'sub', a: 0, b: e })
 function frontBox(ffId: string, opening: string, fit: Fit, part: Part): BlockBox {
   const edge = (): NumberExpr => (fit === 'overlay' ? { n: 'overlay' } : minus({ n: 'inset_gap' }))
@@ -129,15 +132,36 @@ const partsOf = (fill: Front): [string, Part][] =>
 // its first block takes.
 type Make = { kind: Front['kind']; fit: Fit; hinged: Side; hinge: HardwareType | null; numbers: SetNumberOp[] }
 // What it is made from: a door style (a Doors shelf entry, or a front taken out as one: extractDoor),
-// or, for a new fixed front, a slab of this starting size (the rules size it to its box) and wood.
-type Style = { door: Model } | { slab: [number, number, number]; species: string }
+// or, for a new fixed front or drawer front, a slab of this starting size (the rules size it to its
+// box) and wood.
+export type Style = { door: Model } | { slab: [number, number, number]; species: string }
 
 // The cabinet's wood (D3): its face frame's left stile's.
-const woodOf = (model: Model, ff: FrameBlock): string | undefined => model.boards.find((b) => b.id === ff.parts.stile_l)?.species
+export const woodOf = (model: Model, ff: FrameBlock): string | undefined => model.boards.find((b) => b.id === ff.parts.stile_l)?.species
 
-// A slab front in its box: the slab door (frame.ts makeSlabDoorOps), its board the "Fixed front", and
-// its numbers, its thickness and `numbers`, after its block (a block that shares has none).
-function slabOps(size: [number, number, number], species: string, at: BlockAt & { name: string }, numbers: SetNumberOp[], ids: IdMaker): { ops: Op[]; block: string } {
+// A new slab front for section `place` of `laid`'s face frame `ff`, fitted `fit`: the opening grown by
+// the overlay (or shrunk by the gap) each side, `t` thick, in the cabinet's wood (else `species`). Null
+// for a face frame with no left stile and no wood given: one the edits can't find their way around.
+export function slabStyle(laid: Pick<Laid, 'model' | 'boards'>, ff: FrameBlock, place: SectionPlace, fit: Fit, shop: ShopDefaults, t: number, species?: string): Style | null {
+  const { x, y } = openingSize(laid, place.bounds)
+  const grow = fit === 'overlay' ? shop.doors.overlay : -shop.doors.inset_gap
+  const start = (n: number): number => (Number.isFinite(n) && n > 0 ? n : 1)
+  const wood = woodOf(laid.model, ff) ?? species
+  if (wood === undefined) return null
+  return { slab: [start(x[1] - x[0] + 2 * grow), start(y[1] - y[0] + 2 * grow), start(t)], species: wood }
+}
+
+// A slab front in its box: the slab door (frame.ts makeSlabDoorOps), its board named for its role
+// (`role`: the "Fixed front", the "Drawer front"), and its numbers, its thickness and `numbers`, after
+// its block (a block that shares has none).
+function slabOps(
+  size: [number, number, number],
+  species: string,
+  at: BlockAt & { name: string },
+  role: string,
+  numbers: SetNumberOp[],
+  ids: IdMaker,
+): { ops: Op[]; block: string } {
   const made = makeSlabDoorOps({ name: at.name, size, species }, ids, at)
   const block = made.flatMap((o) => (o.op === 'set_block' ? [o.block.id] : []))[0]
   const own: SetNumberOp[] = at.shares
@@ -147,20 +171,39 @@ function slabOps(size: [number, number, number], species: string, at: BlockAt & 
         ...numbers.map((n) => ({ ...n, block })),
       ]
   const ops = made.flatMap((o): Op[] =>
-    o.op === 'set_block' ? [o, ...own] : o.op === 'add_board' ? [{ ...o, board: { ...o.board, name: 'Fixed front' } }] : [o],
+    o.op === 'set_block' ? [o, ...own] : o.op === 'add_board' ? [{ ...o, board: { ...o.board, name: role } }] : [o],
   )
   return { ops, block }
+}
+
+// One front block in the opening `opening` of face frame `ff` (its section's words `words`): `style`
+// in the box `part` of the opening takes for `fit`, in the cabinet's wood, named for its role there
+// (`role`: "Door", "Left door", "Fixed front", "Drawer front"), reading `shares`'s numbers or owning
+// `numbers` and its own.
+export function placeFrontBlock(
+  model: Model,
+  ff: FrameBlock,
+  words: string[],
+  opening: string,
+  fit: Fit,
+  part: Part,
+  role: string,
+  style: Style,
+  shares: string | null,
+  numbers: SetNumberOp[],
+  ids: IdMaker,
+): { ops: Op[]; block: string } {
+  const wood = woodOf(model, ff)
+  const into = { box: frontBox(ff.id, opening, fit, part), parent: ff.id, shares, name: heldName(role, words) }
+  if ('door' in style) return placeDoorOps(model, style.door, { ...into, ...(wood !== undefined ? { wood } : {}), numbers }, ids)
+  return slabOps(style.slab, style.species, into, role, numbers, ids)
 }
 
 // A front placed in the opening `opening` of face frame `ff` (its section's words `words`): each
 // block in its box, named for its role there, and the fill that holds them.
 function placeFront(model: Model, ff: FrameBlock, words: string[], opening: string, make: Make, style: Style, ids: IdMaker): { ops: Op[]; fill: Front } {
-  const wood = woodOf(model, ff)
-  const place = (role: string, part: Part, shares: string | null, numbers: SetNumberOp[]): { ops: Op[]; block: string } => {
-    const into = { box: frontBox(ff.id, opening, make.fit, part), parent: ff.id, shares, name: heldName(role, words) }
-    if ('door' in style) return placeDoorOps(model, style.door, { ...into, ...(wood !== undefined ? { wood } : {}), numbers }, ids)
-    return slabOps(style.slab, style.species, into, numbers, ids)
-  }
+  const place = (role: string, part: Part, shares: string | null, numbers: SetNumberOp[]): { ops: Op[]; block: string } =>
+    placeFrontBlock(model, ff, words, opening, make.fit, part, role, style, shares, numbers, ids)
   const { fit, hinged } = make
   const hinge = (): HardwareType => {
     if (!make.hinge) throw new Error(`placeFront: a ${make.kind} hangs on a hinge.`)
@@ -185,14 +228,14 @@ function placeFront(model: Model, ff: FrameBlock, words: string[], opening: stri
 
 // The face frame `ffId`'s section `sectionId` and what it holds; null when the block isn't a face
 // frame, or the section isn't one of its filled ones.
-function openingAt(model: Model, ffId: string, sectionId: string): { ff: FrameBlock; place: SectionPlace; fill: Fill } | null {
+export function openingAt(model: Model, ffId: string, sectionId: string): { ff: FrameBlock; place: SectionPlace; fill: Fill } | null {
   const ff = blockById(model, ffId)
   if (ff?.type !== 'frame' || !isFaceFrame(ff)) return null
   const place = sectionPlaces(ff).find((p) => p.section.id === sectionId)
   return place?.section.fill ? { ff, place, fill: place.section.fill } : null
 }
 
-const withFill = (ff: FrameBlock, place: SectionPlace, fill: Fill): Op => ({
+export const withFill = (ff: FrameBlock, place: SectionPlace, fill: Fill): Op => ({
   op: 'set_block',
   block: replaceSection(ff, place.section.id, { ...place.section, fill }),
 })
@@ -201,13 +244,13 @@ const withFill = (ff: FrameBlock, place: SectionPlace, fill: Fill): Op => ({
 
 // Section `sectionId` of face frame `ffId` → what `choice` says, one batch: what it holds taken out
 // (its kind's clear hook), then the new front, its opening kept; then the face frame's record, and the
-// names and hinges (withNames). A new front's fit is How I build's (shop.doors.cabinet_fit), with its
-// overlay or gap, and a pair's gap; a door or a pair is `sources.door` hung on `sources.hinge`, a door
-// on the left unless `choice` says; a fixed front is a slab as thick as `sources.door`. A drawer is
-// Task 12's: until its hooks are registered, it throws (a programming error, not a refusal). [] for
-// the kind it holds (a door's side, when `choice` gives one, is setHinged's), a section that isn't a
-// face frame's filled one, or a door or pair from a library entry that isn't one door
-// (doorEntryRefusal says why).
+// names, hinges and slide supports (withNames). A new front's fit is How I build's
+// (shop.doors.cabinet_fit), with its overlay or gap, and a pair's gap; a door or a pair is
+// `sources.door` hung on `sources.hinge`, a door on the left unless `choice` says; a fixed front is a
+// slab as thick as `sources.door`; a drawer is a slab front like it and a box on `sources.slide`
+// (drawer.ts drawerIn). [] for the kind it holds (a door's side, when `choice` gives one, is
+// setHinged's), a section that isn't a face frame's filled one, a door or pair from a library entry
+// that isn't one door (doorEntryRefusal says why), or a drawer on a slide entry with no slide figures.
 export function setOpeningFill(
   model: Model,
   ffId: string,
@@ -222,27 +265,25 @@ export function setOpeningFill(
   if (!at || !laid) return []
   const { ff, place, fill } = at
   if (fill.kind === choice.kind) return choice.kind === 'door' && choice.hinged ? setHinged(model, ffId, sectionId, choice.hinged) : []
-  if (choice.kind === 'drawer') {
-    hooksOf('drawer') // throws until Task 12 registers the drawer's hooks
-    throw new Error('setOpeningFill: a drawer is made by the drawer edit (Task 12).')
-  }
-  if (choice.kind !== 'open' && choice.kind !== 'fixed' && doorEntryRefusal(sources.door) !== null) return []
+  if ((choice.kind === 'door' || choice.kind === 'pair') && doorEntryRefusal(sources.door) !== null) return []
 
   const ops: Op[] = hooksOf(fill.kind).clear(laid, fill)
   if (choice.kind === 'open') return withNames(model, [...ops, withFill(ff, place, { kind: 'open', opening: fill.opening })], ids)
 
   const fit = shop.doors.cabinet_fit
   const numbers = [fitNumber(fitName(fit), shop), ...(choice.kind === 'pair' ? [fitNumber('pair_gap', shop)] : [])]
-  const make: Make = { kind: choice.kind, fit, hinged: choice.kind === 'door' ? (choice.hinged ?? 'left') : 'left', hinge: sources.hinge, numbers }
   let style: Style = { door: sources.door }
-  if (choice.kind === 'fixed') {
-    const { x, y } = openingSize(laid, place.bounds)
-    const grow = fit === 'overlay' ? shop.doors.overlay : -shop.doors.inset_gap
-    const start = (n: number): number => (Number.isFinite(n) && n > 0 ? n : 1)
-    const species = woodOf(model, ff) ?? sources.door.boards.find((b) => b.kind !== 'glass')?.species
-    if (species === undefined) return [] // a face frame with no left stile is one the edits can't find their way around
-    style = { slab: [start(x[1] - x[0] + 2 * grow), start(y[1] - y[0] + 2 * grow), start(sources.door.piece?.size[2] ?? 0.75)], species }
+  if (choice.kind === 'fixed' || choice.kind === 'drawer') {
+    const t = sources.door.piece?.size[2] ?? 0.75
+    const slab = slabStyle(laid, ff, place, fit, shop, t, sources.door.boards.find((b) => b.kind !== 'glass')?.species)
+    if (!slab) return []
+    style = slab
   }
+  if (choice.kind === 'drawer') {
+    const drawer = drawerIn(laid, ff, place, { fit, style, numbers, slide: sources.slide })
+    return drawer ? withNames(model, [...ops, ...drawer.ops, withFill(ff, place, drawer.fill)], ids) : []
+  }
+  const make: Make = { kind: choice.kind, fit, hinged: choice.kind === 'door' ? (choice.hinged ?? 'left') : 'left', hinge: sources.hinge, numbers }
   const made = placeFront(model, ff, place.words, fill.opening, make, style, ids)
   return withNames(model, [...ops, ...made.ops, withFill(ff, place, made.fill)], ids)
 }
@@ -383,7 +424,7 @@ function wantedHinges(model: Model, boxOf: BoxOf): { want: Map<string, Hinge[]>;
 
 // A value as JSON with its keys in order, to tell two parsed values apart whatever order their keys
 // came in.
-const canon = (v: unknown): string =>
+export const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) =>
     x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x,
   )
@@ -488,7 +529,7 @@ export function hingeNote(model: Model, ffId: string, sectionId: string): string
 
 // ── The fill hooks ───────────────────────────────────────────────────────────
 
-// A door's, a pair's and a fixed front's hooks (kits.ts FillHooks):
+// A door's, a pair's and a fixed front's hooks (kits.ts FillHooks; a drawer's are drawer.ts's):
 //   - fillNew: a new section's front like `template`, its style copied (extractDoor of its first block,
 //     then placed: its fit, side, hinge and fit numbers kept), named for its role (withNames adds where
 //     it is); with no template of its kind, what the block's kit holds with nothing to copy;

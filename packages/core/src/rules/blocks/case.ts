@@ -667,7 +667,9 @@ const keptNames = (c: CaseBlock, gone: string[]): string[] => c.renamed.filter((
 const swapRule = (r: AxisRule, to: (a: Anchor) => Anchor): AxisRule =>
   r.rule === 'at' ? { ...r, to: to(r.to) } : { ...r, from: to(r.from), to: to(r.to) }
 
-function swapPlace(p: Placement, to: (a: Anchor) => Anchor): Placement {
+// A placement with each anchor `to` gives in place of its own (a drawer's boards moving to a new
+// opening: drawer.ts).
+export function swapPlace(p: Placement, to: (a: Anchor) => Anchor): Placement {
   if (p.kind === 'axes') return { ...p, x: swapRule(p.x, to), y: swapRule(p.y, to), z: swapRule(p.z, to) }
   if (p.kind === 'fills' && p.across) return { ...p, across: swapRule(p.across, to) }
   return p
