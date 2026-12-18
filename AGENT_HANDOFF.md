@@ -650,6 +650,147 @@ At its first start the server also writes `/home/bhughes/data/pre-migrate-<time>
 
 **5. Reload every open Tenon tab and the installed app** (PC, phone): the old page can't read the new doors (its `ModelSchema` refuses version 3 documents), and a stale service worker shows "Failed to fetch dynamically imported module" once, which a reload clears. Then open the pocket door and one cabinet door from the job list, and check each cut list against what the rehearsal showed.
 
+### Deploying build 2a
+
+Build 2a converts no stored document. It adds two things at the first start:
+- migration 008, which adds one species, ¼″ plywood;
+- the version-3 seeding of the library shelves, which builds every starter from Brian's stored How I build.
+
+Deploy only with Brian's OK, and never push or merge to `main` without it. Live is build 1, b528a7d, in release `/home/bhughes/releases/20261217T122940`.
+
+Everything in "Deploying build 1" about the tools still holds:
+- absolute paths;
+- on the PC: Git Bash with `export PATH="$HOME/tools/node22:$PATH"`, `corepack pnpm@9.15.9` and `PUPPETEER_SKIP_DOWNLOAD=1`;
+- on the server: node from `/home/bhughes/.volta/bin`;
+- copies and backups made with `VACUUM INTO` through the running release's better-sqlite3.
+
+**1. Rehearse on two copies of the live database, on the PC: b528a7d on copy A, this build on copy B.** Nothing here changes the live server. This rehearsal matters more than build 1's did. The seeding builds all fourteen starters (nine doors, five cabinets) from his real How I build, and only a copy of his database has that.
+
+a. Copy the database to `/c/Users/FullC/tenon-rehearsal/a/tenon.db` and `/c/Users/FullC/tenon-rehearsal/b/tenon.db`, exactly as in build 1's step 1a.
+
+b. Build b528a7d in a worktree beside the repo, as in build 1's step 1b:
+
+```bash
+git -C /c/Users/FullC/Documents/Code/tenon worktree add --detach /c/Users/FullC/tenon-rehearsal/b528a7d b528a7d
+corepack pnpm@9.15.9 -C /c/Users/FullC/tenon-rehearsal/b528a7d install --frozen-lockfile --prefer-offline
+corepack pnpm@9.15.9 -C /c/Users/FullC/tenon-rehearsal/b528a7d/packages/core build
+corepack pnpm@9.15.9 -C /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server build   # ends in the migrations error
+rm -rf /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/-p /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/dist/migrations
+mkdir -p /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/dist/migrations
+cp /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/migrations/*.sql /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/dist/migrations/
+```
+
+c. Build this build the same way in `/c/Users/FullC/Documents/Code/tenon`:
+- build core, then the server, whose build ends in the migrations error on Windows;
+- run `rm -rf /c/Users/FullC/Documents/Code/tenon/packages/server/-p`;
+- copy `/c/Users/FullC/Documents/Code/tenon/packages/server/migrations/*.sql` into `/c/Users/FullC/Documents/Code/tenon/packages/server/dist/migrations/` by hand.
+
+`ls /c/Users/FullC/Documents/Code/tenon/packages/server/dist/migrations` must list `001_init.sql` to `008_cabinets.sql`. A server without 008 refuses to start and names it (`REQUIRED_MIGRATIONS` in `db.ts`).
+
+d. Start the two, each on its own copy and port:
+
+```bash
+DATA_DIR=/c/Users/FullC/tenon-rehearsal/a PORT=3311 NODE_ENV=production node /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/dist/index.js > /c/Users/FullC/tenon-rehearsal/a.log 2>&1 &
+DATA_DIR=/c/Users/FullC/tenon-rehearsal/b PORT=3000 NODE_ENV=production node /c/Users/FullC/Documents/Code/tenon/packages/server/dist/index.js > /c/Users/FullC/tenon-rehearsal/b.log 2>&1 &
+```
+
+- A finds its copy at migration 7 and changes nothing.
+- B writes `pre-migrate-<time>.db` beside its copy, runs migration 008, then seeds the shelves from version 2 to 3.
+
+e. Read B's start log, `/c/Users/FullC/tenon-rehearsal/b.log`:
+- **No `could not seed the starter library` line. This is the check that matters most.**
+  - `seedStarterLibrary` builds every starter, doors and cabinets, from the How I build stored in the database, in one transaction.
+  - A setting that makes any starter impossible throws `StarterRefused`. Its message names the starter and gives the reason in shop words.
+  - `index.ts` catches it, as it has since build 1, so the server still starts and serves. But the whole seeding is rolled back: no cases, no new hardware, no keys, no saved-over starter released. It fails again at every start.
+  - If the line is there, stop and show Brian the message. Change the setting on How I build, or fix the starter, then rehearse again.
+- **`"items":9,"msg":"starter doors, cabinets and hardware put on the library shelves"`, once.** The nine are:
+  - the five cases: "Base cabinet, drawer over door", "Base cabinet, two drawers over a pair", "Drawer bank, four drawers", "Sink base, fixed front over a pair" and "Wall cabinet, a pair and two shelves";
+  - the four new hardware entries: "Side-mount slide, full extension", "Undermount slide, full extension", "Concealed hinge, face frame, 1/2″ overlay" and "Concealed hinge, inset".
+- **One line for each starter door Brian saved over in build 1** (its `updated_at` is not its `created_at`): `starter library: "<name>" (lib_…) was saved over since it was made, so it is no longer a starter`.
+  - Its `starter_key` is cleared, so from then on starting it copies the door as he stored it instead of rebuilding it from How I build.
+  - Tell Brian which doors these are. No such line means he saved over none.
+- **Nothing else from the seeding.**
+  - The six old hardware entries (pocket hanger, flush pull, edge pull, butt hinge, knob, bar pull) get their keys with no line.
+  - A door starter he deleted stays deleted: none of the nine is a door. A hardware starter he deleted also stays deleted.
+- **No `convertDocs:` line.** Build 2a converts no document; they have been at version 3 since build 1.
+- **Stop B and start it again with the same command.** The second start logs no `items` line and no `starter library` line.
+
+f. Compare the two, model by model:
+
+```bash
+node /c/Users/FullC/Documents/Code/tenon/packages/server/scripts/compare-cutlists.mjs http://127.0.0.1:3311 http://127.0.0.1:3000 --core-a /c/Users/FullC/tenon-rehearsal/b528a7d/packages/core
+```
+
+- It must exit 0, with 0 rows differing for every stored model and every library item off the hardware shelf. Every door must come out the same: build 2a promises the same cut lists.
+- The five cases are listed as items only on B (new starters), not counted.
+- A model or item whose cut list changed, or whose rule errors grew, is a finding. Show it to Brian, and don't deploy over a change nobody can explain.
+
+g. Look at the screen, after f, since a piece started here exists only on B:
+- Run `corepack pnpm@9.15.9 -C /c/Users/FullC/Documents/Code/tenon --filter @tenon/web dev` and open http://localhost:5173/.
+- The Hardware page lists the ten starter entries, and any of his own.
+- The Cases shelf shows the five cabinets. Start one on a new piece in a throwaway job and read its cut list.
+- Open his stored doors, and check their cut lists read as before.
+
+h. Clean up as in build 1's step 1h, with the `b528a7d` worktree:
+- stop both servers;
+- remove the worktree;
+- delete `/c/Users/FullC/tenon-rehearsal`, which holds a copy of Brian's data.
+
+**2. Back up the real database and its raw files first.** Do it on the server, after Brian has stopped the service (`sudo systemctl stop tenon`) and before the new release starts. Nothing may write to the database in between.
+
+```bash
+ssh bhughes@mini-canterbury bash -s <<'REMOTE'
+cd /home/bhughes/current/server
+/home/bhughes/.volta/bin/node -e "
+  const Database = require('better-sqlite3')
+  const db = new Database('/home/bhughes/data/tenon.db', { readonly: true, fileMustExist: true })
+  db.exec(\"VACUUM INTO '/home/bhughes/data/pre-deploy-build2a.db'\")
+  db.close()
+  const copy = new Database('/home/bhughes/data/pre-deploy-build2a.db', { readonly: true, fileMustExist: true })
+  console.log('backed up:', copy.pragma('integrity_check', { simple: true }), 'schema', copy.pragma('user_version', { simple: true }))
+  copy.close()"
+mkdir /home/bhughes/data/pre-deploy-build2a-files
+cp -p /home/bhughes/data/tenon.db* /home/bhughes/data/pre-deploy-build2a-files/
+ls -l /home/bhughes/data/pre-deploy-build2a.db /home/bhughes/data/pre-deploy-build2a-files
+REMOTE
+```
+
+- Expect `backed up: ok schema 7`.
+- The raw files (`tenon.db` and any `-wal` and `-shm`) are a second copy, in case the `VACUUM INTO` copy is ever in doubt.
+- At its first start the new release also writes `/home/bhughes/data/pre-migrate-<time>.db` before migration 008, once.
+
+**3. Deploy**, as in build 1's step 3:
+1. Run the gate: typecheck, and test the three packages, the web suite on its own.
+2. Build core, the server and the web.
+3. Copy all eight migrations by hand, as in 1c. `deploy.sh` stages `packages/server/dist/migrations`, which the Windows build leaves short.
+4. Make the stage and the tarball exactly as `deploy.sh` makes them.
+5. `scp` the tarball to `/home/bhughes/releases/<timestamp>/` and unpack it.
+6. Run `/home/bhughes/.volta/bin/npm install --omit=dev` in its `server` folder.
+7. Before pointing `current` at it, check the migration is in the release: `ls /home/bhughes/releases/<timestamp>/server/migrations` lists `001_init.sql` to `008_cabinets.sql`.
+8. Run `ln -sfn /home/bhughes/releases/<timestamp> /home/bhughes/current`.
+9. Brian starts the service (`sudo systemctl start tenon`).
+
+`deploy/tenon.service` has not changed since b528a7d, so the unit needs no copy.
+
+**4. Check the start** in the service's log (`journalctl -u tenon --since "15 min ago"`, with sudo if bhughes can't read the system journal). It should say what B's log said in the rehearsal:
+- migration 008 ran, and `/home/bhughes/data/pre-migrate-<time>.db` exists;
+- no `could not seed the starter library` line;
+- `"items":9`;
+- the same "was saved over" lines;
+- no `convertDocs:` line.
+
+If the seeding line is there after all, because a How I build setting changed since the copy, the server is up with the shelves as build 1 left them. Show Brian the message, then either change the setting and restart, or roll back.
+
+**5. Reload every open Tenon tab and the installed app** (PC, phone). A stale bundle or service worker shows "Failed to fetch dynamically imported module" once, and a reload clears it. Then open the Cases shelf, the Hardware page and a stored door, and check them against what the rehearsal showed.
+
+**Rollback.** As in build 1:
+1. Brian stops the service (`sudo systemctl stop tenon`).
+2. Copy `/home/bhughes/data/pre-deploy-build2a.db` over `/home/bhughes/data/tenon.db`, and remove `tenon.db-wal` and `tenon.db-shm`.
+3. Point `/home/bhughes/current` back at `/home/bhughes/releases/20261217T122940` (build 1, b528a7d).
+4. Brian starts it.
+
+Roll the database back with the code: the version-3 shelves hold cabinets and hardware fields that build 1 was never written for. Anything saved since the deploy is lost, so tell Brian before rolling back.
+
 ---
 
 ## Local Verification
