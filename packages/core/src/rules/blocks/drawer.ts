@@ -18,8 +18,9 @@
 // partition behind a mullion (one whose x extent lies within the mullion's, ½″ either way, and spans
 // the drawer's height). A Slide spacer (the box's) fills the gap from that part's face to the opening's
 // edge, when there is more than 1/32″ of it. A mullion with nothing behind it has a Slide support
-// behind it instead: a case part (case.parts.supports), 3″ tall, from the Back to the face frame.
-// Each backs the slide's mounting line (mountOf): the box's middle for a side-mount slide, the
+// behind it instead: a case part (case.parts.supports), 3″ tall, from the Back to the face frame; or,
+// where the nailer stands at its height and it can't pass through it, from the nailer's front face,
+// screwed to it. Each backs the slide's mounting line (mountOf): the box's middle for a side-mount slide, the
 // runners' middle for wooden runners. withNames (names.ts) brings both into line with the drawers and what stands
 // behind them after every edit (drawerWork), so a partition put in or taken out, a new mullion or a
 // resize leaves each drawer the spacers and supports it calls for. A drawer on wooden runners rides
@@ -639,7 +640,9 @@ function mergeWanted(spans: Wanted[]): Wanted[] {
 // mullion; the rest go, or are made (ids from `ids`). A locked support is never changed or taken away:
 // it stays in the case's record as it is. Each kept one is placed and sized as its drawers want it:
 // set against the case (its x and height) and from the Back to the face frame, so it never stands in
-// the way of a mullion or a drawer an edit takes out. Then the case's record, when its supports change.
+// the way of a mullion or a drawer an edit takes out; or, when its height meets the nailer's, from the
+// nailer's front face (nailerAt), with a screwed joint to the nailer, which goes when it no longer does.
+// Then the case's record, when its supports change.
 function caseSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, ff: FrameBlock | undefined, caseBox: Box3 | undefined, want: Wanted[], ids: IdMaker): Op[] {
   const had = (c.parts.supports ?? []).filter((s) => boards.has(s.board))
   if (want.length === 0 && had.length === 0 && (c.parts.supports ?? []).length === 0) return []
@@ -661,6 +664,7 @@ function caseSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, ff
   const added: { mullion: string; board: string }[] = []
   const adds: Op[] = []
   const wood = (ff && woodOf(model, ff)) ?? boards.get(c.parts.side_l)?.species
+  const joints: Op[] = []
   for (const w of fresh) {
     const spare = had.find((s) => !used.has(s.board) && s.mullion === w.mullion && !boards.get(s.board)!.locked)
     if (spare) {
@@ -671,7 +675,9 @@ function caseSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, ff
     if (!ff || !caseBox || wood === undefined) continue
     const m = worldAABB(boards.get(w.mullion)!)
     const id = ids('brd_')
-    const place = supportPlace(c, ff, caseBox, m, w)
+    const start = nailerAt(boards, c, w)
+    const place = supportPlace(c, ff, caseBox, m, w, start)
+    if (start) joints.push(addJoint(screwedTo(ids('jnt_'), start, id)))
     adds.push(
       addBoard(
         boardInput({
@@ -694,28 +700,56 @@ function caseSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, ff
     const b = boards.get(id)!
     if (b.locked || !ff || !caseBox) continue
     const m = worldAABB(boards.get(w.mullion)!)
-    const place = supportPlace(c, ff, caseBox, m, w)
+    const start = nailerAt(boards, c, w)
+    const place = supportPlace(c, ff, caseBox, m, w, start)
     if (canon(place) !== canon(b.place)) updates.push({ op: 'set_placement', id, place })
+    joints.push(...nailerJoint(model, c, id, start, ids))
     const [wide, thick] = [round9(w.hi - w.lo), round9(m.max[0] - m.min[0])]
     if (Math.abs(b.dims.w - wide) > EPS || Math.abs(b.dims.t - thick) > EPS) updates.push({ op: 'update_board', id, patch: { dims: { ...b.dims, w: wide, t: thick } } })
   }
 
   const supports = [...(c.parts.supports ?? []).filter((s) => boards.has(s.board) && !gone.has(s.board)), ...added]
-  const ops: Op[] = [...removes.map((s): Op => ({ op: 'remove_board', id: s.board })), ...adds, ...updates]
+  const ops: Op[] = [...removes.map((s): Op => ({ op: 'remove_board', id: s.board })), ...adds, ...updates, ...joints]
   if (canon(supports) !== canon(c.parts.supports ?? [])) {
     ops.push({ op: 'set_block', block: { ...c, parts: { ...c.parts, supports }, renamed: c.renamed.filter((id) => !gone.has(id)) } })
   }
   return ops
 }
 
+// The nailer a support wanted at `w` would run into: the case's nailer, when it stands at that height
+// (the same overlap a kept support's height is matched by); null when it doesn't, or the case has none.
+function nailerAt(boards: Map<string, Board>, c: CaseBlock, w: Wanted): string | null {
+  const nailer = c.parts.nailer ? boards.get(c.parts.nailer) : undefined
+  if (!nailer) return null
+  const b = worldAABB(nailer)
+  return b.min[1] < w.hi - EPS && b.max[1] > w.lo + EPS ? nailer.id : null
+}
+
 // A support's placement: at the mullion's x and the wanted height, each from the case's box; from the
-// Back to the face frame.
-const supportPlace = (c: CaseBlock, ff: FrameBlock, caseBox: Box3, m: Box3, w: Wanted): Placement => ({
+// Back to the face frame, or, with `start` (the nailer it runs into), from its front face.
+const supportPlace = (c: CaseBlock, ff: FrameBlock, caseBox: Box3, m: Box3, w: Wanted, start: string | null): Placement => ({
   kind: 'axes',
   x: at('min', face(c.id, 'min'), round9(m.min[0] - caseBox.min[0])),
   y: at('min', face(c.id, 'min'), round9(w.lo - caseBox.min[1])),
-  z: span(backFace(c), face(ff.id, 'min')),
+  z: span(start ? face(start, 'max') : backFace(c), face(ff.id, 'min')),
 })
+
+// The screwed butt joint of a support's end to the nailer's front face: `a` the nailer, `b` the support.
+const screwedTo = (id: string, nailer: string, support: string): JointInput => ({
+  ...jointOf(id, nailer, support),
+  type: 'butt',
+  links: {},
+  params: ButtParamsSchema.parse({ fastener: 'screw' }),
+})
+
+// The ops that give support `id` its joint to the nailer: one when it starts at `start` (the nailer it
+// runs into) and has none, none when it starts at the Back (a joint that was there goes), else nothing.
+function nailerJoint(model: Model, c: CaseBlock, id: string, start: string | null, ids: IdMaker): Op[] {
+  const nailer = c.parts.nailer
+  const have = model.joints.filter((j) => !j.generated && nailer && ((j.a === id && j.b === nailer) || (j.b === id && j.a === nailer)))
+  if (start === null) return have.map((j): Op => ({ op: 'remove_joint', id: j.id }))
+  return have.length > 0 ? [] : [addJoint(screwedTo(ids('jnt_'), start, id))]
+}
 
 // Case `c`'s drawers and what stands behind them, brought into line (D4): for each drawer in its face
 // frame's openings, what stands behind each edge (behindEdge) gives its spacers (drawerSpacers) or,

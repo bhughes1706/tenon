@@ -10,8 +10,11 @@ import {
   evaluateRules,
   makeCabinetOps,
   numbersOwnedBy,
+  recomputeWarnings,
   removeSplit,
   seqIds,
+  setCaseBack,
+  setCaseTop,
   setDrawerFront,
   setDrawerJoint,
   setDrawerSlide,
@@ -339,15 +342,15 @@ describe('slide spacers and slide supports', () => {
     expectBox(m, left.box, [2, 16.75], [28.5, 32.5], [2, 24])
     expectBox(m, right.box, [19.25, 34], [28.5, 32.5], [2, 24])
 
-    // One support behind the mullion, as wide as it is, 3″ tall on the boxes' middle, from the back to the face frame.
+    // One support behind the mullion, as wide as it is, 3″ tall on the boxes' middle, from the nailer's front face to the face frame.
     const supports = supportsOf(m)
     expect(supports).toEqual(supportsOf(one))
     expect(supports).toHaveLength(1)
     expect(supports[0].mullion).toBe(c.mullion)
     const support = board(m, supports[0].board)
-    cutClose(support, ['Slide support', 23, 3, 1.5])
+    cutClose(support, ['Slide support', 22.25, 3, 1.5])
     expect(support.species).toBe('spc_black_cherry')
-    expectAt(support, [17.25, 18.75], [29, 32], [0.25, 23.25])
+    expectAt(support, [17.25, 18.75], [29, 32], [1, 23.25])
 
     // Spacers only at the case's sides.
     const [leftSpacers, rightSpacers] = [left, right].map((f) => boxOf(m, f.box).parts.spacers.map((id) => board(m, id)))
@@ -362,7 +365,7 @@ describe('slide spacers and slide supports', () => {
     // One drawer out: the support stays for the other, the same board. Both out: it goes.
     const open = edit(m, setOpeningFill(m, c.ffId, c.left, { kind: 'open' }, sources, shop, c.ids))
     expect(supportsOf(open)).toEqual(supports)
-    expectAt(board(open, support.id), [17.25, 18.75], [29, 32], [0.25, 23.25])
+    expectAt(board(open, support.id), [17.25, 18.75], [29, 32], [1, 23.25])
     const none = edit(open, setOpeningFill(open, c.ffId, c.right, { kind: 'open' }, sources, shop, c.ids))
     expect(supportsOf(none)).toEqual([])
     expect(none.boards.some((b) => b.id === support.id)).toBe(false)
@@ -430,8 +433,8 @@ describe('slide spacers and slide supports', () => {
     }
     expect(supportsOf(open)).toHaveLength(1)
     const back = board(open, supportsOf(open)[0].board)
-    cutClose(back, ['Slide support', 23, 3, 1.5])
-    expectAt(back, [17.25, 18.75], [29, 32], [0.25, 23.25])
+    cutClose(back, ['Slide support', 22.25, 3, 1.5])
+    expectAt(back, [17.25, 18.75], [29, 32], [1, 23.25])
     expect(withNames(open, [], c.ids)).toEqual([])
     expect(ruleErrors(open)).toEqual([])
   })
@@ -488,7 +491,7 @@ describe('slide spacers and slide supports', () => {
 
     // Unlocked, it follows the drawers up 2″.
     const taller = edit(m, withNames(m, [{ op: 'set_piece_size', size: [36, 36.5, 24] }], c.ids))
-    expectAt(board(taller, id), [17.25, 18.75], [31, 34], [0.25, 23.25])
+    expectAt(board(taller, id), [17.25, 18.75], [31, 34], [1, 23.25])
 
     // Locked, nothing touches it: the edit is accepted and the support keeps its place.
     const locked = edit(m, [{ op: 'update_board', id, patch: { locked: true } }])
@@ -798,5 +801,150 @@ describe('drawers as the face frame changes', () => {
     const open = edit(doors, both)
     expect(supportsOf(open)).toEqual([])
     expect(open.boards.some((b) => b.id === support.board)).toBe(false)
+  })
+})
+
+describe('a slide support meets the nailer', () => {
+  // A support whose height meets the nailer starts at the nailer's front face, screwed to it, so it
+  // never passes through it; a lower one runs from the Back, as D4 says.
+  const nailerOf = (m: Model): Board => board(m, caseOf(m).parts.nailer!)
+  const jointsOf = (m: Model, id: string): Joint[] => m.joints.filter((j) => j.a === id || j.b === id)
+  const zOf = (b: Board): [number, number] => [worldAABB(b).min[2], worldAABB(b).max[2]]
+  const screwed = (nailer: Board, support: string) => [{ type: 'butt', a: nailer.id, b: support, params: { fastener: 'screw' } }]
+  function twoDrawers(tag: string) {
+    const c = b36(tag)
+    return { c, m: withDrawer(c, withDrawer(c, c.m, c.left), c.right) }
+  }
+
+  it("B36's support is 22 1/4 long from the nailer's front face, with one screwed joint to it", () => {
+    const { c, m } = twoDrawers('nailer')
+    const [{ board: id }] = supportsOf(m)
+    const support = board(m, id)
+    const nailer = nailerOf(m)
+    cutClose(support, ['Slide support', 22.25, 3, 1.5])
+    expectAt(support, [17.25, 18.75], [29, 32], [1, 23.25])
+    expect(zOf(support)[0]).toBeCloseTo(zOf(nailer)[1], 9) // its back end on the nailer's front face
+    expect(jointsOf(m, id)).toMatchObject(screwed(nailer, id))
+    expect(jointsOf(m, id)).toHaveLength(1)
+    // The nailer overlaps nothing: no warning of any kind on the cabinet.
+    expect(recomputeWarnings(m)).toEqual([])
+    expect(withNames(m, [], c.ids)).toEqual([])
+    expect(slideSupportOps(m, c.ids)).toEqual([])
+    expect(ruleErrors(m)).toEqual([])
+  })
+
+  it('the support, its joint and their undo: one drawer makes them, the other drawer out keeps them, both out takes them away', () => {
+    const c = b36('undo-nailer')
+    const one = withDrawer(c, c.m, c.left) // edit(): accepted, written as validateOps hands it over, undone exactly
+    const [{ board: id }] = supportsOf(one)
+    expect(jointsOf(one, id)).toHaveLength(1)
+    const both = withDrawer(c, one, c.right)
+    expect(supportsOf(both).map((s) => s.board)).toEqual([id])
+    expect(jointsOf(both, id)).toEqual(jointsOf(one, id))
+    // roundTrip: the forward edit, then its inverse, back to the same model; the support and its joint
+    // come back with the same ids.
+    const out = setOpeningFill(both, c.ffId, c.left, { kind: 'open' }, sources, shop, c.ids)
+    const kept = roundTrip(both, out)
+    expect(jointsOf(kept, id)).toEqual(jointsOf(one, id))
+    const none = roundTrip(
+      kept,
+      setOpeningFill(kept, c.ffId, c.right, { kind: 'open' }, sources, shop, c.ids),
+    )
+    expect(none.boards.some((b) => b.id === id)).toBe(false)
+    expect(none.joints.some((j) => j.a === id || j.b === id)).toBe(false)
+    expect(settled(none)).toEqual(settled(c.m))
+  })
+
+  it('a support lower than the nailer still runs from the Back', () => {
+    // The face frame split by one full-height mullion, each side by a rail, a drawer in each opening;
+    // the right side's top opening set to 5″, so its drawers reach the nailer and the others don't.
+    const c = cabinet(B36, 'mixed-nailer')
+    const root = faceFrameOf(c.m).root.id
+    let m = edit(c.m, splitSection(c.m, c.ffId, root, 'mullions', 1, shop, c.ids))
+    for (const k of [0, 1]) m = edit(m, splitSection(m, c.ffId, sectionAt(faceFrameOf(m), k).id, 'rails', 1, shop, c.ids))
+    for (const k of [0, 1]) for (const s of sectionAt(faceFrameOf(m), k).split!.sections) m = withDrawer(c, m, s.id)
+    m = edit(m, setOpeningSize(m, c.ffId, sectionAt(faceFrameOf(m), 1, 1).id, 5, shop, c.ids))
+    expect(supportsOf(m)).toHaveLength(4)
+    const nailer = nailerOf(m)
+    const [top, ...below] = supportsOf(m)
+      .map((s) => board(m, s.board))
+      .sort((p, q) => worldAABB(q).max[1] - worldAABB(p).max[1])
+    // The one at the top meets the nailer: screwed to it, from its front face.
+    expect(worldAABB(top).max[1]).toBeGreaterThan(worldAABB(nailer).min[1])
+    cutClose(top, ['Slide support', 22.25, 3, 1.5])
+    expect(jointsOf(m, top.id)).toMatchObject(screwed(nailer, top.id))
+    // The three below it stand on the Back, as D4 says, with no joint.
+    expect(below).toHaveLength(3)
+    for (const b of below) {
+      expect(worldAABB(b).max[1], b.id).toBeLessThanOrEqual(worldAABB(nailer).min[1])
+      cutClose(b, ['Slide support', 23, 3, 1.5])
+      expect(zOf(b)).toEqual([expect.closeTo(0.25, 9), expect.closeTo(23.25, 9)])
+      expect(jointsOf(m, b.id)).toEqual([])
+    }
+    expect(recomputeWarnings(m)).toEqual([])
+    expect(withNames(m, [], c.ids)).toEqual([])
+  })
+
+  it('follows the nailer through a solid top, a full back, an inset one and stretchers again', () => {
+    const { c, m } = twoDrawers('follow')
+    const [{ board: id }] = supportsOf(m)
+    const checkAt = (at: Model, from: number): void => {
+      expect(supportsOf(at).map((s) => s.board)).toEqual([id])
+      const support = board(at, id)
+      const nailer = nailerOf(at)
+      expect(zOf(support)[0]).toBeCloseTo(zOf(nailer)[1], 9)
+      expect(zOf(support)[0]).toBeCloseTo(from, 9)
+      expect(zOf(support)[1]).toBeCloseTo(23.25, 9)
+      expect(jointsOf(at, id)).toMatchObject(screwed(nailer, id))
+      expect(jointsOf(at, id)).toHaveLength(1)
+      expect(recomputeWarnings(at)).toEqual([])
+      expect(withNames(at, [], c.ids)).toEqual([])
+      expect(ruleErrors(at)).toEqual([])
+    }
+    // A solid top: the nailer under it, the same place.
+    const solid = edit(m, setCaseTop(m, c.caseId, 'solid', shop, c.ids))
+    checkAt(solid, 1)
+    // A full back: thicker, the nailer and the support move with it.
+    const full = edit(solid, setCaseBack(solid, c.caseId, 'full', shop, c.ids))
+    expect(zOf(nailerOf(full))[1]).toBeGreaterThan(zOf(nailerOf(solid))[1])
+    checkAt(full, zOf(nailerOf(full))[1])
+    // (Not through edit(): the inverse of full → inset is refused today, drawers or none.)
+    const inset = change(full, setCaseBack(full, c.caseId, 'inset', shop, c.ids))
+    checkAt(inset, 1)
+    const stretchers = edit(inset, setCaseTop(inset, c.caseId, 'stretchers', shop, c.ids))
+    checkAt(stretchers, 1)
+  })
+
+  it('a drawer opening that grows out of the nailer\'s height gives the support back to the Back, and back again', () => {
+    const { c, m } = twoDrawers('grow')
+    const [{ board: id }] = supportsOf(m)
+    const upper = sectionAt(faceFrameOf(m), 1).id
+    // The upper openings 9″ tall: the support, 3″ on the boxes' middle, ends below the nailer.
+    const tall = edit(m, setOpeningSize(m, c.ffId, upper, 9, shop, c.ids))
+    expect(supportsOf(tall).map((s) => s.board)).toEqual([id]) // the same board
+    cutClose(board(tall, id), ['Slide support', 23, 3, 1.5])
+    expect(zOf(board(tall, id))).toEqual([expect.closeTo(0.25, 9), expect.closeTo(23.25, 9)])
+    expect(jointsOf(tall, id)).toEqual([])
+    expect(recomputeWarnings(tall)).toEqual([])
+    expect(withNames(tall, [], c.ids)).toEqual([])
+    // And 5″ again: back to the nailer, screwed.
+    const back = edit(tall, setOpeningSize(tall, c.ffId, upper, 5, shop, c.ids))
+    expect(supportsOf(back).map((s) => s.board)).toEqual([id])
+    cutClose(board(back, id), ['Slide support', 22.25, 3, 1.5])
+    expect(jointsOf(back, id)).toMatchObject(screwed(nailerOf(back), id))
+    expect(withNames(back, [], c.ids)).toEqual([])
+  })
+
+  it('a locked support is left as it is, joint and all, while the nailer moves', () => {
+    const { c, m } = twoDrawers('lock-nailer')
+    const [{ board: id }] = supportsOf(m)
+    const locked = edit(m, [{ op: 'update_board', id, patch: { locked: true } }])
+    const ops = withNames(locked, [{ op: 'set_piece_size', size: [36, 36.5, 24] }], c.ids)
+    expect(ops.filter((o) => ('id' in o && o.id === id) || ('target' in o && o.target === id))).toEqual([])
+    expect(ops.filter((o) => o.op === 'add_joint' || o.op === 'remove_joint').filter((o) => JSON.stringify(o).includes(id))).toEqual([])
+    const after = edit(locked, ops)
+    expect(board(after, id)).toMatchObject({ locked: true, place: board(locked, id).place })
+    expect(jointsOf(after, id)).toEqual(jointsOf(locked, id))
+    expect(withNames(after, [], c.ids)).toEqual([])
   })
 })

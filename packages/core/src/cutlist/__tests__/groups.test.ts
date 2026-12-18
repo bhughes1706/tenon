@@ -258,8 +258,9 @@ describe('a cabinet by block', () => {
     // One drawer: a 16 3/4 × 6 front (two strips of 3) over the 15 3/4″ opening, its box 14 3/4 wide.
     expect(cuts(drawer.rows)).toContainEqual([2, 16.75, 3, 0.75, CHERRY])
     expect(cuts(drawer.rows)).toContainEqual([1, 14.75, 4, 0.5, MAPLE])
-    // Both drawers' slides screw to one support behind the mullion: 23 × 3 × 1 1/2, in the case's group.
-    expect(cuts(group(cut, 'Case').rows)).toContainEqual([1, 23, 3, 1.5, CHERRY])
+    // Both drawers' slides screw to one support behind the mullion, in the case's group: 22 1/4 × 3 × 1 1/2,
+    // as it starts at the nailer's front face.
+    expect(cuts(group(cut, 'Case').rows)).toContainEqual([1, 22.25, 3, 1.5, CHERRY])
     // Doors 16 15/16 × 22.
     expect(bare(group(cut, 'Door').rows)).toEqual(bare(generateCutlist(shaker(16.9375, 22), OPTS).rows))
     expect(cut.groups.reduce((n, g) => n + g.count * g.rows.reduce((s, r) => s + r.qty, 0), 0)).toBe(cut.rows.reduce((s, r) => s + r.qty, 0))

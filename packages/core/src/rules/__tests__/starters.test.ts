@@ -314,11 +314,9 @@ describe('the starter cabinets', () => {
       expect(checked.errors, s.name).toEqual([])
       expect(checked.rule_errors, s.name).toEqual([])
       expect(blockRefusals(makeEmptyModel('mdl_none', 'None'), s.doc), s.name).toEqual([])
-      // No part overlaps another with no joint between them, and no joint is out of its rules: but for
-      // B36's one slide support, which the plan sets from the Back to the face frame, through the
-      // nailer that is set against the Back (found making the starters; Task 12's supports have no joint).
-      const warned = recomputeWarnings(s.doc).map((w) => [w.code, ...(w.boards ?? []).map((id) => boardById(s.doc, id).name).sort()])
-      expect(warned, s.name).toEqual(s.key === 'base_drawers_pair' ? [['UNRESOLVED_COLLISION', 'Nailer', 'Slide support']] : [])
+      // No warning of any kind: no part overlaps another with no joint between them, and no joint is
+      // out of its rules (B36's slide support starts at the nailer's front face and is screwed to it).
+      expect(recomputeWarnings(s.doc), s.name).toEqual([])
       for (const b of s.doc.boards) expect(Object.values(b.dims).every(Number.isFinite), `${s.name}: ${b.id}`).toBe(true)
       expect(generateCutlist(s.doc, OPTS).rows.length, s.name).toBeGreaterThan(0)
       // Every block of the piece is named for what it is: the cut list takes its group's name from it.
@@ -363,7 +361,8 @@ describe('the starter cabinets', () => {
     near(rise[1], [19.75, 20.5])
 
     // B36: two drawers over a pair; the mullion between the drawers at x 17.25–18.75, one slide
-    // support behind it, and each box 14 3/4 wide in its 15 3/4 opening.
+    // support behind it, and each box 14 3/4 wide in its 15 3/4 opening. The support starts at the
+    // nailer's front face, so it is 22 1/4 long, and screwed to the nailer.
     const b36 = cabinet('base_drawers_pair')
     const [pair, drawerL, drawerR] = fillsOf(b36)
     for (const d of [drawerL, drawerR]) {
@@ -374,8 +373,13 @@ describe('the starter cabinets', () => {
     const [support, ...more] = caseOf(b36).parts.supports
     expect(more).toEqual([])
     const supportBoard = boardById(b36, support.board)
-    expect([supportBoard.name, supportBoard.dims.l, supportBoard.dims.w, supportBoard.dims.t]).toEqual(['Slide support', 23, 3, 1.5])
+    expect([supportBoard.name, supportBoard.dims.l, supportBoard.dims.w, supportBoard.dims.t]).toEqual(['Slide support', 22.25, 3, 1.5])
     expect(support.mullion).toBe(mullion)
+    const nailer = boardById(b36, caseOf(b36).parts.nailer!)
+    expect(worldAABB(supportBoard).min[2]).toBeCloseTo(worldAABB(nailer).max[2], 9)
+    expect(b36.joints.filter((j) => j.a === supportBoard.id || j.b === supportBoard.id)).toMatchObject([
+      { type: 'butt', a: nailer.id, b: supportBoard.id, params: { fastener: 'screw' } },
+    ])
     for (const door of pairOf(pair).blocks) near(sizeOf(b36, door).slice(0, 2), [16.9375, 22])
 
     // DB18: three rails with a step of 1″, from the top: 4 1/4, 5 1/4, 6 1/4 and 7 1/4, a drawer in each.
