@@ -215,6 +215,23 @@ describe('setCaseBack', () => {
     expect(number(inset, caseId, 'back_t')?.value).toBe(0.25)
     expect(ruleErrors(inset)).toEqual([])
   })
+
+  it('each way is one undo step: inset → full → inset, and a full back How I build made → inset', () => {
+    const full = { ...shop, cases: { ...shop.cases, back: 'full' as const } }
+    for (const spec of [B18, W3030]) {
+      const c = cabinet(spec, 'undo')
+      const toFull = roundTrip(c.m, setCaseBack(c.m, c.caseId, 'full', shop, c.ids))
+      const toInset = roundTrip(toFull, setCaseBack(toFull, c.caseId, 'inset', shop, c.ids))
+      expect(cuts(toInset)).toEqual(cuts(c.m))
+      expect(ruleErrors(toInset)).toEqual([])
+
+      const made = cabinet(spec, 'undo-full', full)
+      expect(cuts(made.m)).toEqual(cuts(toFull))
+      const inset = roundTrip(made.m, setCaseBack(made.m, made.caseId, 'inset', shop, made.ids))
+      expect(cuts(inset)).toEqual(cuts(c.m))
+      expect(ruleErrors(inset)).toEqual([])
+    }
+  })
 })
 
 describe('setCaseBase', () => {
@@ -439,6 +456,24 @@ describe('every choice is one undo step', () => {
       expect(ops.length).toBeGreaterThan(0)
       const after = roundTrip(c.m, ops)
       expect(ruleErrors(after)).toEqual([])
+    }
+  })
+
+  it('and the way back: notched → separate or none, solid → stretchers, mt → loose or dowels', () => {
+    const c = cabinet(B18, 'b18')
+    const notched = change(c.m, setCaseBase(c.m, c.caseId, 'notched', shop, c.ids))
+    const solid = change(c.m, setCaseTop(c.m, c.caseId, 'solid', shop, c.ids))
+    const mt = change(c.m, setFaceFrameJoint(c.m, c.ffId, 'mt', shop, c.ids))
+    const edits: [Model, Op[]][] = [
+      [notched, setCaseBase(notched, c.caseId, 'separate', shop, c.ids)],
+      [notched, setCaseBase(notched, c.caseId, 'none', shop, c.ids)],
+      [solid, setCaseTop(solid, c.caseId, 'stretchers', shop, c.ids)],
+      [mt, setFaceFrameJoint(mt, c.ffId, 'loose', shop, c.ids)],
+      [mt, setFaceFrameJoint(mt, c.ffId, 'dowels', shop, c.ids)],
+    ]
+    for (const [m, ops] of edits) {
+      expect(ops.length).toBeGreaterThan(0)
+      expect(ruleErrors(roundTrip(m, ops))).toEqual([])
     }
   })
 

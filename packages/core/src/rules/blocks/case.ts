@@ -789,13 +789,20 @@ export function setCaseBack(model: Model, caseId: string, back: 'inset' | 'full'
   const stock = full ? shop.cases.full_back_stock : shop.cases.back_stock
   if (board.species !== stock) ops.push({ op: 'update_board', id: board.id, patch: { species: stock } })
   const want = backPlace(k, baseFrontOf(c), back)
+  const backOps: Op[] = []
   const unlink = Object.keys(board.links ?? {}).filter((path) => path.startsWith('place.') && !(path in want.links))
-  if (unlink.length > 0) ops.push({ op: 'set_links', target: board.id, links: Object.fromEntries(unlink.map((path) => [path, null])) })
-  ops.push(...placeOps(model, board.id, want.place))
+  if (unlink.length > 0) backOps.push({ op: 'set_links', target: board.id, links: Object.fromEntries(unlink.map((path) => [path, null])) })
+  backOps.push(...placeOps(model, board.id, want.place))
   const link = Object.entries(want.links).filter(([path, name]) => board.links?.[path] !== name)
-  if (link.length > 0) ops.push({ op: 'set_links', target: board.id, links: Object.fromEntries(link) })
+  if (link.length > 0) backOps.push({ op: 'set_links', target: board.id, links: Object.fromEntries(link) })
   // The sides: from its front face, or the case's depth.
-  ops.push(...placeOps(model, c.parts.side_l, sidePlace(k, baseFrontOf(c), back)))
+  const sideOps = placeOps(model, c.parts.side_l, sidePlace(k, baseFrontOf(c), back))
+  // A full back's sides are set against it and an inset back against the sides, so whichever stops
+  // reading the other moves first: to a full back the back, to an inset one the sides. Between the
+  // two the back and the sides never each read the other, nor do they in the undo, which runs the
+  // other way round (invertOps replays each op with the rules evaluated: a cycle there sizes the
+  // sides wrong, and the undo is refused).
+  ops.push(...(full ? [...backOps, ...sideOps] : [...sideOps, ...backOps]))
   // Its joints to the sides: screwed, or in their rabbets.
   const sides = new Set([k.sideL, k.sideR])
   for (const j of model.joints) {
