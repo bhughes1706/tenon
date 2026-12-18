@@ -4,7 +4,7 @@ Plan: docs/superpowers/plans/2026-12-17-build-2a-cabinet.md (22 tasks, plus Task
 Spec: docs/superpowers/specs/2026-12-17-cabinets-design.md (binding); background: 2026-12-16-furniture-knowledge-design.md, 2026-12-16-coverage-map.md, and build 1's plan and notes
 Branch: `cabinets`, off main a2223bf (the plan commit). Not pushed, not merged, not deployed. Live is build 1 (b528a7d).
 
-The build ran subagent-driven, in place on `cabinets`, as build 1 did. One agent built each task and another reviewed it, with fix rounds where the review asked for them. A fix that came after a task was finished reopened that task (Task 9, once). This file keeps every decision made on Brian's behalf (the rulings) and every small issue set aside for later (the deferred minors). They come from the working ledger, `.superpowers/sdd/2026-12-17-build-2a-cabinet/progress.md`. A whole-branch review comes next. Its findings and its fix wave go in the last section, "Whole-branch review", so this file can be added to, not rewritten.
+The build ran subagent-driven, in place on `cabinets`, as build 1 did. One agent built each task and another reviewed it, with fix rounds where the review asked for them. A fix that came after a task was finished reopened that task (Task 9, once). This file keeps every decision made on Brian's behalf (the rulings) and every small issue set aside for later (the deferred minors). They come from the working ledger, `.superpowers/sdd/2026-12-17-build-2a-cabinet/progress.md`. The whole-branch review came next. Its findings and its fix wave are in the last section, "Final review", so this file is added to, not rewritten.
 
 ## Summary
 
@@ -114,7 +114,7 @@ These are calls I made that a woodworker may want made differently. Each is chea
 1. **A 6″ slab drawer or fixed front is glued from two 3″ strips** (Task 13's ruling). Build 1's maximum strip width for slab doors applies to cabinet fronts too. A single 6″ board is common. He may want fronts up to some width left as one board. The cut list shows one row with "Glued from 2 strips", so he will see it on B18 and on the drawer bank.
 2. **A locked face-frame left stile freezes the cabinet's wood** (Task 18b).
    - The cabinet's wood is read from that stile (D3). While it is locked, the Wood select, the connector's `get_cabinet.wood` and every door or front made later stay the old wood.
-   - The card's note says so on screen. The connector's description ("Doors and fronts made later take the new wood", cabinetTools.ts:408) does not say "unless the face frame's left stile is locked".
+   - The card's note says so on screen. The connector's description promised otherwise ("Doors and fronts made later take the new wood"); since the final review (M18, 042d040) it says a locked left stile freezes the cabinet's wood.
 3. **The back sits in rabbets in the sides only** (plan D4). Spec §5.2 says "rabbets in the sides, top and bottom". Here:
    - the back runs the sides' full height;
    - the bottom, the stretchers, the top and the nailer stop at its front face;
@@ -138,9 +138,10 @@ Also worth his look (not calls of mine):
 
 Follow "Deploying build 2a" in AGENT_HANDOFF.md, with Brian's OK:
 - **Rehearse first.** Run build 1 (b528a7d) and this build on two copies of the live database, on the PC. compare-cutlists.mjs must show 0 rows differ for every stored model and library item.
-- **Read the new build's start log.** It must not have `could not seed the starter library`: his real How I build has to build all fourteen starters. It should have:
+- **Read the new build's start log.** It must not have `could not seed the starter library`. It should have:
   - `"items":9` (five cases and four hardware entries);
   - one line per starter door he saved over;
+  - a `seeded from the defaults` line for each starter his real How I build refuses (since the final review: that starter alone is seeded from the defaults; tell Brian which and why);
   - nothing at a second start.
 - **Back up.** Make `pre-deploy-build2a.db` with `VACUUM INTO`, and copy the raw files with the service stopped.
 - **Copy the migrations by hand.** Copy `008_cabinets.sql` into `dist/migrations`, and check it is in the release.
@@ -283,6 +284,7 @@ Each ruling says what was decided, why, and what it costs if wrong.
 - The engine's words and figures win over the brief's in the acceptance walk (listed above). The engine was not changed, since the spec requires none of the brief's values.
 - The harness's missing door save was fixed in the harness, in its own commit naming Task 18, since the app was right.
 - "Deploying build 2a" states the seeding failure as the code has it (the server starts and logs it), not as the Task 15 carry put it.
+- The acceptance test compares what an undo brings back without regard to order: the cut list's rows sorted as text, and the model's boards, joints, openings, blocks, hardware and groups sorted by id and its numbers by key, with no rev. An undo adds what it brings back to the end of a list, so an exact compare would fail on a model that is the same. Cost: an undo that put parts back in another order would not be caught (the order has no effect on the cut list or the drawing).
 
 ## Deferred minors, by task
 
@@ -594,6 +596,77 @@ Marks:
 - A refused v2→3 seeding only logs (`could not seed the starter library`). The server runs with version 3's seeding undone and retries at every start. The rehearsal catches it, but nothing on screen says so.
 - AGENT_HANDOFF.md's header still says build 1 is not deployed, but it is live (b528a7d).
 
-## Whole-branch review
+## Final review
 
-(To be added: the whole-branch review's findings, the fix wave, its re-review, and the final test counts.)
+The whole-branch review is `.superpowers/sdd/2026-12-17-build-2a-cabinet/final-review-report.md`, over a2223bf..7f9efbe. Its fix wave is 5f434a3..4ca71eb, in place on `cabinets`; the wave's own report is `fix-wave-report.md` beside it.
+
+**Verdict:** Critical 1, Important 2, Minor 20. "Ready to merge? With fixes."
+
+### The fixes, by finding
+
+| Finding | What changed | Commit |
+|---|---|---|
+| **C1** paint order | `orderPair` asks every axis the view looks along and gives no order when two disagree; `sortShapes` adds an edge only when the projected convex hulls overlap, and breaks a cycle at the shape with the fewest unmet predecessors, ties to the furthest back. B18 at Corner paints the case's Right side over the right slide spacer and the drawer box's right side; a property test checks all five starters in the five preset views, fronts shown and hidden. Every build-1 door drawing test is unchanged. | 5f434a3 |
+| **I1** connector skipped `withNames` | `apply_model_ops` on a model with blocks parses the ops and runs core's `withNames` over them, as the screen does; ops that don't parse (or a stale rev, or no blocks) go on as sent, so their teaching errors come back. The cabinet tools, which already end in `withNames`, are not run twice. A 60″ B18 gets 3 hinges, get_cutlist says 3, and one undo brings back 2. | ef1b5a5 |
+| **M15** layout tools' raw words | `layoutTools`' `run()` replies through `told()` (moved to `mcp/reply.ts`), so its refusals are `inWords`, as the cabinet tools' are. | c2a547b |
+| **I2 + M8 + M12** default hinge and slide | See the ruling below. Server: `resolveSources` takes the Hardware shelf's starter for a null `doors.hinge` (`hinge_ff_half` or `hinge_inset` by `doors.cabinet_fit`) or `drawers.slide` (`slide_side_full`), and falls back to the built-in one, per entry and with a log line, only when that entry is gone or unusable. Web: `useCabinetSources` does the same from the listing's `starter_key` and counts that read in `loading`. M8: a failed library read shows "The library couldn't be read, so changes that take a door, a hinge or a slide from it are waiting." with Try again, retries on focus and when back online, and refuses only the edits that take a library entry, in those words; the rest (Add a rail) go through. M12: How I build's labels name the shelf entry ("… (from the Hardware shelf)"); "(built in)" only for the real fallback. Acceptance 7c: setting the starter slide's side clearance to 7/16 on the Hardware page makes a new drawer bank's boxes 14 1/8 wide. | 8d87a8c, 4ca71eb |
+| **M19** seeding converted his hardware rows | The keying loop writes `{ ...JSON.parse(row.doc), key }`: his stored row plus its key, nothing derived. | 3443a37 |
+| Seeding hardening | See the ruling below. | 7e8d572 |
+| **M1 + M2** AGENT_HANDOFF | The header says build 1 is live (b528a7d, release 20261217T122940) and build 2a is on `cabinets`, not merged, pushed or deployed. The deploy stages the release (gate, build, migrations, tarball, scp, npm install, check) while build 1 serves, then stops, backs up, `ln -sfn`s and starts. Step 1c makes `dist/migrations` first. The rehearsal and the start check note any `seeded from the defaults` line. | 05942dc |
+| **M3** depth label | A cabinet's third dimension on the drawing reads "Depth", as the numbers column says it; a door's still reads "Thickness". | 9534f19 |
+| **M4** shelf names | A shelf name takes no width of its own and wraps inside its tile, two lines at most with an ellipsis (both lines kept so every tile's ledge lines up); the full name is its title. Checked in headless Edge: before, "Sink base, fixed front over a pair" ran into the next name; after, every name wraps in its tile. | d519326 |
+| **M7** "already that size" | The opening's size field treats a typed size within a millionth of an inch of the opening's as no change, so retyping 5.1 for an opening laid out at 5.100000000000001 says nothing. `CabinetBuild`'s comment no longer names a `same` the API lacks. | 04fc098 |
+| **M18** set_cabinet_wood description | It says the cabinet's wood is its face frame's left stile's, so a locked left stile freezes it: the other parts change, but get_cabinet's wood and later fronts stay the stile's. A test pins that behaviour (it is unchanged). | 042d040 |
+
+### Rulings
+
+- **I2: spec §5.5–5.6 wins over the plan's "null means built-in"** (plan lines 684-685). The Hardware page says his edits to a starter entry reach new cabinets, and the spec says the same. So a null hinge or slide in How I build means the Hardware shelf's starter entry for that role, as he edited it. The copy in code is only the fallback, for an entry deleted or unusable, and the server logs it. An explicit id and 'runners' behave as before.
+- **Seeding hardening.** A starter his How I build refuses (`StarterRefused`, or `RulesRefuseShelving` at the shelf) is seeded, for that starter alone, from `SHOP_DEFAULTS` with `builtInSources(SHOP_DEFAULTS)`, with one log line: `starter library: "<name>" can't be built with How I build as it is (<reason>), so it is seeded from the defaults`. The rest of the seeding goes through. Starting that starter on a piece still builds it from his How I build, and is refused in the same words until the setting changes. `index.ts` keeps its catch for anything else.
+
+### Calls made in the fix wave
+
+- **M8:** when the library can't be read, the cabinet's controls stay enabled. An edit that takes a library entry (a door style, a hinge, a slide) is refused in words; one that takes none goes through. The review asked to "gate only the edits that need sources"; this gates them at the click rather than disabling every control.
+- **I1:** the connector runs `withNames` only when every op parses and the rev is current. Otherwise the batch goes on as sent, and the commit refuses it with its usual teaching errors.
+- **M4:** two lines, reserved on every tile, so the ledge stays level. A door's tile is about 16 px taller than before.
+- New screen words: the library-unread line and its refusal, How I build's "(from the Hardware shelf)" labels.
+
+### Deferred
+
+Not fixed in this wave, each for a later build:
+- **M5:** a wall cabinet's case card shows Base height, Toe-kick depth and Stretcher width, which a wall cabinet never reads.
+- **M6:** the slide cut-list row doesn't say a slide is a pair; one per drawer, priced per pair.
+- **M9:** a How I build that fails to load is used as the defaults, silently (useHowIBuild.ts:97, the Shelf's waits, useBlockEdit).
+- **M10:** two hardware rows with the same name share their placements (CutPanel.tsx:169 matches on the name).
+- **M11:** an expression caption reads as a double negative ("0″ − slide side clearance" under a "−").
+- **M13:** the connector's `set_drawer` can't choose wooden runners for one drawer.
+- **M14:** the opening card's Door style select doesn't show the current style.
+- **M16:** cabinet refusals don't say which block a part is in, repeat per door, and their advice can mislead.
+- **M17:** `entryDoor` passes programming errors through as refusals.
+- **M20:** a locked spacer or runner gives an op-worded refusal (the connector only; the screen has no lock control).
+- **Task 22 test hygiene:** the loose `/NaN/` regex; 7a's `router.navigate` comment; string sorts on numbers; the harness's fake save accepts what the real server refuses; spec §10's joints and fronts are not asserted directly.
+- **Act() warnings in the web suite,** all from before this wave: `numbers.test.tsx` (NumbersColumn), `cabinetCards.test.tsx` "a stile of the door says…" (DoorsSelect and DrawerCard, a Task 18 minor), and `phone.test.tsx` (TopBar, from before this build; it prints the same with the screen files as they were at 7f9efbe).
+- **Paint order at steep custom orbits:** at 60/30, −60/20 and 45/45, 1–12 pairs still paint in the wrong order. They are parts that share a butt face or sit in a dado, where no axis separates them. The preset views are right.
+
+### Tell Brian
+
+- **A 6″ slab drawer or fixed front is glued from two 3″ strips** under his glue-up setting (max strip width). He may want to raise it.
+- **A five-drawer graduated DB18 has a 1.3″ top drawer box** (a 2.3″ top opening). It is right for five drawers in that cabinet; six are refused.
+- **A locked face-frame left stile freezes the cabinet's wood** (now said in the connector too).
+- **At steep custom orbit angles a few parts can still draw in the wrong order**; the Corner, Front, Side and Top views are right.
+- **His Hardware page edits to the starter hinge and slide now reach new cabinets** (I2), as the page says.
+- The plan calls listed under "Left open: Brian decides" above.
+
+### Tests at the end (head 4ca71eb)
+
+| Check | Result |
+|---|---|
+| core | 1076 passed / 1 skipped (55 files) |
+| server | 226 passed (16 files) |
+| web, run on its own | 1272 passed (57 files) |
+| typecheck, all three | clean |
+| web build | clean; Vite's usual chunk-size warning only |
+| server build | tsup clean, then the migrations step fails on Windows as always; 001–008 copied into `dist/migrations` by hand |
+
+The web suite prints only the three act() warnings above, all from before this wave.
+
+(The fix wave's re-review: to be added.)
