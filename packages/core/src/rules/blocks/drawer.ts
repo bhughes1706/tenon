@@ -14,13 +14,13 @@
 //
 // What stands behind each side of the opening carries the slide: a case side behind a stile, a case
 // partition behind a mullion (one whose x extent lies within the mullion's, ½″ either way, and spans
-// the drawer's height). A Slide spacer fills the gap from that part's face to the opening's edge, when
-// there is more than 1/32″ of it. A mullion with nothing behind it has a Slide support behind it
-// instead: a case part (case.parts.supports), 3″ tall on the drawer's middle, from the Back to the
-// face frame, which withNames (names.ts) brings into line with the drawers after every edit
-// (supportWork). A drawer on wooden runners rides on two Runners under its sides. The spacers are
-// made with the drawer, and again with its slide: a partition added or taken away later leaves them
-// as they are (and one set against a partition holds it there: taking it out is refused in words).
+// the drawer's height). A Slide spacer (the box's) fills the gap from that part's face to the opening's
+// edge, when there is more than 1/32″ of it. A mullion with nothing behind it has a Slide support
+// behind it instead: a case part (case.parts.supports), 3″ tall on the drawer's middle, from the Back
+// to the face frame. withNames (names.ts) brings both into line with the drawers and what stands
+// behind them after every edit (drawerWork), so a partition put in or taken out, a new mullion or a
+// resize leaves each drawer the spacers and supports it calls for. A drawer on wooden runners rides
+// on two Runners under its sides.
 //
 // The edits: a drawer made in an opening (setOpeningFill, through drawerIn), its slide changed
 // (setDrawerSlide), one end's joint changed (setDrawerJoint), its front changed (setDrawerFront); each
@@ -207,44 +207,50 @@ function partitionBehind(boards: Map<string, Board>, c: CaseBlock, m: Box3, ys: 
   return null
 }
 
-// What carries the slide at each side of the opening between `bounds`: the part behind its edge (a
-// case side behind a stile, a partition behind a mullion) and the gap from that part's face to the
-// edge, where a spacer fills it (more than MIN_GAP). An edge not made yet (a mullion this batch adds),
-// or a mullion with nothing behind it, has none. `ys`: the drawer's height, where it is known.
-function carriers(boards: Map<string, Board>, ff: FrameBlock, c: CaseBlock | null, bounds: SectionBounds, ys: [number, number] | null): { edge: Edge; part: string; gap: number }[] {
-  if (!c) return []
-  const out: { edge: Edge; part: string; gap: number }[] = []
-  for (const edge of ['left', 'right'] as const) {
-    const board = boards.get(bounds[edge])
-    if (!board) continue
-    const e = worldAABB(board)
-    const stile = edge === 'left' ? ff.parts.stile_l : ff.parts.stile_r
-    const part = board.id === stile ? (edge === 'left' ? c.parts.side_l : c.parts.side_r) : partitionBehind(boards, c, e, ys ?? [e.min[1], e.max[1]])
-    const p = part === null ? undefined : boards.get(part)
-    if (!p) continue
-    const gap = edge === 'left' ? e.max[0] - worldAABB(p).max[0] : worldAABB(p).min[0] - e.min[0]
-    if (gap - MIN_GAP > EPS) out.push({ edge, part: p.id, gap })
-  }
-  return out
+// The face frame's mullions: the dividers of its mullion splits.
+const mullionsOf = (ff: FrameBlock): Set<string> =>
+  new Set(sectionPlaces(ff).flatMap((p) => (p.section.split?.dir === 'mullions' ? p.section.split.dividers : [])))
+
+// What stands behind edge `edge` of the opening between `bounds`, for a drawer `ys` tall (D4): the
+// one reader the spacers and the supports share.
+//   - a case side behind a face frame stile, or a partition behind a mullion: `part`, and the `gap`
+//     from its face to the edge, which a spacer fills when it is more than MIN_GAP;
+//   - a mullion with nothing behind it: `mullion`, which wants a slide support;
+//   - null: an edge the model lacks, or one with no case side to find.
+type Behind = { edge: Edge; part: string; gap: number } | { edge: Edge; mullion: string }
+function behindEdge(
+  boards: Map<string, Board>,
+  ff: FrameBlock,
+  c: CaseBlock,
+  bounds: SectionBounds,
+  edge: Edge,
+  ys: [number, number],
+  mullions: ReadonlySet<string>,
+): Behind | null {
+  const board = boards.get(bounds[edge])
+  if (!board) return null
+  const e = worldAABB(board)
+  let part: string | null
+  if (board.id === (edge === 'left' ? ff.parts.stile_l : ff.parts.stile_r)) part = edge === 'left' ? c.parts.side_l : c.parts.side_r
+  else if (mullions.has(board.id)) {
+    part = partitionBehind(boards, c, e, ys)
+    if (part === null) return { edge, mullion: board.id }
+  } else return null
+  const p = boards.get(part)
+  if (!p) return null
+  return { edge, part: p.id, gap: edge === 'left' ? e.max[0] - worldAABB(p).max[0] : worldAABB(p).min[0] - e.min[0] }
 }
 
-// A spacer's placement: from the part's face to the opening's edge, 2″ tall on box `blk`'s middle,
-// from the box's back end to the case's front.
-const spacerPlace = (edge: Edge, part: string, opening: string, blk: string, caseId: string): Placement => ({
+// A spacer's placement: against the opening's edge, running out from it (its thickness the gap,
+// which drawerWork keeps in line), 2″ tall on box `blk`'s middle, from the box's back end to the
+// case's front. It is set against nothing the drawer can outlive, so the part behind it can change or
+// go (a partition taken out) and the spacers follow after.
+const spacerPlace = (edge: Edge, opening: string, blk: string, caseId: string): Placement => ({
   kind: 'axes',
-  x: edge === 'left' ? span(face(part, 'max'), face(opening, 'min')) : span(face(opening, 'max'), face(part, 'min')),
+  x: edge === 'left' ? at('max', face(opening, 'min')) : at('min', face(opening, 'max')),
   y: at('mid', face(blk, 'mid')),
   z: span(face(blk, 'min'), face(caseId, 'max')),
 })
-
-// The spacers a drawer in that opening takes, without their ids.
-type SpacerAt = { place: Placement; gap: number }
-function spacersFor(boards: Map<string, Board>, ff: FrameBlock, c: CaseBlock | null, bounds: SectionBounds, opening: string, blk: string, ys: [number, number] | null): SpacerAt[] {
-  if (!c) return []
-  return carriers(boards, ff, c, bounds, ys).map(({ edge, part, gap }) => ({ place: spacerPlace(edge, part, opening, blk, c.id), gap }))
-}
-const spacerBoard = (s: SpacerAt, id: string, wood: string, depth: number): BoardInput =>
-  boardInput({ id, name: 'Slide spacer', species: wood, dims: size(depth, SPACER_W, s.gap), transform: turned(END_ON), place: s.place })
 
 // The two runners under a box's sides, the slide's section, their tops level with the opening's
 // bottom, from the case's back to the face frame.
@@ -278,10 +284,8 @@ type Make = {
   stock: string
   bottomStock: string
 }
-// The opening's size [across, up], as the rules will make it, and its height where it is known.
-type Room = { across: number; up: number; ys: [number, number] | null }
-
-const finiteSpan = (v: [number, number]): [number, number] | null => (Number.isFinite(v[0]) && Number.isFinite(v[1]) ? v : null)
+// The opening's size, as the rules will make it: its parts start at the sizes it gives.
+type Room = { across: number; up: number }
 
 // The slab board of front block `id` among `ops` (a front just placed), or of the model's; null for a
 // front that isn't a slab.
@@ -290,16 +294,15 @@ function slabIn(ops: Op[], id: string): string | null {
   return null
 }
 
-// A drawer in the opening `opening` (between `bounds`) of face frame `ff`, its section's words `words`:
-// its front (placeFrontBlock), its box and the box's numbers, its parts, its joints, one batch; and
-// the fill that holds them. Null for an integral front that isn't a slab.
+// A drawer in the opening `opening` of face frame `ff`, its section's words `words`: its front
+// (placeFrontBlock), its box and the box's numbers, its parts, its joints, one batch; and the fill that
+// holds them. Its spacers are withNames's (drawerWork), as the parts behind the opening call for.
+// Null for an integral front that isn't a slab.
 function makeDrawer(
   model: Model,
-  boards: Map<string, Board>,
   ff: FrameBlock,
   words: string[],
   opening: string,
-  bounds: SectionBounds,
   room: Room,
   make: Make,
   ids: IdMaker,
@@ -320,7 +323,6 @@ function makeDrawer(
   const boxW = room.across - 2 * value('side_clear')
   const boxH = room.up - value('top_clear') - value('bottom_clear')
   const depth = lengths[lengths.length - 1] ?? 18 // a start: the rules size it
-  const ys = room.ys && ([room.ys[0] + value('bottom_clear'), room.ys[1] - value('top_clear')] as [number, number])
   const wood = woodOf(model, ff) ?? make.stock
 
   const blk = ids('blk_')
@@ -396,7 +398,6 @@ function makeDrawer(
       links: { 'dims.t': 'box_t', ...(dadoBack ? { 'place.z.offset': 'back_in' } : {}) },
     }),
   )
-  const spacers = spacersFor(boards, ff, c, bounds, opening, blk, ys).map((s) => spacerBoard(s, ids('brd_'), wood, depth))
   const runners = runnerBoards(make.slide, ff, c, opening, blk, wood, depth, ids)
 
   const sides = [sideL, sideR]
@@ -416,14 +417,14 @@ function makeDrawer(
     parent: ff.id,
     shares: null,
     renamed: [],
-    parts: { front: boxFront, side_l: sideL, side_r: sideR, bottom, back, spacers: spacers.map((b) => b.id!), runners: runners.map((b) => b.id!) },
+    parts: { front: boxFront, side_l: sideL, side_r: sideR, bottom, back, spacers: [], runners: runners.map((b) => b.id!) },
     choices: { ...make.joints },
   }
   const ops: Op[] = [
     ...front.ops,
     { op: 'set_block', block: record },
     ...make.boxNumbers.map((n): Op => ({ ...n, block: blk })),
-    ...[...parts, ...spacers, ...runners].map(addBoard),
+    ...[...parts, ...runners].map(addBoard),
     ...joints.map(addJoint),
   ]
   return { ops, fill: { kind: 'drawer', opening, front: front.block, box: blk, fit: make.fit, attached: make.attached, slide: make.slide } }
@@ -455,7 +456,7 @@ export function drawerIn(
     stock: d.stock,
     bottomStock: d.bottom_stock,
   }
-  return makeDrawer(laid.model, laid.boards, ff, place.words, opening, place.bounds, { across: x[1] - x[0], up: y[1] - y[0], ys: finiteSpan(y) }, make, laid.ids)
+  return makeDrawer(laid.model, ff, place.words, opening, { across: x[1] - x[0], up: y[1] - y[0] }, make, laid.ids)
 }
 
 // A drawer like `fill` with its front made from `style`: its fit, attachment, slide, joints, numbers
@@ -487,31 +488,84 @@ function drawerAt(model: Model, ffId: string, sectionId: string): { ff: FrameBlo
   return box?.type === 'drawer_box' ? { ff: at.ff, place: at.place, fill: at.fill, box } : null
 }
 
-// ── Slide supports ───────────────────────────────────────────────────────────
+// ── Spacers and supports ─────────────────────────────────────────────────────
+
+// A drawer in a face frame's opening, with its box as the rules worked it out.
+type Drawer = { place: SectionPlace; fill: DrawerFill; box: DrawerBoxBlock; at: Box3 }
+
+// The drawers in face frame `ff`'s openings; null when one's box can't be worked out (or isn't a
+// drawer box): what stands behind them is left as it is.
+function drawersIn(model: Model, ff: FrameBlock, boxOf: BoxOf): Drawer[] | null {
+  const out: Drawer[] = []
+  for (const place of sectionPlaces(ff)) {
+    const fill = place.section.fill
+    if (fill?.kind !== 'drawer') continue
+    const box = blockById(model, fill.box)
+    const at = boxOf(fill.box)
+    if (box?.type !== 'drawer_box' || !at) return null
+    out.push({ place, fill, box, at })
+  }
+  return out
+}
 
 // A support wanted behind mullion `mullion`, from `lo` to `hi` up the cabinet.
 type Wanted = { mullion: string; lo: number; hi: number }
 
-// The supports case `c`'s drawers want: one behind each mullion beside a drawer with no partition
-// behind it, SUPPORT_H tall on the drawer's middle; those at one mullion that overlap made one,
-// covering both. Null when a drawer's box can't be worked out: its supports stay as they are.
-function wantedSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, ff: FrameBlock, boxOf: BoxOf): Wanted[] | null {
-  const places = sectionPlaces(ff)
-  const mullions = new Set(places.flatMap((p) => (p.section.split?.dir === 'mullions' ? p.section.split.dividers : [])))
-  const spans: Wanted[] = []
-  for (const { section, bounds } of places) {
-    if (section.fill?.kind !== 'drawer') continue
-    const box = boxOf(section.fill.box)
-    if (!box) return null
-    const mid = (box.min[1] + box.max[1]) / 2
-    for (const edge of ['left', 'right'] as const) {
-      const m = mullions.has(bounds[edge]) ? boards.get(bounds[edge]) : undefined
-      if (!m || partitionBehind(boards, c, worldAABB(m), [box.min[1], box.max[1]]) !== null) continue
-      spans.push({ mullion: m.id, lo: mid - SUPPORT_H / 2, hi: mid + SUPPORT_H / 2 })
-    }
+// The face frame on case `c`'s front.
+const faceFrameOn = (model: Model, c: CaseBlock): FrameBlock | undefined =>
+  (model.blocks ?? []).find((b): b is FrameBlock => b.type === 'frame' && b.parent === c.id && isFaceFrame(b))
+
+// The ops that bring drawer `d`'s spacers into line with what stands behind its opening's edges
+// (`behind`): a spacer at each edge with a part behind it more than MIN_GAP from the edge, as thick as
+// the gap. One already at that edge keeps its id, placed and sized again; a locked one is never
+// changed or taken away, and stays in the box's record as it is. The rest go, or are made (ids from
+// `ids`). Then the box's record, its spacers left to right, when they change.
+function drawerSpacers(model: Model, boards: Map<string, Board>, c: CaseBlock, ff: FrameBlock, caseBox: Box3 | undefined, d: Drawer, behind: (Behind | null)[], ids: IdMaker): Op[] {
+  const want = behind.filter((b): b is Extract<Behind, { part: string }> => b !== null && 'part' in b && b.gap - MIN_GAP > EPS)
+  const had = (d.box.parts.spacers ?? []).flatMap((id) => (boards.has(id) ? [boards.get(id)!] : []))
+  if (want.length === 0 && had.length === 0 && (d.box.parts.spacers ?? []).length === 0) return []
+  const middle = (d.at.min[0] + d.at.max[0]) / 2
+  const edgeOf = (b: Board): Edge => {
+    const a = worldAABB(b)
+    return (a.min[0] + a.max[0]) / 2 < middle ? 'left' : 'right'
   }
+  const wood = woodOf(model, ff) ?? boards.get(d.box.parts.side_l)?.species
+  const used = new Set<string>()
+  const list: string[] = []
+  const adds: Op[] = []
+  const updates: Op[] = []
+  for (const w of want) {
+    const place = spacerPlace(w.edge, d.fill.opening, d.box.id, c.id)
+    const t = round9(w.gap)
+    const hit = had.find((b) => !used.has(b.id) && edgeOf(b) === w.edge)
+    if (hit) {
+      used.add(hit.id)
+      list.push(hit.id)
+      if (hit.locked) continue
+      if (canon(place) !== canon(hit.place)) updates.push({ op: 'set_placement', id: hit.id, place })
+      if (Math.abs(hit.dims.t - t) > EPS) updates.push({ op: 'update_board', id: hit.id, patch: { dims: { ...hit.dims, t } } })
+      continue
+    }
+    if (wood === undefined) continue
+    const id = ids('brd_')
+    const long = caseBox ? caseBox.max[2] - d.at.min[2] : d.at.max[2] - d.at.min[2]
+    adds.push(addBoard(boardInput({ id, name: 'Slide spacer', species: wood, dims: size(long, SPACER_W, t), transform: turned(END_ON), place })))
+    list.push(id)
+  }
+  const left = had.filter((b) => !used.has(b.id))
+  const removes = left.filter((b) => !b.locked).map((b) => b.id)
+  list.push(...left.filter((b) => b.locked).map((b) => b.id))
+  const ops: Op[] = [...removes.map((id): Op => ({ op: 'remove_board', id })), ...adds, ...updates]
+  if (canon(list) !== canon(d.box.parts.spacers ?? [])) {
+    ops.push({ op: 'set_block', block: { ...d.box, parts: { ...d.box.parts, spacers: list }, renamed: d.box.renamed.filter((id) => !removes.includes(id)) } })
+  }
+  return ops
+}
+
+// The supports wanted, merged: those at one mullion whose heights overlap made one, covering both.
+function mergeWanted(spans: Wanted[]): Wanted[] {
   const merged: Wanted[] = []
-  for (const s of spans.sort((p, q) => (p.mullion < q.mullion ? -1 : p.mullion > q.mullion ? 1 : p.lo - q.lo))) {
+  for (const s of [...spans].sort((p, q) => (p.mullion < q.mullion ? -1 : p.mullion > q.mullion ? 1 : p.lo - q.lo))) {
     const last = merged[merged.length - 1]
     if (last && last.mullion === s.mullion && s.lo < last.hi - EPS) last.hi = Math.max(last.hi, s.hi)
     else merged.push({ ...s })
@@ -519,24 +573,15 @@ function wantedSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, 
   return merged
 }
 
-// The face frame on case `c`'s front.
-const faceFrameOn = (model: Model, c: CaseBlock): FrameBlock | undefined =>
-  (model.blocks ?? []).find((b): b is FrameBlock => b.type === 'frame' && b.parent === c.id && isFaceFrame(b))
-
-// The ops that bring case `c`'s slide supports into line with what its drawers want (wantedSupports).
-// A support whose height still meets a wanted one keeps its id (a locked one too, untouched), as does
-// a spare one at the same mullion; the rest go, or are made (ids from `ids`). A locked support is
-// never changed or taken away: it stays in the case's record as it is. Each kept one is placed and
-// sized as its drawers want it: set against the case (its x and height) and from the Back to the face
-// frame, so it never stands in the way of a mullion or a drawer an edit takes out. Then the case's
-// record, when its supports change.
-function caseSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, boxOf: BoxOf, ids: IdMaker): Op[] {
+// The ops that bring case `c`'s slide supports into line with `want`. A support whose height still
+// meets a wanted one keeps its id (a locked one too, untouched), as does a spare one at the same
+// mullion; the rest go, or are made (ids from `ids`). A locked support is never changed or taken away:
+// it stays in the case's record as it is. Each kept one is placed and sized as its drawers want it:
+// set against the case (its x and height) and from the Back to the face frame, so it never stands in
+// the way of a mullion or a drawer an edit takes out. Then the case's record, when its supports change.
+function caseSupports(model: Model, boards: Map<string, Board>, c: CaseBlock, ff: FrameBlock | undefined, caseBox: Box3 | undefined, want: Wanted[], ids: IdMaker): Op[] {
   const had = (c.parts.supports ?? []).filter((s) => boards.has(s.board))
-  const ff = faceFrameOn(model, c)
-  const want = ff ? wantedSupports(model, boards, c, ff, boxOf) : []
-  if (want === null || (want.length === 0 && had.length === 0 && (c.parts.supports ?? []).length === 0)) return []
-  const caseBox = boxOf(c.id)
-  if (!caseBox && want.length > 0) return []
+  if (want.length === 0 && had.length === 0 && (c.parts.supports ?? []).length === 0) return []
 
   const used = new Set<string>()
   const pairs: { board: string; want: Wanted }[] = []
@@ -611,26 +656,50 @@ const supportPlace = (c: CaseBlock, ff: FrameBlock, caseBox: Box3, m: Box3, w: W
   z: span(backFace(c), face(ff.id, 'min')),
 })
 
-// The ops that bring every case's slide supports into line with its drawers (caseSupports), on an
-// evaluated model whose blocks' boxes `boxOf` gives; [] when they are. withNames does this after every
-// edit, so running it again finds nothing to do.
-export function supportWork(model: Model, boxOf: BoxOf, ids: IdMaker): Op[] {
+// Case `c`'s drawers and what stands behind them, brought into line (D4): for each drawer in its face
+// frame's openings, what stands behind each edge (behindEdge) gives its spacers (drawerSpacers) or,
+// a mullion with nothing behind it, a slide support SUPPORT_H tall on the drawer's middle
+// (caseSupports). Nothing, when a drawer's box can't be worked out.
+function caseWork(model: Model, boards: Map<string, Board>, c: CaseBlock, boxOf: BoxOf, ids: IdMaker): Op[] {
+  const ff = faceFrameOn(model, c)
+  const caseBox = boxOf(c.id)
+  const drawers = ff ? drawersIn(model, ff, boxOf) : []
+  if (drawers === null || (drawers.length > 0 && !caseBox)) return []
+  const mullions = ff ? mullionsOf(ff) : new Set<string>()
+  const ops: Op[] = []
+  const want: Wanted[] = []
+  for (const d of drawers) {
+    const ys: [number, number] = [d.at.min[1], d.at.max[1]]
+    const behind = (['left', 'right'] as const).map((edge) => behindEdge(boards, ff!, c, d.place.bounds, edge, ys, mullions))
+    ops.push(...drawerSpacers(model, boards, c, ff!, caseBox, d, behind, ids))
+    const mid = (ys[0] + ys[1]) / 2
+    for (const b of behind) if (b && 'mullion' in b) want.push({ mullion: b.mullion, lo: mid - SUPPORT_H / 2, hi: mid + SUPPORT_H / 2 })
+  }
+  return [...ops, ...caseSupports(model, boards, c, ff, caseBox, mergeWanted(want), ids)]
+}
+
+// The ops that bring every cabinet's drawer spacers and slide supports into line with its drawers
+// and what stands behind them (caseWork), on an evaluated model whose blocks' boxes `boxOf` gives; []
+// when they are. withNames does this after every edit, so running it again finds nothing to do. Never
+// an op on a locked board.
+export function drawerWork(model: Model, boxOf: BoxOf, ids: IdMaker): Op[] {
   const cases = (model.blocks ?? []).filter((b): b is CaseBlock => b.type === 'case')
   if (cases.length === 0) return []
   const boards = new Map(model.boards.map((b) => [b.id, b]))
-  return cases.flatMap((c) => caseSupports(model, boards, c, boxOf, ids))
+  return cases.flatMap((c) => caseWork(model, boards, c, boxOf, ids))
 }
 
-// The ops that bring the cabinet's slide supports into line with its drawers; [] when they are.
-export const slideSupportOps = (model: Model, ids: IdMaker = randomIds): Op[] => supportWork(model, boxesOf(model), ids)
+// The ops that bring the cabinet's slide supports, and its drawers' spacers, into line with its
+// drawers (drawerWork); [] when they are.
+export const slideSupportOps = (model: Model, ids: IdMaker = randomIds): Op[] => drawerWork(model, boxesOf(model), ids)
 
 // ── The edits ────────────────────────────────────────────────────────────────
 
 // The drawer in the section → on `slide`, one batch: the box's clearances as the slide says, and the
 // bottom's height its recess (How I build's again, when the last slide's recess set it and this one
-// gives none); its `longest` lengths the slide's; runners added or taken away; its spacers made again
-// (each that stands as it should keeps its id); the fill's copy of the slide. [] for the slide it has,
-// a slide entry with no slide figures, or a section that holds no drawer.
+// gives none); its `longest` lengths the slide's; runners added or taken away; the fill's copy of the
+// slide; then its spacers, as the box's new height calls for (withNames: drawerWork). [] for the slide
+// it has, a slide entry with no slide figures, or a section that holds no drawer.
 export function setDrawerSlide(model: Model, ffId: string, sectionId: string, slide: HardwareType, shop: ShopDefaults, ids: IdMaker): Op[] {
   const d = drawerAt(model, ffId, sectionId)
   const next = slideEntry(slide)
@@ -652,36 +721,20 @@ export function setDrawerSlide(model: Model, ffId: string, sectionId: string, sl
   const lengths = lengthsOf(spec)
   const depth = lengths[lengths.length - 1] ?? boards.get(box.parts.side_l)?.dims.l ?? 18
   const wood = woodOf(model, ff) ?? boards.get(box.parts.side_l)?.species ?? shop.drawers.stock
-  const opening = finiteSpan(openingSize({ boards }, place.bounds).y)
-  const ys: [number, number] | null = opening && [opening[0] + spec.bottom_clear, opening[1] - spec.top_clear]
-  const spacers = (box.parts.spacers ?? []).flatMap((id) => (boards.has(id) ? [boards.get(id)!] : []))
-  const want = spacersFor(boards, ff, c, place.bounds, fill.opening, box.id, ys)
-  const kept = new Set<string>()
-  const made: BoardInput[] = []
-  for (const s of want) {
-    const same = spacers.find((b) => !kept.has(b.id) && canon(b.place) === canon(s.place))
-    if (same) kept.add(same.id)
-    else made.push(spacerBoard(s, ids('brd_'), wood, depth))
-  }
-  const runnersHad = box.parts.runners ?? []
   const runners = runnerBoards(next, ff, c, fill.opening, box.id, wood, depth, ids)
-  const gone = [...spacers.filter((b) => !kept.has(b.id)).map((b) => b.id), ...runnersHad.filter((id) => boards.has(id))]
+  const gone = (box.parts.runners ?? []).filter((id) => boards.has(id))
 
   const z = box.box.kind === 'axes' && box.box.z.rule === 'longest' ? { ...box.box.z, lengths } : null
   const record: DrawerBoxBlock = {
     ...box,
     box: box.box.kind === 'axes' && z ? { ...box.box, z } : box.box,
-    parts: {
-      ...box.parts,
-      spacers: [...spacers.filter((b) => kept.has(b.id)).map((b) => b.id), ...made.map((b) => b.id!)],
-      runners: runners.map((b) => b.id!),
-    },
+    parts: { ...box.parts, runners: runners.map((b) => b.id!) },
     renamed: box.renamed.filter((id) => !gone.includes(id)),
   }
   const ops: Op[] = [
     ...gone.map((id): Op => ({ op: 'remove_board', id })),
     ...numbers,
-    ...[...made, ...runners].map(addBoard),
+    ...runners.map(addBoard),
     { op: 'set_block', block: record },
     withFill(ff, place, { ...fill, slide: next }),
   ]
@@ -777,7 +830,7 @@ export function setDrawerFront(
   if (!like) return []
   const boards = new Map(model.boards.map((b) => [b.id, b]))
   const { x, y } = openingSize({ boards }, place.bounds)
-  const made = makeDrawer(model, boards, ff, place.words, fill.opening, place.bounds, { across: x[1] - x[0], up: y[1] - y[0], ys: finiteSpan(y) }, { ...like, attached }, ids)
+  const made = makeDrawer(model, ff, place.words, fill.opening, { across: x[1] - x[0], up: y[1] - y[0] }, { ...like, attached }, ids)
   if (!made) return []
   return withNames(model, [...clearFillOps(model, fill), ...made.ops, withFill(ff, place, made.fill)], ids)
 }
@@ -862,8 +915,7 @@ registerFill('drawer', {
     const empty = () => hooksOf(laid.kit.emptyFill).fillNew(laid, null, bounds, opening, room)
     if (template?.kind !== 'drawer' || !onFrame(laid)) return empty()
     const like = makeLike(laid.model, template, { door: extractDoor(laid.model, template.front, 'mdl_style', 'Style') }, laid.shop)
-    const ys = finiteSpan(openingSize(laid, bounds).y)
-    const made = like && makeDrawer(laid.model, laid.boards, laid.block, [], opening, bounds, { across: room.size[0], up: room.size[1], ys }, like, laid.ids)
+    const made = like && makeDrawer(laid.model, laid.block, [], opening, { across: room.size[0], up: room.size[1] }, like, laid.ids)
     if (!made) return empty()
     return { ops: [{ op: 'add_opening', opening: { ...rectOpening(opening, bounds), name: 'Opening' } }, ...made.ops], fill: made.fill }
   },

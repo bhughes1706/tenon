@@ -10,6 +10,7 @@ import {
   evaluateRules,
   makeCabinetOps,
   numbersOwnedBy,
+  removeSplit,
   seqIds,
   setDrawerFront,
   setDrawerJoint,
@@ -137,6 +138,23 @@ const board = (m: Model, id: string): Board => {
 const number = (m: Model, block: string, name: string) => m.piece?.numbers.find((n) => n.block === block && n.name === name)
 const cut = (b: Board): [string, number, number, number] => [b.name, b.dims.l, b.dims.w, b.dims.t]
 const supportsOf = (m: Model) => caseOf(m).parts.supports
+
+// B36's two drawers beside a centred partition behind the mullion: no support; each drawer has a
+// spacer at its case side and one at the partition, 3/8″ thick there; nothing more to do.
+function expectWallSpacers(m: Model, c: { ffId: string; left: string; right: string; ids: IdMaker }): void {
+  expect(supportsOf(m)).toEqual([])
+  const left = boxOf(m, drawerOf(m, c.ffId, c.left).box).parts.spacers.map((id) => board(m, id))
+  const right = boxOf(m, drawerOf(m, c.ffId, c.right).box).parts.spacers.map((id) => board(m, id))
+  expect(left.map((b) => b.dims.t)).toEqual([0.5, 0.375])
+  expect(right.map((b) => b.dims.t)).toEqual([0.375, 0.5])
+  for (const s of [left[1], right[0]]) cutClose(s, ['Slide spacer', 21.25, 2, 0.375])
+  expectAt(left[0], [1, 1.5], [29.5, 31.5], [2, 23.25])
+  expectAt(left[1], [17.25, 17.625], [29.5, 31.5], [2, 23.25])
+  expectAt(right[0], [18.375, 18.75], [29.5, 31.5], [2, 23.25])
+  expectAt(right[1], [34.5, 35], [29.5, 31.5], [2, 23.25])
+  expect(withNames(m, [], c.ids)).toEqual([])
+  expect(ruleErrors(m)).toEqual([])
+}
 
 // A block's box, to within rounding: [x min, x max], [y min, y max], [z min, z max].
 function expectBox(m: Model, blockId: string, x: [number, number], y: [number, number], z: [number, number]): void {
@@ -382,16 +400,85 @@ describe('slide spacers and slide supports', () => {
   it('a partition behind the mullion takes the slide instead', () => {
     const c = b36('wall', true)
     const m = withDrawer(c, withDrawer(c, c.m, c.left), c.right)
-    expect(supportsOf(m)).toEqual([])
-    // Each drawer has a spacer at its case side and one at the partition, 3/8″ thick there.
-    const left = boxOf(m, drawerOf(m, c.ffId, c.left).box).parts.spacers.map((id) => board(m, id))
-    const right = boxOf(m, drawerOf(m, c.ffId, c.right).box).parts.spacers.map((id) => board(m, id))
-    expect(left.map((b) => b.dims.t)).toEqual([0.5, 0.375])
-    expect(right.map((b) => b.dims.t)).toEqual([0.375, 0.5])
-    expectAt(left[1], [17.25, 17.625], [29.5, 31.5], [2, 23.25])
-    expectAt(right[0], [18.375, 18.75], [29.5, 31.5], [2, 23.25])
-    expect(withNames(m, [], c.ids)).toEqual([])
-    expect(ruleErrors(m)).toEqual([])
+    expectWallSpacers(m, c)
+  })
+
+  it('a partition put in behind the mullion later takes the slide, and taken out gives it back', () => {
+    const c = b36('later')
+    const m = withDrawer(c, withDrawer(c, c.m, c.left), c.right)
+    const support = supportsOf(m)[0].board
+    const [leftSide] = boxOf(m, drawerOf(m, c.ffId, c.left).box).parts.spacers
+    const [rightSide] = boxOf(m, drawerOf(m, c.ffId, c.right).box).parts.spacers
+
+    // A centred partition: the support goes, and each drawer has its spacer at the partition, as if
+    // the partition had been there first. The spacers at the case's sides keep their ids.
+    const wall = edit(m, splitSection(m, c.caseId, caseOf(m).root.id, 'mullions', 1, shop, c.ids))
+    expect(wall.boards.some((b) => b.id === support)).toBe(false)
+    expectWallSpacers(wall, c)
+    expect(boxOf(wall, drawerOf(wall, c.ffId, c.left).box).parts.spacers[0]).toBe(leftSide)
+    expect(boxOf(wall, drawerOf(wall, c.ffId, c.right).box).parts.spacers[1]).toBe(rightSide)
+    expect(slideSupportOps(wall, c.ids)).toEqual([])
+
+    // Taken out again: accepted, the spacers against it go, and a support comes back.
+    const ops = removeSplit(wall, c.caseId, caseOf(wall).root.id, shop, c.ids)
+    const open = edit(wall, ops)
+    for (const [section, kept] of [
+      [c.left, leftSide],
+      [c.right, rightSide],
+    ]) {
+      expect(boxOf(open, drawerOf(open, c.ffId, section).box).parts.spacers).toEqual([kept])
+    }
+    expect(supportsOf(open)).toHaveLength(1)
+    const back = board(open, supportsOf(open)[0].board)
+    cutClose(back, ['Slide support', 23, 3, 1.5])
+    expectAt(back, [17.25, 18.75], [29, 32], [0.25, 23.25])
+    expect(withNames(open, [], c.ids)).toEqual([])
+    expect(ruleErrors(open)).toEqual([])
+  })
+
+  it('a drawer opening split by a mullion with a partition behind it gets spacers, not a support', () => {
+    const c = b36('splitwall', true)
+    const ff = faceFrameOf(c.m)
+    // The upper openings made one again: one drawer across the cabinet, then split down the middle.
+    const upper = sectionAt(ff, 1).id
+    const whole = edit(c.m, removeSplit(c.m, c.ffId, upper, shop, c.ids))
+    const one = withDrawer(c, whole, upper)
+    expect(boxOf(one, drawerOf(one, c.ffId, upper).box).parts.spacers).toHaveLength(2)
+    const split = edit(one, splitSection(one, c.ffId, upper, 'mullions', 1, shop, c.ids))
+    const [left, right] = sectionAt(faceFrameOf(split), 1).split!.sections.map((s) => s.id)
+    expectWallSpacers(split, { ...c, left, right })
+  })
+
+  it('a locked spacer stays as it is while the cabinet changes, and the edit goes through', () => {
+    const { m, ids, ffId, upper } = drawerOverDoor()
+    const [, id] = boxOf(m, drawerOf(m, ffId, upper).box).parts.spacers
+    const locked = edit(m, [{ op: 'update_board', id, patch: { locked: true } }])
+    for (const size of [
+      [21, 34.5, 24],
+      [18, 36.5, 24],
+    ] as [number, number, number][]) {
+      const ops = withNames(locked, [{ op: 'set_piece_size', size }], ids)
+      expect(ops.filter((o) => ('id' in o && o.id === id) || ('target' in o && o.target === id))).toEqual([])
+      const after = edit(locked, ops)
+      expect(board(after, id)).toMatchObject({ locked: true, place: board(locked, id).place, dims: board(locked, id).dims })
+      expect(boxOf(after, drawerOf(after, ffId, upper).box).parts.spacers).toContain(id)
+      expect(withNames(after, [], ids)).toEqual([])
+    }
+  })
+
+  it('a locked spacer at a partition taken out stays, and the edit goes through', () => {
+    const c = b36('lockwall', true)
+    const m = withDrawer(c, withDrawer(c, c.m, c.left), c.right)
+    const box = drawerOf(m, c.ffId, c.left).box
+    const [, id] = boxOf(m, box).parts.spacers
+    const locked = edit(m, [{ op: 'update_board', id, patch: { locked: true } }])
+    const ops = removeSplit(locked, c.caseId, caseOf(locked).root.id, shop, c.ids)
+    expect(ops.filter((o) => ('id' in o && o.id === id) || ('target' in o && o.target === id))).toEqual([])
+    const open = edit(locked, ops)
+    expect(boxOf(open, box).parts.spacers).toContain(id)
+    expect(board(open, id)).toMatchObject({ locked: true, dims: board(locked, id).dims })
+    expect(supportsOf(open)).toHaveLength(1)
+    expect(withNames(open, [], c.ids)).toEqual([])
   })
 
   it('a locked slide support stays as it is while the cabinet changes, and the edit goes through', () => {

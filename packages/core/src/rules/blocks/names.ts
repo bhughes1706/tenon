@@ -6,8 +6,8 @@
 // ("Mullion width, top section"), and labelOps keeps them in step the same way. withNames, which
 // every layout edit ends with, also brings the stepped shoulders at rabbet-first glass corners into
 // line with the layout (frame.ts shoulderOps), a cabinet's hinges into line with its doors
-// (openingFill.ts hingeWork), a cabinet's slide supports into line with its drawers (drawer.ts
-// supportWork), and the name of each block an opening holds into line with where it is (tree.ts
+// (openingFill.ts hingeWork), a cabinet's slide spacers and supports into line with its drawers
+// (drawer.ts drawerWork), and the name of each block an opening holds into line with where it is (tree.ts
 // blockWords: "Door, lower").
 
 import type { Model } from '../../model.js'
@@ -18,7 +18,7 @@ import type { Block, CaseBlock, DrawerBoxBlock, FrameBlock, SlabBlock } from './
 import { nestsIn, partRoles, randomIds, sectionPlaces, shoulderOps, type BlockPartRole, type IdMaker } from './frame.js'
 import { blockWords, holderOf, isFaceFrame } from './tree.js'
 import { glueWork, hingeWork } from './openingFill.js'
-import { supportWork } from './drawer.js'
+import { drawerWork } from './drawer.js'
 import { findNumber, numberKey } from '../scope.js'
 import type { BoxOf } from '../anchors.js'
 import { boxesOf } from '../blockBoxes.js'
@@ -243,11 +243,12 @@ function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
 
 // A layout edit's batch, then the hinges it moves, adds or takes away (openingFill.ts hingeWork: new
 // ones take their ids from `ids`), the strips its placed fronts' panels are glued from (glueWork), the
-// slide supports its drawers call for (drawer.ts supportWork: new ones take their ids from `ids`), the
+// slide spacers and supports its drawers call for (drawer.ts drawerWork: new ones take their ids from
+// `ids`), the
 // renames and relabels it brings (nameOps, labelOps) and the stepped shoulders its glass calls for
 // (shoulderOps), worked out on the one model it leaves (the hinges change nothing but its hardware,
-// the strips nothing but its panels' glue-up, the supports nothing but themselves and the case's
-// record). A number the batch makes takes its label in the op that makes it. Numbers are told apart by
+// the strips nothing but its panels' glue-up, the spacers and supports nothing but themselves and
+// the drawer boxes' and the case's records). A number the batch makes takes its label in the op that makes it. Numbers are told apart by
 // their keys, their block and their name (rules/scope.ts).
 export function withNames(model: Model, batch: Op[], ids: IdMaker = randomIds): Op[] {
   const settled = settle(model, batch)
@@ -255,7 +256,7 @@ export function withNames(model: Model, batch: Op[], ids: IdMaker = randomIds): 
   const boxOf = boxesOf(settled) // the boxes of the blocks as the batch leaves them, worked out once
   const hinges = hingeWork(settled, boxOf, ids)
   const glue = glueWork(settled, boxOf)
-  const supports = supportWork(settled, boxOf, ids)
+  const supports = drawerWork(settled, boxOf, ids)
   const glued = { ...settled, hardware: hinges.hardware, boards: glue.boards }
   const after = supports.length > 0 ? applyOps(glued, supports).model : glued
   const had = numberKeys(model)
