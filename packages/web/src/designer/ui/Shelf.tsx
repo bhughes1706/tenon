@@ -200,7 +200,7 @@ function Item({
           </svg>
         )}
       </div>
-      <p className="iname">{item.name}</p>
+      <p className="iname" title={item.name}>{item.name}</p>
       <p className="isize">{sizeLine(data)}</p>
       <p className="itag">{tag}</p>
       <button className="btn usebtn" disabled={waiting} onClick={onStart}>
