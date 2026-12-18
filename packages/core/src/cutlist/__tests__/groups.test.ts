@@ -31,6 +31,7 @@ import type {
   Op,
 } from '../../index.js'
 import { shakerSpec } from '../../rules/starters/shakerCabinetDoor.js'
+import { blockBoards } from '../../rules/blocks/tree.js'
 import { OPTS as DOOR_OPTS, build, change, storedByBuild1 } from '../../rules/blocks/__tests__/helpers.js'
 
 // The cut list grouped by block (build 2a, Task 13; cabinets design §7.3; plan D4). Every size is the
@@ -264,6 +265,44 @@ describe('a cabinet by block', () => {
     // Doors 16 15/16 × 22.
     expect(bare(group(cut, 'Door').rows)).toEqual(bare(generateCutlist(shaker(16.9375, 22), OPTS).rows))
     expect(cut.groups.reduce((n, g) => n + g.count * g.rows.reduce((s, r) => s + r.qty, 0), 0)).toBe(cut.rows.reduce((s, r) => s + r.qty, 0))
+  })
+
+  it("a merged group's rows hold the boards of every block in it, the first block's first", () => {
+    // W3030's pair, B36's pair and B36's two drawers: a row is one block's size and count, and holds
+    // that row's boards from each block alike (matched as the engine compared them), so a part of
+    // any of them finds its row.
+    for (const { m: stored } of [w3030(), b36()]) {
+      const m = evaluateRules(stored).model
+      const cut = generateCutlist(m, OPTS)
+      const merged = cut.groups.filter((g) => g.count > 1)
+      expect(merged.length).toBeGreaterThan(0)
+      const byId = new Map(m.boards.map((b) => [b.id, b]))
+      for (const g of merged) {
+        // Each unit's boards: its blocks' own, and a copy a rule made of one of them.
+        const per = g.blocks.length / g.count
+        const named = Array.from({ length: g.count }, (_, k) =>
+          new Set(g.blocks.slice(k * per, (k + 1) * per).flatMap((id) => blockBoards(blockById(m, id)!))),
+        )
+        const unitOf = (id: string): number => {
+          for (let at = byId.get(id); at; at = at.generated ? byId.get(at.generated.from) : undefined) {
+            const k = named.findIndex((s) => s.has(at!.id))
+            if (k >= 0) return k
+          }
+          return -1
+        }
+        for (const row of g.rows) {
+          // row by row: as many of the row's boards from each block, the first block's first
+          const n = row.boardIds.length / g.count
+          expect(n, `${g.name}: ${row.boardIds.join(', ')}`).toBeGreaterThan(0)
+          expect(Number.isInteger(n)).toBe(true)
+          expect(row.boardIds.map(unitOf)).toEqual(Array.from({ length: row.boardIds.length }, (_, j) => Math.floor(j / n)))
+        }
+        // Every wood board of every block in the group is in one of its rows, once.
+        const all = g.rows.flatMap((r) => r.boardIds)
+        expect(new Set(all).size).toBe(all.length)
+        expect(new Set(all)).toEqual(new Set(m.boards.filter((b) => b.kind !== 'glass' && unitOf(b.id) >= 0).map((b) => b.id)))
+      }
+    }
   })
 
   it('blocks that differ are groups of their own', () => {

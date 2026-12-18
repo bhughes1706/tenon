@@ -14,7 +14,8 @@
 //     group but the cut list's own.
 // A group is named by its block's words (tree.ts blockWords: "Door, lower"), or the block's own name.
 // Blocks that come out the same (the two doors of a pair, two drawers side by side) are one group:
-// `count` of them, named for what they are ("Door", "Drawer"), its rows one block's.
+// `count` of them, named for what they are ("Door", "Drawer"), its rows one block's in size and count,
+// each holding that row's boards from every one of them (the first block's first).
 //
 // A model reaches the screen and the server as it was stored, so every field build 2a added is read as
 // the default that means "as before": a missing `parent` is the piece's, a missing `placed_by` is
@@ -47,7 +48,7 @@ export interface CutlistGroup {
   name: string
   count: number
   blocks: string[] // every block id the group covers
-  rows: CutlistRow[] // for one block
+  rows: CutlistRow[] // for one block; a row's boardIds are every block's (the first's first)
   notes: string[]
 }
 
@@ -248,23 +249,28 @@ function unitsOf(model: Model): Unit[] {
   return units
 }
 
-// The rows of a block as two blocks are compared by: each row's size, species, kind, count and notes. A
-// row holds boards of one size and notes, so it names none: the two doors of a pair, one the other's
-// mirror, have a hinge stile and a lock stile each, and are alike.
+// A row as two blocks' rows are compared by: its size, species, kind, count and notes. A row holds
+// boards of one size and notes, so it names none: the two doors of a pair, one the other's mirror,
+// have a hinge stile and a lock stile each, and are alike.
+const likeness = (r: CutlistRow) => [round4(r.finished.l), round4(r.finished.w), round4(r.finished.t), r.species, r.kind, r.qty, r.notes]
+
+// The rows of a block as two blocks are compared by: each row's likeness, in an order of their own.
 function sameness(rows: CutlistRow[]): string {
-  return JSON.stringify(
-    rows
-      .map((r) => [
-        round4(r.finished.l),
-        round4(r.finished.w),
-        round4(r.finished.t),
-        r.species,
-        r.kind,
-        r.qty,
-        r.notes,
-      ])
-      .sort((p, q) => JSON.stringify(p).localeCompare(JSON.stringify(q))),
-  )
+  return JSON.stringify(rows.map(likeness).sort((p, q) => JSON.stringify(p).localeCompare(JSON.stringify(q))))
+}
+
+// A block found alike to a group's first: each of its rows' boards join the group's row it was compared
+// with (the first of that likeness not yet joined), after the boards already there. A row stays one
+// block's size and count; its boards are every block's, so a part of any of them finds its row.
+function joinBoards(into: CutlistRow[], rows: CutlistRow[]): void {
+  const joined = new Set<CutlistRow>()
+  for (const row of rows) {
+    const like = JSON.stringify(likeness(row))
+    const mate = into.find((r) => !joined.has(r) && JSON.stringify(likeness(r)) === like)
+    if (!mate) continue // never: the two blocks were found alike, row for row
+    joined.add(mate)
+    mate.boardIds.push(...row.boardIds)
+  }
 }
 
 // The cut list's groups (see the top of the file). `rowsOf` makes rows of a set of boards as the cut
@@ -319,6 +325,7 @@ export function cutlistGroups(model: Model, rowsOf: RowsOf): CutlistGroup[] {
         same.count += 1
         same.blocks.push(...unit.blocks)
         same.name = unit.role
+        joinBoards(same.rows, rows)
         continue
       }
       alike.set(signature, group)

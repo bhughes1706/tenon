@@ -15,7 +15,11 @@
 //   - a cabinet's groups each have their heading (the engine's words: "Case", "Door, lower", "Door ×2"),
 //     their rows (a door's or a drawer front's written as a door's, the rest the engine's, named by every
 //     part each holds) and what the engine says of the block (its notes). Blocks the engine counts as
-//     alike are one group, its rows one block's.
+//     alike are one group, its rows one block's: each row holds that row's boards of every block in it,
+//     the first block's first, so a part of any of them finds its row and the row lights them all. A
+//     row is named, and picks, by the first block's parts.
+// A piece of one block or none takes the engine's rows as they always were (CutlistResult.rows), not its
+// groups: a board in no block merges into the row of a part it matches, as it always did.
 //
 // Glass is bought, not milled (door design §5.5): a pane's row is in the 'glass' group, after every
 // wood row (its stops are wood and sit with the rest), never merged with one, and counts no board
@@ -121,13 +125,15 @@ export function cutView(
     // Each block's rows under its heading, keyed by its group so two groups' rows never share a key.
     shown = wood.map((g) => {
       const own = readDoor(model, g.key) // a door's or a drawer front's block; null for the case, the face frame and the rest
-      const drafts = own ? doorRows(ctx, own, g.rows) : g.rows.map((r) => plainRow(ctx, r))
+      // the doors alike to it ("Door ×2": the pair's other door), whose parts its rows hold too
+      const alike = own ? g.blocks.filter((id) => id !== g.key).flatMap((id) => readDoor(model, id) ?? []) : []
+      const drafts = own ? doorRows(ctx, own, g.rows, alike) : g.rows.map((r) => plainRow(ctx, r))
       return { key: g.key, title: groupTitle(g), rows: drafts.map((r) => inGroup(g.key)({ ...r, key: `${g.key}/${r.key}` })), notes: [...g.notes] }
     })
     glass = (panes?.rows ?? []).map((r) => inGroup(GLASS)(plainRow(ctx, r)))
   } else {
-    // One block or none: one group, its rows written as they always were.
-    const all = [...wood.flatMap((g) => g.rows), ...(panes?.rows ?? [])]
+    // One block or none: one group, the engine's rows written as they always were.
+    const all = cut.rows
     const key = wood[0]?.key ?? 'piece'
     const rows = (door ? doorRows(ctx, door, all) : all.map((r) => plainRow(ctx, r))).map(inGroup(key))
     shown = [{ key, title: wood[0] ? groupTitle(wood[0]) : '', rows: rows.filter((r) => r.group === 'wood'), notes: wood.flatMap((g) => g.notes) }]
@@ -306,12 +312,15 @@ const sameSize = (a: CutlistRow, b: CutlistRow): boolean =>
   a.finished.l === b.finished.l && a.finished.w === b.finished.w && a.finished.t === b.finished.t
 
 // `rows`: the engine's rows of the door (and, in a cabinet, of what is grouped with it: a drawer's box
-// with its front).
-function doorRows(ctx: Ctx, door: Door, rows: CutlistRow[]): RowDraft[] {
+// with its front). `alike`: the doors the engine found alike to it, whose parts its rows hold too, after
+// its own ("Door ×2"): they light with the row and find it, and the row is named and picks by the door's.
+function doorRows(ctx: Ctx, door: Door, rows: CutlistRow[], alike: Door[] = []): RowDraft[] {
   const drafts: Draft[] = []
   const plain: RowDraft[] = []
   const names = partNames(ctx.model, door.block, blockBoxOf(ctx.model))
-  const rowName = (ids: string[]): string => rowNameOf(ids.map((id) => names[id] ?? ctx.byId.get(id)?.name ?? id))
+  const theirs = (id: string): boolean => alike.some((d) => d.partById[id] !== undefined)
+  const rowName = (ids: string[]): string =>
+    rowNameOf(ids.filter((id) => !theirs(id)).map((id) => names[id] ?? ctx.byId.get(id)?.name ?? id))
   // The engine's rows of one part of the door gather into one row as long as they are the same
   // size: it keeps apart boards it notes differently (a hinge mortise on one stile, say).
   const add = (draft: Draft): void => {
@@ -371,7 +380,7 @@ function doorRows(ctx: Ctx, door: Door, rows: CutlistRow[]): RowDraft[] {
     if (d.kind === 'loose') return 1000 + door.groups.indexOf(d.rail)
     return { stiles: 0, panels: 2000, slab: 3000 }[d.kind]
   }
-  const at = (id: string): number => door.parts.findIndex((p) => p.id === id)
+  const at = (id: string): number => (theirs(id) ? door.parts.length : door.parts.findIndex((p) => p.id === id)) // the alike doors' last
   const ordered = drafts.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i)
   const wood = [
     ...ordered.map(({ d }) => {

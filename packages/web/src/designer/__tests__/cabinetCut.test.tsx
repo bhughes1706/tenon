@@ -10,7 +10,7 @@ import { railLengthWhy, whyForAxis } from '../model/why.js'
 import type { Tok, Why } from '../model/why.js'
 import { useScreenStore } from '../screenStore.js'
 import type { Pick } from '../screenStore.js'
-import { cabinet, starter } from './fixtures.js'
+import { cabinet, change, cutOf, starter } from './fixtures.js'
 import { renderScreen } from './harness.js'
 
 // The cut list by block (build 2a, Task 20; cabinets design §5.8): the cut panel's rows under a heading
@@ -50,6 +50,22 @@ const written = (r: Element): string[] => {
 const notes = () => [...cut().querySelectorAll('.gnotes li')].map((li) => li.textContent)
 const hwTable = () => must(cut().querySelector('.hwt table'))
 const hwHeads = () => [...hwTable().querySelectorAll('thead th')].map((th) => th.textContent)
+// The drawing: exactly these parts lit, each drawn and every face of it in the lit outline (doorScene's LIT).
+const LIT = '#6A50DA'
+const stage = () => screen.getByRole('region', { name: 'The cabinet' })
+const strokes = (id: string) =>
+  [...stage().querySelectorAll<SVGPathElement>(`path[data-part="${id}"]`)]
+    .filter((f) => f.getAttribute('fill') !== 'none' && f.getAttribute('stroke') !== 'none')
+    .map((f) => f.getAttribute('stroke'))
+function lit(m: Model, ids: string[]) {
+  for (const b of evaluateRules(m).model.boards) {
+    const s = strokes(b.id)
+    if (ids.includes(b.id)) {
+      expect(s.length, b.id).toBeGreaterThan(0)
+      expect(s.every((c) => c === LIT), b.id).toBe(true)
+    } else expect(s.includes(LIT), b.id).toBe(false)
+  }
+}
 const hwRows = () => [...hwTable().querySelectorAll('tbody tr')].map((r) => [r.querySelector('th .rowpick, th .rowname')!.textContent, ...[...r.querySelectorAll('td')].map((c) => c.textContent)])
 
 async function open(m: Model) {
@@ -244,6 +260,99 @@ describe('the cut panel, by block', () => {
     await picked({ part: caseBlock.parts.side_r })
     expect(must(rowsOf('Case').find((r) => rowName(r) === 'Left side / Right side')).className).toContain('picked')
   })
+
+  // A group of blocks alike ("Door ×2", "Drawer ×2") is one block's rows, each holding that row's parts
+  // of every block in it (core's cutlistGroups): a part of any of them finds its row, and a row lights
+  // them all. A click on a row picks the first block's part.
+  it("Door ×2 is both doors: the second door's stile marks its row, and hovering the row lights both doors' stiles", async () => {
+    const m = cabinet('wall_pair')
+    const { user } = await open(m)
+    const [first, second] = must(cutOf(evaluateRules(m).model).groups.find((g) => g.name === 'Door')).blocks.map((id) => blockOf(m, id, 'frame'))
+    const row = (name: string) => must(rowsOf('Door ×2').find((r) => rowName(r) === name))
+    for (const door of [first, second]) {
+      for (const [part, name] of [
+        [door.parts.stile_l, 'Hinge stile / Lock stile'],
+        [door.parts.stile_r, 'Hinge stile / Lock stile'],
+        [door.parts.rail_top, 'Top rail'],
+        [door.parts.rail_bottom, 'Bottom rail'],
+      ] as const) {
+        await picked({ part })
+        expect(row(name).className, `${door.id} ${name}`).toContain('picked')
+        expect(cutTable().querySelectorAll('tr.picked')).toHaveLength(1)
+      }
+    }
+    await picked(null)
+    await user.hover(row('Hinge stile / Lock stile'))
+    lit(m, [first.parts.stile_l, first.parts.stile_r, second.parts.stile_l, second.parts.stile_r])
+    // Its rows read as one door's still (the W3030 test above), and a click picks the first door's stile.
+    await user.click(within(row('Hinge stile / Lock stile')).getByRole('button', { name: 'Hinge stile / Lock stile' }))
+    expect([first.parts.stile_l, first.parts.stile_r]).toContain(must(pick() as { part: string }).part)
+    noNaN()
+  })
+
+  it("Drawer ×2 is both drawers: the second drawer's front and box parts find their rows, and a row lights both", async () => {
+    const m = cabinet('base_drawers_pair')
+    const { user } = await open(m)
+    const blocks = must(cutOf(evaluateRules(m).model).groups.find((g) => g.name === 'Drawer')).blocks // each drawer's front and box
+    const drawers = [0, 2].map((k) => ({ front: blockOf(m, blocks[k], 'slab'), box: blockOf(m, blocks[k + 1], 'drawer_box') }))
+    const row = (name: string) => must(rowsOf('Drawer ×2').find((r) => rowName(r) === name))
+    expect(rowsOf('Drawer ×2').map(rowName)).toEqual(['Drawer front', 'Slide spacer', 'Left side / Right side', 'Box front', 'Back', 'Bottom'])
+    for (const { front, box } of drawers) {
+      for (const [part, name] of [
+        [front.parts.slab, 'Drawer front'],
+        [must(box.parts.spacers[0]), 'Slide spacer'],
+        [box.parts.side_l, 'Left side / Right side'],
+        [box.parts.side_r, 'Left side / Right side'],
+        [must(box.parts.front), 'Box front'],
+        [box.parts.back, 'Back'],
+        [box.parts.bottom, 'Bottom'],
+      ] as const) {
+        await picked({ part })
+        expect(row(name).className, `${box.id} ${name}`).toContain('picked')
+        expect(cutTable().querySelectorAll('tr.picked')).toHaveLength(1)
+      }
+    }
+    await picked(null)
+    await user.hover(row('Drawer front'))
+    lit(m, drawers.map((d) => d.front.parts.slab))
+    await user.click(within(row('Drawer front')).getByRole('button', { name: 'Drawer front' }))
+    expect(pick()).toEqual({ part: drawers[0].front.parts.slab })
+    noNaN()
+  })
+
+  it('a door with a free board just like one of its parts: one row holding both, as before', async () => {
+    // The engine's own rows (CutlistResult.rows) for a door on its own: a board in no block merges into
+    // the row of a part it matches, as it always did; its groups would keep it apart, under Other parts.
+    const slab = starter('Slab door')
+    const door = must(evaluateRules(slab).model.boards[0])
+    const m = change(slab, [
+      {
+        op: 'add_board',
+        board: {
+          id: 'brd_spare',
+          name: 'Spare',
+          kind: door.kind,
+          species: door.species,
+          dims: { ...door.dims },
+          glue_up: door.glue_up, // glued up as the slab is, so the engine's row for the slab holds it too
+          transform: { pos: [40, 0, 0], rot: [0, 0, 0] },
+        },
+      },
+    ])
+    const engine = cutOf(evaluateRules(m).model)
+    expect(engine.rows.map((r) => r.boardIds)).toEqual([[door.id, 'brd_spare']])
+    expect(engine.groups.map((g) => g.name)).toEqual(['Slab door', 'Other parts'])
+    await open(m)
+    expect(groupHeads()).toHaveLength(0)
+    const rows = [...cutTable().querySelectorAll('tbody tr')]
+    expect(rows).toHaveLength(1)
+    expect(written(rows[0]).slice(1)).toEqual(['2', '30', '15', '3/4'])
+    for (const part of [door.id, 'brd_spare']) {
+      await picked({ part })
+      expect(rows[0].className, part).toContain('picked')
+    }
+    noNaN()
+  })
 })
 
 describe('why a block is the size it is', () => {
@@ -280,8 +389,7 @@ describe('why a block is the size it is', () => {
     // On screen: the drawer's left side, its length, down to the box's back face and its depth.
     const { user } = await open(m)
     await picked({ part: box.parts.side_l })
-    const stage = screen.getByRole('region', { name: 'The cabinet' })
-    await user.click(within(stage).getByRole('button', { name: 'Left side length, 21 7/8″. Click to see where it comes from.' }))
+    await user.click(within(stage()).getByRole('button', { name: 'Left side length, 21 7/8″. Click to see where it comes from.' }))
     const pop = () => screen.getByRole('dialog')
     expect(pop().getAttribute('aria-label')).toBe('Left side length')
     await user.click(within(pop()).getByRole('button', { name: "the drawer box's back face, 2″. Click to see where it comes from." }))
