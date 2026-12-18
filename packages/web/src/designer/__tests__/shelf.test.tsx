@@ -326,11 +326,12 @@ describe('starting a door from the shelf (digest §2.9)', () => {
   it('a request that fails shows what failed in the toast and keeps the shelf open', async () => {
     const h = await open(pocket(), { job: frontHall(pocket()) })
     await openShelf(h)
-    h.api.createModel.mockRejectedValueOnce(new Error('That job is closed.')) // the client says the request, not the server's words
+    h.api.createModel.mockRejectedValueOnce(new Error('That job is closed.')) // the server's 400, in its words
 
     await h.user.click(within(itemOf('Slab door')).getByRole('button', { name: START }))
 
-    expect(await screen.findByText('POST /api/models: 400')).toBeTruthy()
+    expect(await screen.findByText('That job is closed.')).toBeTruthy()
+    expect(screen.queryByText(/POST|\/api\/models|400/)).toBeNull()
     expect(screenState().shelfOpen).toBe(true)
     expect(h.router.state.location.pathname).toBe('/designer/mdl_three_panel_door')
   })

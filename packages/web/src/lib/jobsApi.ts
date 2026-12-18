@@ -77,9 +77,17 @@ export interface JobDetail extends Omit<Job, 'notes'> {
   models: ModelMeta[]
 }
 
+// A request the server refuses rejects with the server's own words: the routes answer a refusal with a
+// teaching `error` string (a starter How I build can't make, a library item that isn't there), which
+// the screen shows as it is. With no words (no JSON, no `error`, an empty one), it says which request
+// failed and its status.
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
-  if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${url}: ${res.status}`)
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+    const words = typeof body?.error === 'string' ? body.error.trim() : ''
+    throw new Error(words || `${init?.method ?? 'GET'} ${url}: ${res.status}`)
+  }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }

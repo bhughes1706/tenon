@@ -11,7 +11,7 @@ import { drawDoor, hwPart } from '../drawing/doorScene.js'
 import type { DoorDrawOpts } from '../drawing/doorScene.js'
 import { readCabinet } from '../model/cabinet.js'
 import type { Cabinet } from '../model/cabinet.js'
-import { readDoor } from '../model/door.js'
+import { closeUpRail, groupOf, readDoor } from '../model/door.js'
 import { useScreenStore } from '../screenStore.js'
 import { designerData } from '../ui/useDesignerData.js'
 import { cabinet, change, CUT_OPTS, starter } from './fixtures.js'
@@ -57,7 +57,7 @@ const screenState = () => useScreenStore.getState()
 const store = () => useModelStore.getState()
 const model = () => must(store().model)
 const banner = () => screen.getByRole('banner')
-const stage = () => screen.getByRole('region', { name: 'The door' })
+const stage = () => screen.getByRole('region', { name: /^The (door|cabinet)$/ }) // its words by piece: the last test
 const side = () => screen.getByRole('complementary', { name: 'The picked part and the cut list' })
 const title = () => within(must(side().querySelector<HTMLElement>('.card'))).getByRole('heading', { level: 2 }).textContent
 const faces = (part?: string) => [...stage().querySelectorAll<SVGPathElement>(part ? `path[data-part="${part}"]` : 'path[data-part]')]
@@ -460,6 +460,25 @@ describe('the empty piece and the shelves', () => {
     await waitFor(() => expect(within(itemOf(tagged, B18)).getByText('Your open cabinet started from this')).toBeTruthy())
   })
 
+  it('a new cabinet the server can’t build is refused in the server’s words, and the shelf stays open', async () => {
+    const door = starter('Slab door')
+    const job = { id: 'job_kitchen', title: 'Kitchen', models: [{ id: door.id, job_id: 'job_kitchen', name: door.name, rev: door.rev, thumbnail: null, created_at: '', updated_at: '' }] }
+    const { user, api } = await open(door, { job })
+    // The server answers 400 with its words (lib/library.ts freshStarter), as the harness answers a throw.
+    const words = `"${B18}" can't be built with How I build as it is: Top rail engages Left stile by only 0.438″.`
+    api.createModel.mockRejectedValueOnce(new Error(words))
+    await user.click(within(banner()).getByRole('button', { name: 'Cases shelf' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Cases shelf' })
+    const start = await waitFor(() => within(itemOf(dialog, B18)).getByRole('button', { name: 'Start a new cabinet from this' }))
+    await user.click(start)
+
+    expect(await screen.findByText(words)).toBeTruthy()
+    expect(screen.queryByText(/POST|\/api\/models|400/)).toBeNull()
+    expect(api.createModel).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog', { name: 'Cases shelf' })).toBeTruthy()
+    expect(model().id).toBe(door.id)
+  })
+
   it('a door still draws and starts as before', async () => {
     const pocket = starter('Three-panel door', { name: 'Pocket door' })
     await open(pocket)
@@ -487,6 +506,38 @@ describe('the empty piece and the shelves', () => {
     await settled()
     expect(store().undoStack).toHaveLength(1)
     expect(model().boards.length).toBe(starter('Slab door').boards.length)
+  })
+})
+
+describe('the stage’s words', () => {
+  const HINT = (piece: string) =>
+    `Drag to turn the ${piece}. Click a part to see its sizes, or the magnifier beside a joint size to see a joint up close.`
+  const RAIL_HINT = (piece: string) => `Drag to turn the ${piece}. The round buttons at the ends of the rail show its joint up close.`
+
+  it('say cabinet on a cabinet: the stage, its hint and a picked rail’s hint', async () => {
+    const { m, door } = b18()
+    const { user } = await open(m)
+    const region = screen.getByRole('region', { name: 'The cabinet' })
+    expect(screen.queryByRole('region', { name: 'The door' })).toBeNull()
+    expect(within(region).getByText(HINT('cabinet'))).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/turn the door/)
+
+    // A rail of its door picked: the round buttons show, and the hint says so, of the cabinet.
+    const hung = must(readDoor(designerData(m, CUT_OPTS).model!, door))
+    const rail = must(hung.parts.find((p) => p.role === 'rail' && closeUpRail(hung, groupOf(hung, p.id)?.key ?? '')))
+    await user.click(faces(rail.id)[0])
+    expect(screenState().pick).toEqual({ part: rail.id })
+    expect(within(region).getAllByRole('button', { name: /^See the .* joint up close$/ }).length).toBeGreaterThan(0)
+    expect(within(region).getByText(RAIL_HINT('cabinet'))).toBeTruthy()
+  })
+
+  it('say door on a door, as before', async () => {
+    const { user } = await open(starter('Three-panel door', { name: 'Pocket door' }))
+    const region = screen.getByRole('region', { name: 'The door' })
+    expect(screen.queryByRole('region', { name: 'The cabinet' })).toBeNull()
+    expect(within(region).getByText(HINT('door'))).toBeTruthy()
+    await user.click(faces('brd_three_panel_4')[0])
+    expect(within(region).getByText(RAIL_HINT('door'))).toBeTruthy()
   })
 })
 

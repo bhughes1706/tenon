@@ -62,9 +62,11 @@ const CLICK_PX = 4 // a press that moves less than this is a click
 const YAW_PER_PX = 0.45 // degrees
 const PITCH_PER_PX = 0.35
 const PITCH = { door: { min: -12, max: 88 }, joint: { min: -70, max: 88 } }
+// The hints, in the piece's word: "cabinet" on a cabinet, "door" on any other piece, as in build 1.
 const HINT = {
-  door: 'Drag to turn the door. Click a part to see its sizes, or the magnifier beside a joint size to see a joint up close.',
-  rail: 'Drag to turn the door. The round buttons at the ends of the rail show its joint up close.',
+  whole: (piece: string) =>
+    `Drag to turn the ${piece}. Click a part to see its sizes, or the magnifier beside a joint size to see a joint up close.`,
+  rail: (piece: string) => `Drag to turn the ${piece}. The round buttons at the ends of the rail show its joint up close.`,
   joint: 'Drag to turn the joint. Dashed lines are hidden edges.',
 }
 const RAIL_WORDS: Record<RailWhich, string> = { top: 'top rail', bottom: 'bottom rail', divider: 'middle rail' }
@@ -177,8 +179,9 @@ function useFit(ordered: Shape[], c: Cam, stage: { w: number; h: number }, epoch
 
 // `hitAt`: set to where on a face a point of the screen lies, for the tray's drop. `readOnly` (a
 // phone): the sizes on the drawing are text, and turning, picking and the pins still work. The
-// door's hint (it names the magnifier), "Hide the fronts" and the empty piece's shelf buttons are left
-// off: a phone draws a cabinet whole.
+// whole piece's hint (it names the magnifier), "Hide the fronts" and the empty piece's shelf buttons
+// are left off: a phone draws a cabinet whole. The stage and its hints call the piece what it is: "The
+// cabinet" on a cabinet, "The door" on any other piece.
 export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | null>; readOnly: boolean }) {
   const data = useDesignerData()
   const { model, door } = data
@@ -364,9 +367,10 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
     screen().set({ fronts: !hide, why: null })
   }
   const empty = !loading && model !== null && model.boards.length === 0
+  const piece = data.cabinet ? 'cabinet' : 'door' // what the stage and its hints call the piece
   const draws = frame !== null && !empty
   return (
-    <section className="stage" aria-label="The door" ref={ref}>
+    <section className="stage" aria-label={`The ${piece}`} ref={ref}>
       {draws && model && (
         <>
           <svg
@@ -436,7 +440,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
           {which && door ? <JointBar door={door} group={which} onRefit={refit} /> : <StageBar onRefit={refit} cabinet={data.cabinet !== null} readOnly={readOnly} onFronts={toggleFronts} />}
           {(which || armed || pins.length > 0 || !readOnly) && (
             <div className={armed && !which ? 'hint armed' : 'hint'}>
-              <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail : HINT.door}</span>
+              <span>{which ? HINT.joint : armed ? armedHint(armed.type) : pins.length > 0 ? HINT.rail(piece) : HINT.whole(piece)}</span>
               {armed && !which && (
                 <button className="btn" onClick={disarm}>
                   Cancel

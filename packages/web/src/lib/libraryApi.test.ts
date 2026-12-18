@@ -83,4 +83,22 @@ describe('createModel', () => {
       body: { name: 'Slab door', job_id: 'job_1', from_library_id: 'lib_slab' },
     })
   })
+
+  it('a refusal says what the server said: its words, not the request or the status', async () => {
+    const words = '"Base cabinet, drawer over door" can\'t be built with How I build as it is: Top rail engages Left stile by only 0.438″.'
+    fetchMock.mockResolvedValueOnce(reply(400, { error: words }))
+    const refused = await createModel({ name: 'B18', job_id: 'job_1', from_library_id: 'lib_b18' }).catch((e: unknown) => e)
+    expect(refused).toBeInstanceOf(Error)
+    expect((refused as Error).message).toBe(words)
+    expect((refused as Error).message).not.toMatch(/POST|\/api\/models|400/)
+  })
+
+  it('with no words from the server, it says which request failed', async () => {
+    fetchMock.mockResolvedValueOnce(reply(500, 'not json'))
+    await expect(createModel({ name: 'B18' })).rejects.toThrow('POST /api/models: 500')
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 502, json: async () => Promise.reject(new SyntaxError('Unexpected token')) })
+    await expect(createModel({ name: 'B18' })).rejects.toThrow('POST /api/models: 502')
+    fetchMock.mockResolvedValueOnce(reply(400, { error: '  ' }))
+    await expect(createModel({ name: 'B18' })).rejects.toThrow('POST /api/models: 400')
+  })
 })

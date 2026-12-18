@@ -175,6 +175,7 @@ describe('the designer on a phone', () => {
     renderScreen(b18)
     await screen.findByRole('heading', { level: 1, name: b18.name }, { timeout: 5000 })
     await waitFor(() => expect(store().loading).toBe(false))
+    const stage = () => screen.getByRole('region', { name: 'The cabinet' })
     await waitFor(() => expect(stage().querySelectorAll('path[data-part]').length).toBeGreaterThan(0))
     expect(within(stage()).queryByRole('button', { name: 'Hide the fronts' })).toBeNull()
     expect(within(stage()).queryByRole('button', { name: 'Show the fronts' })).toBeNull()
