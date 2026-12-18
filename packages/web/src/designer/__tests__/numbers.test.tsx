@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { evaluateRules, makeEmptyModel, STARTER_HARDWARE, validateOps } from '@tenon/core'
+import { evaluateRules, frameBlock, makeEmptyModel, STARTER_HARDWARE, validateOps } from '@tenon/core'
 import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { cutView } from '../model/cutView.js'
@@ -83,7 +83,7 @@ describe('the column', () => {
     ])
     expect(labels()).toEqual([
       'Width', 'Height', 'Thickness',
-      'Stile width', 'Top rail width', 'Bottom rail width', 'Middle rails', 'Middle rail width',
+      'Stile width', 'Top rail width', 'Bottom rail width', 'Middle rails', 'Mullions', 'Middle rail width',
       'Panel thickness', 'Groove depth', 'Groove width',
       'Tenon length', 'Tenon thickness',
     ])
@@ -300,11 +300,78 @@ describe('middle rails', () => {
     await user.click(within(column()).getByRole('button', { name: 'One fewer middle rail' }))
     expect(midIds()).toEqual([])
 
-    await user.click(within(column()).getByRole('button', { name: 'Add one' }))
+    await user.click(within(row('Middle rails') as HTMLElement).getByRole('button', { name: 'Add one' }))
     expect(midIds()).toHaveLength(1)
     expect(panels()).toBe(2)
     expect(within(column()).getByRole('button', { name: 'Middle rails, 1. Click to change.' })).toBeTruthy()
     expect(labels()).toContain('Middle rail width')
+    await settled()
+  })
+})
+
+// Mullions across the whole door (Brian, 2026-12-18: "you add mullions for the entire door"): the
+// middle rails run through, and every panel between them takes the same mullions, lined up.
+describe('mullions', () => {
+  const mullions = () => within(row('Mullions') as HTMLElement)
+  // Each panel row's mullions' centres across the door, from its left edge.
+  const centres = () =>
+    (frameBlock(model())?.root.split?.sections ?? []).map((r) =>
+      (r.split?.dividers ?? []).map((id) => {
+        const b = door().partById[id]?.box
+        return b ? (b.min[0] + b.max[0]) / 2 : NaN
+      }),
+    )
+
+  it('“None” and “Add one” on the pocket door: a mullion in each of the three panels, lined up, one undo step', async () => {
+    const { user } = await open()
+    expect(mullions().getByText('None')).toBeTruthy()
+    await user.click(mullions().getByRole('button', { name: 'Add one' }))
+
+    expect(alert()).toBeNull()
+    expect(panels()).toBe(6)
+    expect(centres()).toEqual([[21], [21], [21]])
+    expect(mullions().getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'One fewer mullion', 'Mullions, 1. Click to change.', 'One more mullion',
+    ])
+    expect(midIds()).toHaveLength(2) // the middle rails run through
+
+    await user.click(within(banner()).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(panels()).toBe(3))
+    expect(mullions().getByText('None')).toBeTruthy()
+    await settled()
+  })
+
+  it('+ makes two in every panel, typing 0 takes them all away', async () => {
+    const { user } = await open()
+    await user.click(mullions().getByRole('button', { name: 'Add one' }))
+    await user.click(mullions().getByRole('button', { name: 'One more mullion' }))
+    expect(panels()).toBe(9)
+    expect(chip('Mullions').textContent).toBe('2')
+
+    await type(user, 'Mullions', '0')
+    expect(alert()).toBeNull()
+    expect(panels()).toBe(3)
+    expect(midIds()).toHaveLength(2)
+    expect(mullions().getByText('None')).toBeTruthy()
+    await settled()
+  })
+
+  it('panels that differ (two over one): no count to change, and where to change them', async () => {
+    await open(starter('Two over one'), 'Two over one')
+    expect(mullions().getByText('Varies')).toBeTruthy()
+    expect(mullions().queryAllByRole('button')).toEqual([])
+    expect(notes()).toContain('Not the same in every panel. Change them on a mullion’s card.')
+  })
+
+  it('“Add one” middle rail on a door whose mullion runs full height: the rail runs through it', async () => {
+    const { user } = await open(starter('Two panels side by side'), 'Two panels side by side')
+    expect(chip('Mullions').textContent).toBe('1')
+    await user.click(within(row('Middle rails') as HTMLElement).getByRole('button', { name: 'Add one' }))
+
+    expect(alert()).toBeNull()
+    expect(panels()).toBe(4)
+    expect(chip('Middle rails').textContent).toBe('1')
+    expect(chip('Mullions').textContent).toBe('1')
     await settled()
   })
 })
@@ -335,7 +402,7 @@ describe('which rows the column shows (digest §1.2)', () => {
     expect(notes()).toEqual(['Stub tenons are as long as the groove is deep, and as thick as it is wide.'])
     expect(labels()).toEqual([
       'Width', 'Height', 'Thickness',
-      'Stile width', 'Top rail width', 'Bottom rail width', 'Middle rails',
+      'Stile width', 'Top rail width', 'Bottom rail width', 'Middle rails', 'Mullions',
       'Panel thickness', 'Groove depth', 'Groove width',
     ])
     expect(within(row('Middle rails') as HTMLElement).getByText('None')).toBeTruthy()

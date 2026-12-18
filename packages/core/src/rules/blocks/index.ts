@@ -72,7 +72,7 @@ export {
   clearFillOps,
   type OpeningChoice,
 } from './openingFill.js'
-export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, siblingsToMatch } from './arrange.js'
+export { setDividerPosition, spaceEvenly, setSplitSpacing, sameInSiblings, sameInSections, siblingsToMatch } from './arrange.js'
 export { setSectionFill, type FillChoice, type GlassHeld } from './fill.js'
 export { upgradeDoc, type UpgradeResult } from './convert.js'
 export { placeDoorOps, extractDoor, doorEntryRefusal, inOrder, type PlaceInto } from './place.js'

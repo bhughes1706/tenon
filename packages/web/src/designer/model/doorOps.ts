@@ -23,14 +23,16 @@ import {
   localAxisAlong,
   makeJointId,
   partNames,
+  removeSplit,
   rowOf,
+  sameInSections,
   setFaceFrameJoint,
   setSplitCount,
   spaceEvenly,
   splitSection,
   splitTenonOps,
 } from '@tenon/core'
-import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, ShopDefaults } from '@tenon/core'
+import type { Board, BoardPatch, IdMaker, Joint, JointInput, Model, MortiseTenonParams, Op, Section, ShopDefaults } from '@tenon/core'
 import { rowHeld, setDividerIn } from './dividers.js'
 import { railOf, splitOf } from './door.js'
 import type { Door, DoorRail, JointKind, RailWhich } from './door.js'
@@ -431,15 +433,123 @@ export function midRailCount(model: Model, blockId?: string): number | null {
 
 // The door with `count` middle rails: the root split's count changed (0 takes the split away), or
 // a filled root split by `count` rails. [] when there is nothing to change, or nothing to count: a
-// root split by mullions, or a row that isn't one plain even split (rowHeld: rails set at their own
-// heights, spaced by their openings, or in more than one split: core counts only evenly spaced rails
-// anew, and the column offers no count to change then). `blockId`: the door's block (see frameOf).
+// root split by mullions that can't take rails (below), or a row that isn't one plain even split
+// (rowHeld: rails set at their own heights, spaced by their openings, or in more than one split: core
+// counts only evenly spaced rails anew, and the column offers no count to change then). `blockId`: the
+// door's block (see frameOf).
+//
+// A door keeps its mullions (doorMullionCount) as its middle rails change, all in the one batch: a
+// panel the new rails make gets the mullions the others have (sameInSiblings), no middle rails leaves
+// them running from the top rail to the bottom rail, and rails on a door whose mullions run full
+// height run through, the mullions then in every panel between them. That last only while each of
+// those panels is one panel: the panels come out and are made again. A face frame's openings are no
+// door's panels: its rails change as they always have.
 export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids: IdMaker, blockId?: string): Op[] {
   const block = frameOf(model, blockId)
   if (!block || !Number.isInteger(count) || count < 0) return []
   const { root } = block
-  if (root.split) return root.split.dir === 'rails' && rowHeld(root) === null ? setSplitCount(model, block.id, root.id, count, shop, ids) : []
-  return count > 0 ? splitSection(model, block.id, root.id, 'rails', count, shop, ids) : []
+  const mullions = isFaceFrame(block) ? 0 : (doorMullionCount(model, block.id) ?? 0)
+  if (root.split?.dir === 'mullions') {
+    if (count === 0 || mullions === 0 || !rowOf(root).every((s) => s.fill)) return []
+    return chain(model, [
+      (m) => removeSplit(m, block.id, root.id, shop, ids),
+      (m) => splitSection(m, block.id, root.id, 'rails', count, shop, ids),
+      (m) => doorMullionsOps(m, mullions, shop, ids, block.id),
+    ])
+  }
+  if (!root.split) return count > 0 ? splitSection(model, block.id, root.id, 'rails', count, shop, ids) : []
+  if (rowHeld(root) !== null) return []
+  const rails = setSplitCount(model, block.id, root.id, count, shop, ids)
+  if (mullions === 0 || rails.length === 0) return rails
+  if (count === 0) return chain(model, [() => rails, (m) => splitSection(m, block.id, root.id, 'mullions', mullions, shop, ids)])
+  // More rails: the panels they make get the mullions of the lowest, which an even split keeps.
+  if (count < rowOf(root).length) return rails
+  const first = doorRows(root)[0].id
+  const panels = (m: Model): string[] => doorRows(frameOf(m, block.id)?.root ?? root).map((s) => s.id)
+  return chain(model, [() => rails, (m) => sameInSections(m, block.id, first, panels(m), shop, ids)])
+}
+
+// Whether "Add one" on the Middle rails row can: a door of one panel, or a door whose mullions run
+// full height with one panel either side of each (midRailsOps).
+export function midRailsCanStart(model: Model, blockId?: string): boolean {
+  const block = frameOf(model, blockId)
+  if (!block) return false
+  const { root } = block
+  if (root.fill) return true
+  return !isFaceFrame(block) && root.split?.dir === 'mullions' && rowMullions(root) !== null && rowOf(root).every((s) => s.fill !== null)
+}
+
+// Edits made one after another, each on the model the ones before it leave, sent as one batch (one
+// undo step). [] when any of them gives nothing: the whole edit is refused, not half made.
+function chain(model: Model, steps: ((m: Model) => Op[])[]): Op[] {
+  const ops: Op[] = []
+  let m = model
+  for (const step of steps) {
+    const made = step(m)
+    if (made.length === 0) return []
+    ops.push(...made)
+    m = applyOps(m, made).model
+  }
+  return ops
+}
+
+// ── Mullions across the whole door ──────────────────────────────────────────
+// The numbers column's "Mullions" (Brian, 2026-12-18: "you add mullions for the entire door"). On a
+// door with middle rails the rails run through, and every panel between them holds the same
+// mullions, evenly spaced, so they line up across the door; on a door without, the mullions run from
+// the top rail to the bottom rail. Dividing one panel on its own stays on that panel's card.
+
+// A row's mullions: none for one panel; the dividers of a plain even split by mullions; null for a
+// row divided some other way (a rail of its own, a mullion set at a place, spaced by its openings).
+function rowMullions(row: Section): number | null {
+  if (row.fill) return 0
+  const split = row.split
+  const plain = split?.dir === 'mullions' && split.spacing.kind === 'even' && rowOf(row).length - 1 === split.dividers.length
+  return plain ? split.dividers.length : null
+}
+
+// The door's rows, low first: the panels between rails that run across the whole door, the middle
+// rails and any rail split of one of their panels (the six-panel door's frieze rail is its own split
+// in the panel above the lock rail), else the root itself.
+const doorRows = (section: Section): Section[] =>
+  section.split?.dir === 'rails' ? section.split.sections.flatMap(doorRows) : [section]
+
+// How many mullions every panel of the door has; null when they differ from panel to panel, when one
+// is divided some other way (rowMullions), or for no frame door (a slab, a face frame). `blockId`: the
+// door's block (see frameOf).
+export function doorMullionCount(model: Model, blockId?: string): number | null {
+  const block = frameOf(model, blockId)
+  if (!block || isFaceFrame(block)) return null
+  const counts = doorRows(block.root).map(rowMullions)
+  return counts.every((c) => c !== null && c === counts[0]) ? counts[0] : null
+}
+
+// The door with `count` mullions in every panel, one batch: a door of one panel split by them (they
+// run full height), one whose mullions run full height given `count` of them (0 takes them away),
+// and a door with middle rails given them in every panel between its rails: from none, its lowest
+// panel split and the others made the same (sameInSiblings: one mullion width for every row), else
+// each row's count changed in turn (setSplitCount). [] when there is nothing to change: the count it
+// has, not a whole number, or a door whose count is null (doorMullionCount). `blockId`: the door's
+// block (see frameOf).
+export function doorMullionsOps(model: Model, count: number, shop: ShopDefaults, ids: IdMaker, blockId?: string): Op[] {
+  const block = frameOf(model, blockId)
+  const now = doorMullionCount(model, blockId)
+  if (!block || now === null || !Number.isInteger(count) || count < 0 || count === now) return []
+  const { root } = block
+  if (root.split?.dir !== 'rails') {
+    return root.split ? setSplitCount(model, block.id, root.id, count, shop, ids) : splitSection(model, block.id, root.id, 'mullions', count, shop, ids)
+  }
+  const rows = doorRows(root).map((s) => s.id)
+  if (now === 0) {
+    return chain(model, [
+      (m) => splitSection(m, block.id, rows[0], 'mullions', count, shop, ids),
+      (m) => sameInSections(m, block.id, rows[0], rows.slice(1), shop, ids),
+    ])
+  }
+  return chain(
+    model,
+    rows.map((row) => (m: Model) => setSplitCount(m, block.id, row, count, shop, ids)),
+  )
 }
 
 // The door's middle rails spaced evenly again, one step: the first divider of the root row at a set

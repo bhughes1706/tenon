@@ -6,8 +6,8 @@
 // added the boards that follow the number by a link (a groove depth moves no box), a mirror
 // following its source's links (its dims and grooves are its source's), and both boards of every
 // joint that follows it (a tenon thickness). The middle rails' count ('mid_rails', the numbers
-// column's row) is no number: it is nudged as the column's + changes it, by a layout edit, with the
-// shop's How I build defaults that edit would use. Worked out once per model object, shop and scope.
+// column's row) and the mullions in every panel ('mullions') are no numbers: each is nudged as the
+// column's + changes it, by a layout edit, with the shop's How I build defaults that edit would use. Worked out once per model object, shop and scope.
 //
 // `scope`: in a cabinet, the block the pick is in (useDesignerData's scope). The number is the one
 // that block reads (core's findNumber), nudged in its own block, and a board or joint follows it only
@@ -17,7 +17,7 @@
 
 import { applyOps, findNumber, randomIds, scopeOfBoard, scopeOfJoint, SHOP_DEFAULTS, validateOps, worldAABB } from '@tenon/core'
 import type { Board, Joint, Model, Op, ShopDefaults } from '@tenon/core'
-import { midRailCount, midRailsOps, numberOps } from './doorOps.js'
+import { doorMullionCount, doorMullionsOps, midRailCount, midRailsOps, numberOps } from './doorOps.js'
 
 const NUDGE = 1 / 16 // in
 const MOVED = 1e-9 // in
@@ -70,6 +70,7 @@ function findParts(model: Model, key: string, shop: ShopDefaults, scope: string 
 // frame, else the door's), or a named number (the one the scope reads, else the one of that name).
 function valueOf(model: Model, key: string, scope: string | undefined): number | undefined {
   if (key === MID_RAILS) return midRailCount(model, scope) ?? undefined
+  if (key === MULLIONS) return doorMullionCount(model, scope) ?? undefined
   const size = /^size\.([012])$/.exec(key)
   if (size) return model.piece?.size[Number(size[1])]
   if (scope !== undefined) return findNumber(model, scope, key)?.value
@@ -84,7 +85,7 @@ export const isCount = (model: Model, key: string): boolean =>
 function nudged(model: Model, key: string, shop: ShopDefaults, scope: string | undefined): Set<string> {
   const now = valueOf(model, key, scope)
   if (now === undefined) return new Set()
-  const step = key === MID_RAILS || isCount(model, key) ? 1 : NUDGE
+  const step = key === MID_RAILS || key === MULLIONS || isCount(model, key) ? 1 : NUDGE
   for (const value of [now + step, now - step]) {
     const checked = validateOps(opsFor(model, key, value, shop, scope), model)
     if (!checked.ok) continue
@@ -94,9 +95,12 @@ function nudged(model: Model, key: string, shop: ShopDefaults, scope: string | u
 }
 
 const MID_RAILS = 'mid_rails'
+const MULLIONS = 'mullions'
 
 function opsFor(model: Model, key: string, value: number, shop: ShopDefaults, scope: string | undefined): Op[] {
-  return key === MID_RAILS ? midRailsOps(model, value, shop, randomIds, scope) : numberOps(model, key, value, scope)
+  if (key === MID_RAILS) return midRailsOps(model, value, shop, randomIds, scope)
+  if (key === MULLIONS) return doorMullionsOps(model, value, shop, randomIds, scope)
+  return numberOps(model, key, value, scope)
 }
 
 function movedBoards(before: Model, after: Model): Set<string> {

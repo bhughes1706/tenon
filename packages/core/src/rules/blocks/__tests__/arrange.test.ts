@@ -8,6 +8,7 @@ import {
   nestsIn,
   rowOf,
   sameInSiblings,
+  sameInSections,
   seqIds,
   setDividerPosition,
   setSplitSpacing,
@@ -404,6 +405,29 @@ describe('sameInSiblings', () => {
     }
     expect(panels(s)).toHaveLength(9)
     expect(evaluateRules(s).errors).toEqual([])
+  })
+})
+
+describe('sameInSections', () => {
+  it('a mullion made again in panels of another split: the upper rail its own split, as the six-panel door’s frieze rail', () => {
+    // One middle rail, then the upper section split by a rail of its own: its panels are no
+    // siblings of the lower one, so "the same in the other panels" can't reach them; this can.
+    const { d, ids, blk } = pocket('sec', 1)
+    const [lower, upper] = [sectionAt(d, 0).id, sectionAt(d, 1).id]
+    let s = edit(d, splitSection(d, blk, upper, 'rails', 1, shop, ids))
+    const [middle, top] = [sectionAt(s, 1, 0).id, sectionAt(s, 1, 1).id]
+    s = edit(s, splitSection(s, blk, lower, 'mullions', 1, shop, ids))
+    expect(siblingsToMatch(s, blk, lower)).toEqual([])
+    s = edit(s, sameInSections(s, blk, lower, [middle, top, upper, 'sec_none'], shop, ids))
+
+    expect(panels(s)).toHaveLength(6)
+    expect(evaluateRules(s).errors).toEqual([])
+    const rows = [sectionAt(s, 0), sectionAt(s, 1, 0), sectionAt(s, 1, 1)]
+    expect(rows.map((r) => [r.split!.dir, r.split!.dividers.length, r.split!.width])).toEqual(Array(3).fill(['mullions', 1, rows[0].split!.width]))
+    for (const r of rows) expect(centre(board(s, r.split!.dividers[0]), 0)).toBeCloseTo(21, 9)
+    // Nothing left filled to match: none of them, nor a section that isn't split.
+    expect(sameInSections(s, blk, lower, [middle, top], shop, ids)).toEqual([])
+    expect(sameInSections(d, blk, lower, [upper], shop, ids)).toEqual([])
   })
 })
 

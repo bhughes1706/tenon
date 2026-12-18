@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { fitPanel, frameBlock, generateCutlist, jointLayout, removeSplit, seqIds, SHOP_DEFAULTS, splitSection, validateOps } from '@tenon/core'
-import type { Board, CutlistOpts, CutlistSpecies, Joint, Model, Op } from '@tenon/core'
+import { fitPanel, frameBlock, generateCutlist, jointLayout, removeSplit, rowOf, seqIds, setDividerPosition, SHOP_DEFAULTS, splitSection, validateOps, worldAABB } from '@tenon/core'
+import type { Board, CutlistOpts, CutlistSpecies, FrameBlock, Joint, Model, Op } from '@tenon/core'
 import { invertOps } from '../../lib/clientOps.js'
 import { railOf, readDoor } from '../model/door.js'
 import type { Door } from '../model/door.js'
 import {
+  doorMullionCount,
+  doorMullionsOps,
   doorThrough,
   haunchDefault,
   haunchOps,
@@ -647,8 +649,127 @@ describe('middle rails: the rails the root section is split by', () => {
     expect(midRailsOps(m, 2, SHOP_DEFAULTS, ids())).toEqual([]) // the count it has
     expect(midRailsOps(m, 1.5, SHOP_DEFAULTS, ids())).toEqual([])
     expect(midRailsOps(m, -1, SHOP_DEFAULTS, ids())).toEqual([])
-    expect(midRailsOps(starter('Two panels side by side'), 1, SHOP_DEFAULTS, ids())).toEqual([])
     expectUndoRestores(m, midRailsOps(m, 0, SHOP_DEFAULTS, ids()))
+  })
+})
+
+// The numbers column's "Mullions": mullions across the whole door (Brian, 2026-12-18: "you add
+// mullions for the entire door"). With middle rails, the rails run through and every panel between
+// them takes the same mullions, lined up; with none, they run from the top rail to the bottom rail.
+describe('mullions across the whole door', () => {
+  let made = 0
+  const ids = () => seqIds(`w${made++}`) // each edit its own ids, as the screen's are
+  const blockOf = (m: Model): FrameBlock => must(frameBlock(m))
+  // The door's rows: the panels between its middle rails, low first; the root when it has none.
+  const rows = (m: Model) => {
+    const root = blockOf(m).root
+    return root.split?.dir === 'rails' ? rowOf(root) : [root]
+  }
+  // Each row's mullions' centres across the door, in inches from its left edge.
+  const centres = (m: Model): number[][] =>
+    rows(m).map((r) =>
+      (r.split?.dir === 'mullions' ? r.split.dividers : []).map((id) => {
+        const box = worldAABB(board(m, id))
+        return (box.min[0] + box.max[0]) / 2
+      }),
+    )
+  const widths = (m: Model) => new Set(rows(m).flatMap((r) => (r.split ? [r.split.width] : [])))
+  const step = (m: Model, count: number) => {
+    const ops = doorMullionsOps(m, count, SHOP_DEFAULTS, ids())
+    expectUndoRestores(m, ops)
+    return change(m, ops)
+  }
+
+  it('counts the mullions every panel has; none when they differ, or on a slab', () => {
+    expect(doorMullionCount(starter('Three-panel door'))).toBe(0)
+    expect(doorMullionCount(starter('Shaker cabinet door'))).toBe(0)
+    expect(doorMullionCount(starter('Two panels side by side'))).toBe(1)
+    expect(doorMullionCount(starter('Four-panel door'))).toBe(1)
+    expect(doorMullionCount(starter('Six-panel door'))).toBe(1)
+    expect(doorMullionCount(starter('Two over one'))).toBeNull() // a mullion in the top panel only
+    expect(doorMullionCount(starter('Slab door'))).toBeNull()
+  })
+
+  it('one on the three-panel door: a mullion in each panel, all at the door’s centre, sharing one width', () => {
+    const m = starter('Three-panel door')
+    const one = step(m, 1)
+    expect(doorMullionCount(one)).toBe(1)
+    expect(doorOf(one).panels).toHaveLength(6)
+    expect(centres(one)).toEqual([[21], [21], [21]])
+    expect(widths(one).size).toBe(1)
+    expect(midRailCount(one)).toBe(2) // the rails run through
+  })
+
+  it('two, then one, then none: the rows stay lined up, and none is the three panels again', () => {
+    const m = starter('Three-panel door')
+    const two = step(step(m, 1), 2)
+    expect(doorMullionCount(two)).toBe(2)
+    expect(doorOf(two).panels).toHaveLength(9)
+    const [low, ...others] = centres(two)
+    expect(low).toHaveLength(2)
+    for (const row of others) row.forEach((x, i) => expect(x).toBeCloseTo(low[i], 9))
+    const one = step(two, 1)
+    expect(centres(one)).toEqual([[21], [21], [21]])
+    const none = step(one, 0)
+    expect(doorMullionCount(none)).toBe(0)
+    expect(doorOf(none).panels).toHaveLength(3)
+    expect(none.piece?.numbers.map((n) => n.name).sort()).toEqual(m.piece?.numbers.map((n) => n.name).sort())
+  })
+
+  it('one on a one-panel door: a mullion from the top rail to the bottom rail', () => {
+    const m = starter('Shaker cabinet door')
+    const one = step(m, 1)
+    expect(blockOf(one).root.split?.dir).toBe('mullions')
+    expect(doorOf(one).panels).toHaveLength(2)
+    expect(centres(one)).toEqual([[7.5]])
+    expect(doorMullionCount(step(one, 0))).toBe(0)
+  })
+
+  it('the six-panel door’s rows, its rails set at 36″ and 60″: two in every row', () => {
+    const two = step(starter('Six-panel door'), 2)
+    expect(doorMullionCount(two)).toBe(2)
+    expect(doorOf(two).panels).toHaveLength(9)
+  })
+
+  it('nothing to change: the count it has, not a whole number, panels that differ, a mullion set at a place', () => {
+    const m = starter('Four-panel door')
+    expect(doorMullionsOps(m, 1, SHOP_DEFAULTS, ids())).toEqual([])
+    expect(doorMullionsOps(m, 1.5, SHOP_DEFAULTS, ids())).toEqual([])
+    expect(doorMullionsOps(m, -1, SHOP_DEFAULTS, ids())).toEqual([])
+    expect(doorMullionsOps(starter('Two over one'), 2, SHOP_DEFAULTS, ids())).toEqual([])
+    expect(doorMullionsOps(starter('Slab door'), 1, SHOP_DEFAULTS, ids())).toEqual([])
+    const blk = blockOf(m)
+    const [lower] = rows(m)
+    const set = change(m, setDividerPosition(m, blk.id, lower.split!.dividers[0], 10, SHOP_DEFAULTS, ids()))
+    expect(doorMullionCount(set)).toBeNull()
+    expect(doorMullionsOps(set, 2, SHOP_DEFAULTS, ids())).toEqual([])
+  })
+
+  it('the middle rails keep the door’s mullions: a new panel gets them, and no rails leaves them full height', () => {
+    const m = starter('Four-panel door') // one middle rail, a mullion in each panel
+    const more = change(m, midRailsOps(m, 2, SHOP_DEFAULTS, ids()))
+    expect(midRailCount(more)).toBe(2)
+    expect(doorMullionCount(more)).toBe(1)
+    expect(doorOf(more).panels).toHaveLength(6)
+    expect(widths(more).size).toBe(1)
+    expectUndoRestores(m, midRailsOps(m, 2, SHOP_DEFAULTS, ids()))
+
+    const none = change(m, midRailsOps(m, 0, SHOP_DEFAULTS, ids()))
+    expect(midRailCount(none)).toBeNull()
+    expect(blockOf(none).root.split?.dir).toBe('mullions')
+    expect(doorMullionCount(none)).toBe(1)
+    expect(doorOf(none).panels).toHaveLength(2)
+    expectUndoRestores(m, midRailsOps(m, 0, SHOP_DEFAULTS, ids()))
+  })
+
+  it('a middle rail on a door whose mullions run full height: the rail runs through, a mullion above and below', () => {
+    const m = starter('Two panels side by side')
+    const one = change(m, midRailsOps(m, 1, SHOP_DEFAULTS, ids()))
+    expect(midRailCount(one)).toBe(1)
+    expect(doorMullionCount(one)).toBe(1)
+    expect(doorOf(one).panels).toHaveLength(4)
+    expect(centres(one)).toEqual([[12], [12]])
+    expectUndoRestores(m, midRailsOps(m, 1, SHOP_DEFAULTS, ids()))
   })
 })
 

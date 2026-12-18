@@ -833,14 +833,17 @@ describe('layout edits wait for How I build to load', () => {
     await settled()
   })
 
-  it('"Add one" in the column waits too', async () => {
+  it('"Add one" in the column waits too: the middle rails’ and the mullions’', async () => {
     const { user, api, release } = await openHolding(shaker(), 'Shaker door')
-    const add = within(column()).getByRole('button', { name: 'Add one' }) as HTMLButtonElement
-    expect(add.disabled).toBe(true)
-    await user.click(add)
+    const adds = () => within(column()).getAllByRole('button', { name: 'Add one' }) as HTMLButtonElement[]
+    expect(adds()).toHaveLength(2)
+    for (const add of adds()) {
+      expect(add.disabled).toBe(true)
+      await user.click(add)
+    }
     expect(api.applyModelOps).not.toHaveBeenCalled()
     await release()
-    await waitFor(() => expect((within(column()).getByRole('button', { name: 'Add one' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(adds().every((add) => !add.disabled)).toBe(true))
   })
 
   it('a divider’s joint buttons wait too, since a tenon there takes the shop’s divider tenon (R68); a rail’s do not', async () => {

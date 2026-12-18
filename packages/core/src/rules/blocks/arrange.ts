@@ -300,12 +300,7 @@ export function siblingsToMatch(model: Model, blockId: string, sectionId: string
 }
 
 // Split section `sectionId`'s split, made again in every other section of its row still filled
-// (siblingsToMatch), one batch: each takes as many dividers the same way as it holds through the
-// splits nested in it (rowOf; a nested side stands for the section it is part of), spaced evenly as
-// splitSection makes them, all sharing its width number; each split makes its own
-// divider tenon length where its ends need one, as splitSection does. Then the block, the glass
-// numbers when the glass it replaced was the door's last, and the names and labels (a width every
-// row shares says no section). [] when it isn't split or none is filled.
+// (siblingsToMatch), one batch (sameInSections, for those sections).
 export function sameInSiblings(
   model: Model,
   blockId: string,
@@ -315,14 +310,41 @@ export function sameInSiblings(
 ): Op[] {
   const door = openBlock(model, blockId, shop, ids)
   const place = door && standing(door, sectionId)
-  const split = place?.section.split
-  if (!door || !place || !split) return []
+  return door && place ? sameIn(model, door, place, rowmates(door, place)) : []
+}
 
+// Split section `sectionId`'s split, made again in each of the sections `targets` (ids) still filled,
+// one batch: the door's mullions across every panel (the screen's "Mullions") are its lowest panel's
+// made again in the others, whatever split each panel is part of. As sameInSiblings, below.
+export function sameInSections(
+  model: Model,
+  blockId: string,
+  sectionId: string,
+  targets: readonly string[],
+  shop: ShopDefaults,
+  ids: IdMaker = randomIds,
+): Op[] {
+  const door = openBlock(model, blockId, shop, ids)
+  const place = door && standing(door, sectionId)
+  const wanted = new Set(targets)
+  return door && place ? sameIn(model, door, place, door.places.filter((p) => p !== place && wanted.has(p.section.id))) : []
+}
+
+// Split `place`'s split made again in each of `others` still filled: each takes as many dividers the
+// same way as it holds through the splits nested in it (rowOf; a nested side stands for the section it
+// is part of), spaced evenly as splitSection makes them, all sharing its width number; each split
+// makes its own divider tenon length where its ends need one, as splitSection does. Then the block,
+// the glass numbers when the glass it replaced was the door's last, and the names and labels (a width
+// every row shares says no section). [] when it isn't split or none is filled.
+function sameIn(model: Model, door: Laid, place: SectionPlace, others: SectionPlace[]): Op[] {
+  const split = place.section.split
+  if (!split) return []
+  const blockId = door.block.id
   const count = rowOf(place.section).length - 1
   const width: Num = { name: split.width, value: numberValue(model, blockId, split.width), make: null }
   const ops: Op[] = []
   let block = door.block
-  const siblings = rowmates(door, place).filter((p) => p.section.fill)
+  const siblings = others.filter((p) => p.section.fill)
   for (const sibling of siblings) {
     const taken = new Set(ops.flatMap((o) => (o.op === 'set_number' ? [o.name] : [])))
     const made = splitOps(door, sibling, split.dir, count, freeK(model, blockId, taken), width)
@@ -331,5 +353,5 @@ export function sameInSiblings(
   }
   if (ops.length === 0) return []
   ops.push({ op: 'set_block', block: keptNames(block, ops) })
-  return withNames(model, dropUnused(model, blockId, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length), ids)
+  return withNames(model, dropUnused(model, blockId, ops, siblings.flatMap((p) => ownedNumbers(p.section)), ops.length), door.ids)
 }

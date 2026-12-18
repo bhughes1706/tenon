@@ -440,6 +440,19 @@ Spec `docs/superpowers/specs/2026-12-13-new-designer-design.md` (§9 slice 1 is 
 
 **Conversion** (`core/src/rules/blocks/convert.ts`, `server/src/lib/convertDocs.ts`). `upgradeDoc(doc)` turns a version-2 door into the block form: each middle rail and panel the old rules repeated becomes its own board with `generated: null`, keeping every id (the `<id>__<k>` ones too, so hardware and history still point at the right parts); a door it can't hold exactly is bumped to version 3 and left as plain boards. `openDb` runs `convertDocs` after the migrations over `models` (rev + 1), `model_snapshots` and `library_items`: one backup first (`pre-convert-<time>.db` in the data dir, made only when something is to be converted; if it fails the server doesn't start), one transaction, a row it can't read or convert left as it is and logged (a line each; the library items the rules refuse once converted, which stay as they were until fixed and saved again, share one line at each start); a second start does nothing. The three starters the first seeding made are frozen in `rules/blocks/legacy/` (`oldStarters()`); `seedStarterLibrary` replaces one only when the whole stored door still matches, puts the nine new starters on the Doors shelf once (`library_items.starter_key`, migration 007), and keeps a door Brian saved, converted. The nine starters are built by running the layout edits (`rules/starters/`), so each carries a block.
 
+**Mullions across the whole door (2026-12-18, `docs/superpowers/specs/2026-12-18-door-mullions-design.md`).**
+- **The row.** "Your numbers" has a Mullions row under Middle rails, with − count +, typing, and "Add one".
+- **The edits.** `doorMullionsOps` and `doorMullionCount` live in `web/src/designer/model/doorOps.ts`.
+  - On a door with middle rails, the rails run through and every panel between them gets the same mullions, lined up, sharing one width.
+  - On a door without middle rails, the mullions run full height.
+  - The count is null when the panels differ, and the row says so.
+- **Middle rails keep the mullions.** `midRailsOps` keeps the door's mullions as its rails change:
+  - a new panel gets them;
+  - no rails leaves them full height;
+  - a rail added to full-height mullions runs through them.
+- **One batch.** Each of these chains core's layout edits on the model the previous one leaves (`chain`), so it is still one batch and one undo step.
+- **`sameInSections`.** Core's `sameInSections` (arrange.ts) makes a split again in a given list of panels. `sameInSiblings` is that helper applied to the row. The door-wide edit needs it because a rail split of its own, like the six-panel door's frieze rail, puts its panels outside the lower row.
+
 **Tests.** `packages/web/src/designer/__tests__/layouts.acceptance.test.tsx` walks door design §9 through the screen (one test per item, plus the coverage map's glass-front door); `divide`, `glass` and `names` `.test.tsx` pin the cards. Core's `rules/blocks/__tests__/` cover the edits and conversion, `server/src/mcp/layout.test.ts` the connector, `server/src/lib/convertDocs.test.ts` the start-up conversion.
 
 ---

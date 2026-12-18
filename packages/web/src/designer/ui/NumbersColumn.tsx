@@ -30,7 +30,7 @@ import { closeUpRail, doorNumbers, groupOf, railOf, splitOf } from '../model/doo
 import type { Door, JointKind } from '../model/door.js'
 import { OPENINGS_NOTE, ROW_NOTE, rowHeld } from '../model/dividers.js'
 import type { RowHeld } from '../model/dividers.js'
-import { doorThrough, evenRailsOps, haunchOps, haunchRefusal, midRailCount, midRailsOps, numberOps } from '../model/doorOps.js'
+import { doorMullionCount, doorMullionsOps, doorThrough, evenRailsOps, haunchOps, haunchRefusal, midRailCount, midRailsCanStart, midRailsOps, numberOps } from '../model/doorOps.js'
 import { inT } from '../model/inches.js'
 import { railEnd } from '../model/joinery.js'
 import { useScreenStore } from '../screenStore.js'
@@ -55,6 +55,9 @@ const GROUP_TITLES: Record<string, string> = { Joints: 'Joints, the same on ever
 const THROUGH = (stile: number) => `Through tenons: they run the full ${inT(stile)} stile width.`
 const STUB_NOTE = 'Stub tenons are as long as the groove is deep, and as thick as it is wide.'
 const BUTT_NOTE = 'Butt joints add no hidden length.'
+// The Mullions row when the door's panels have different mullions (doorMullionCount null).
+const MULLIONS_DIFFER = 'Varies'
+const MULLIONS_NOTE = 'Not the same in every panel. Change them on a mullion’s card.'
 const STEP = 1 / 16 // in — a close-up stepper's step (digest §2.2)
 const HAUNCH = /^haunch:(top|bottom)$/ // a rail's haunch width, typed or stepped in the close-up
 
@@ -113,12 +116,24 @@ export function useStepMiddleRails(blockId?: string): (dir: -1 | 1) => boolean {
   )
 }
 
+// The door's mullions across every panel (doorMullionsOps): the − and + (and "Add one"), on the door
+// as it is now. `blockId`: the door's block (door.block.id).
+export const MULLIONS_EDIT: DoorEditOpts = { key: 'mullions' }
+export function useStepMullions(blockId?: string): (dir: -1 | 1) => boolean {
+  const edit = useBlockEdit()
+  return useCallback(
+    (dir) => edit((m, shop, ids) => doorMullionsOps(m, (doorMullionCount(m, blockId) ?? 0) + dir, shop, ids, blockId), MULLIONS_EDIT),
+    [edit, blockId],
+  )
+}
+
 // ── The rows ────────────────────────────────────────────────────────────────
 
 type Row =
   | { kind: 'note'; text: string }
   | { kind: 'number'; key: string; id: string; label: string; value: number; count: boolean } // id: the number's key (numberKey)
   | { kind: 'mids'; key: 'mid_rails'; id: string; label: string; count: number | null; add: boolean; held: RowHeld | null } // count null: the door has none; add: "Add one" can; held: why − and + can't change the count
+  | { kind: 'mullions'; key: 'mullions'; id: string; label: string; count: number | null } // the mullions in every panel; null: they differ panel to panel
 
 interface Group {
   name: string
@@ -155,7 +170,11 @@ function columnGroups(model: Model, door: Door | null, scope: NumberScope | null
     midsAdded = true
     const split = root?.split?.dir === 'rails' ? root.split : null
     const id = `${frame?.block.id ?? ''}:mid_rails`
-    add(under(group), { kind: 'mids', key: 'mid_rails', id, label: 'Middle rails', count: midRailCount(model, frame?.block.id), add: root?.fill != null, held: root && split ? rowHeld(root) : null })
+    add(under(group), { kind: 'mids', key: 'mid_rails', id, label: 'Middle rails', count: midRailCount(model, frame?.block.id), add: midRailsCanStart(model, frame?.block.id), held: root && split ? rowHeld(root) : null })
+    // A door's mullions across every panel, under its middle rails: a face frame's are its openings'.
+    if (frame && !isFaceFrame(frame.block)) {
+      add(under(group), { kind: 'mullions', key: 'mullions', id: `${frame.block.id}:mullions`, label: 'Mullions', count: doorMullionCount(model, frame.block.id) })
+    }
   }
 
   // A door's own numbers; in a cabinet, the case's or a drawer box's own; with no door, the ones its
@@ -277,6 +296,16 @@ export function useNumberActions(): NumberActions {
         }
         return
       }
+      if (key === 'mullions') {
+        // A count across every panel, made by the layout edits: a whole number, 0 taking them away.
+        if (!Number.isInteger(v) || v < 0) refuse(key, COUNT_PARSE_ERROR)
+        else {
+          screen().set({ editing: null })
+          const blockId = door?.block.id
+          blockEdit((m, shop, ids) => doorMullionsOps(m, v, shop, ids, blockId), MULLIONS_EDIT)
+        }
+        return
+      }
       if (key === 'mid_rails') {
         // A count, made by a layout edit: a whole number, 0 taking the middle rails away.
         if (!Number.isInteger(v) || v < 0) refuse(key, COUNT_PARSE_ERROR)
@@ -352,6 +381,7 @@ export function NumbersColumn() {
   const refused = useModelStore((s) => s.refusal !== null)
   const act = useNumberActions()
   const stepMids = useStepMiddleRails(door?.block.id)
+  const stepMullions = useStepMullions(door?.block.id)
   const blockEdit = useBlockEdit()
   const wait = !useBlockEditReady() // the layout edits wait for How I build
 
@@ -372,7 +402,7 @@ export function NumbersColumn() {
     const { key, label } = row
     const labId = `lab-${key}` // one block's numbers at a time: a name is one row
     const value = row.kind === 'number' ? row.value : row.count
-    const count = row.kind === 'mids' || row.count
+    const count = row.kind !== 'number' || row.count
     const aria = (says: string | number) => `${label}, ${says}. Click to change.`
     const edit = () => act.start(key, 'col')
     let shown: JSX.Element
@@ -393,6 +423,33 @@ export function NumbersColumn() {
           {count ? row.value : <Inches v={row.value} mark />}
         </button>
       )
+    } else if (row.kind === 'mullions') {
+      // Every panel's mullions: − and + while they are the same in every panel, "Add one" while there
+      // are none, and, when they differ, what the panels are (the note under the row says where).
+      const one = row.count === 0 ? null : row.count
+      shown =
+        row.count === null ? (
+          <span className="none">{MULLIONS_DIFFER}</span>
+        ) : one === null ? (
+          <>
+            <span className="none">None</span>
+            <button className="lnk" disabled={wait} onClick={() => stepMullions(1)}>
+              Add one
+            </button>
+          </>
+        ) : (
+          <div className="step">
+            <button className="sb" aria-label="One fewer mullion" disabled={wait} onClick={() => stepMullions(-1)}>
+              −
+            </button>
+            <button className="chip yours" aria-label={aria(one)} disabled={wait} onClick={edit}>
+              {one}
+            </button>
+            <button className="sb" aria-label="One more mullion" disabled={wait} onClick={() => stepMullions(1)}>
+              +
+            </button>
+          </div>
+        )
     } else if (row.count !== null && row.held) {
       // The count of the whole row is shown, with no − and +, and no typing: it steps only when the row is
       // one plain even split (rowHeld), so it says how to get the count back, or why it has none.
@@ -470,6 +527,11 @@ export function NumbersColumn() {
             ) : (
               <Fragment key={row.id}>
                 {field(row)}
+                {row.kind === 'mullions' && row.count === null && (
+                  <div className="nrow">
+                    <p className="nnote">{MULLIONS_NOTE}</p>
+                  </div>
+                )}
                 {row.kind === 'mids' && row.count !== null && (row.held === 'openings' || row.held === 'row') && (
                   <div className="nrow">
                     <p className="nnote">{row.held === 'openings' ? OPENINGS_NOTE : ROW_NOTE}</p>
