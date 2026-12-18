@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
-  HardwareTypeSchema, ModelSchema, STARTER_HARDWARE, blockBoards, buildStarterPieces, evaluateRules, isDoorBlock, topBlocks,
+  HardwareTypeSchema, ModelSchema, STARTER_HARDWARE, blockBoards, buildStarterPieces, evaluateRules, isDoorBlock, isFaceFrame, topBlocks,
 } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { openDb, getDb } from '../db.js'
@@ -736,11 +736,15 @@ describe('hardware entries', () => {
   })
 })
 
-// ── Seeding over his own library (final review M19) ──
+// ── Seeding over his own library (final review M19 and the seeding hardening) ──
 // Each test opens a database of its own, so these run last.
 
 describe('seeding keeps what he has', () => {
   const freshDb = () => openDb(fs.mkdtempSync(path.join(os.tmpdir(), 'tenon-seeding-')))
+  const sayings = () => {
+    const lines: string[] = []
+    return { lines, log: { info: (line: string) => void lines.push(line) } }
+  }
 
   it('a hardware row stored by build 1 under a starter\'s name gains its key, and nothing else', () => {
     // The library as build 1 left it (starters at version 2): the knob stored with no key, and none of the
@@ -762,5 +766,35 @@ describe('seeding keeps what he has', () => {
     expect(JSON.parse(row.doc)).toEqual({ ...stored, key: 'knob' }) // as stored, plus its key: no field derived from its kind
     expect(row.updated_at).toBe('t0')
     expect(listLibrary('hardware').find((i) => i.id === 'lib_OLDKNOB0001')!.hardware_type).toMatchObject({ key: 'knob', what: knob.what, mount: knob.mount, unit_cost: 3.5 }) // read in full, as before
+  })
+
+  it('a How I build that refuses one starter still seeds all five cases, that one from the defaults, logged once; the next start is silent', () => {
+    freshDb()
+    // An adjustable shelf set back 13″ has no length in the 12″-deep wall cabinet; the others have no adjustable
+    // shelf. And face frame stiles 2″ wide, which every cabinet built from his settings shows.
+    setHowIBuild({ cases: { shelf_setback: 13, ff_stile_w: 2 } })
+    const { lines, log } = sayings()
+    expect(seedStarterLibrary(log)).toBe(24)
+    const cases = listLibrary('cases')
+    expect(cases.map((i) => i.starter_key)).toEqual(['base_drawer_door', 'base_drawers_pair', 'drawer_bank', 'sink_base', 'wall_pair'])
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^starter library: "Wall cabinet, a pair and two shelves" can't be built with How I build as it is \(.+\), so it is seeded from the defaults$/)
+    expect(lines[0]).not.toMatch(/Fix that step|core\/src|\.ts\b/)
+
+    // The others are his settings' cabinets; the wall cabinet is the defaults' (its face frame stiles 1 1/2″).
+    const ffStile = (doc: Model): number => {
+      const ff = doc.blocks.find(isFaceFrame)!
+      return doc.piece!.numbers.find((n) => n.block === ff.id && n.name === 'stile_w')!.value
+    }
+    for (const item of cases) {
+      const doc = getLibraryItem(item.id)!.doc as Model
+      expect(evaluateRules(doc).errors, item.name).toEqual([])
+      expect(ffStile(doc), item.name).toBe(item.starter_key === 'wall_pair' ? 1.5 : 2)
+    }
+
+    // The next start finds version 3 and says nothing.
+    const again = sayings()
+    expect(seedStarterLibrary(again.log)).toBe(0)
+    expect(again.lines).toEqual([])
   })
 })

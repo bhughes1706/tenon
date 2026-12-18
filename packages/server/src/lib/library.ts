@@ -14,10 +14,10 @@
 // This file must not import modelService.ts (which imports it); it reads the models table itself.
 import { getDb } from '../db.js'
 import {
-  ModelSchema, HardwareTypeSchema, StarterRefused, evaluateRules, buildStarter, buildStarterPieces, blockById, extractDoor,
-  isDoorBlock, makeLibraryId, makeModelId, oldStarters, upgradeDoc, STARTER_HARDWARE,
+  ModelSchema, HardwareTypeSchema, StarterRefused, evaluateRules, buildStarter, buildStarterPieces, builtInSources, blockById, extractDoor,
+  isDoorBlock, makeLibraryId, makeModelId, oldStarters, upgradeDoc, SHOP_DEFAULTS, STARTER_HARDWARE,
 } from '@tenon/core'
-import type { Model, HardwareType } from '@tenon/core'
+import type { Model, HardwareType, ShopDefaults, Sources, StarterPiece } from '@tenon/core'
 import { getHowIBuild } from './howIBuild.js'
 import { LibraryError } from './libraryError.js'
 import { RulesRefuseShelving, issuesOf, shelvedDoc } from './shelvedDoc.js'
@@ -413,7 +413,9 @@ function startersVersion(): number {
 //      1's save-over kept the key, so one he saved over would be rebuilt from How I build, ignoring his
 //      document. It is logged as the others are;
 //   2. adds each of the nine doors (below version 2 only) and each of the five cabinets whose key
-//      isn't on its shelf yet, with its starter_key;
+//      isn't on its shelf yet, with its starter_key. Each is built from his How I build; one his settings
+//      refuse is built, for that starter alone, from the defaults (seededDoc), and says so in the log, so
+//      seeding never fails on his settings (final review);
 //   3. gives each hardware item with the name of a starter and no key that starter's key (in the
 //      starter_key column and in its document, which is otherwise left as stored: final review M19),
 //      which is how the six of version 2 are told from his own;
@@ -474,9 +476,12 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
         .map((r) => `${r.shelf}/${r.starter_key}`),
     )
     // The doors, below version 2 (a door he deleted since is not brought back), and the cabinets.
-    for (const { key, shelf, name, doc } of buildStarterPieces(getHowIBuild())) {
+    const shop = getHowIBuild()
+    const sources = builtInSources(shop)
+    for (const starter of buildStarterPieces(SHOP_DEFAULTS, builtInSources(SHOP_DEFAULTS))) {
+      const { key, shelf, name } = starter
       if (have.has(`${shelf}/${key}`) || (shelf === 'doors' && from >= 2)) continue
-      insert.run(makeLibraryId(), shelf, name, JSON.stringify(shelvedDoc(doc, now)), now, now, key)
+      insert.run(makeLibraryId(), shelf, name, JSON.stringify(seededDoc(starter, shop, sources, now, said)), now, now, key)
       added++
     }
 
@@ -506,6 +511,22 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
   })()
   for (const line of said) log.info(line)
   return added
+}
+
+// A starter's document for its shelf, built from his How I build (`shop`, and `sources` from it); one his
+// settings refuse (the build, StarterRefused, or the shelf, RulesRefuseShelving) is `defaults`, the starter
+// as the defaults build it, with a line in `said`. The shelf's document only makes its picture: a model
+// started from it is built fresh from his How I build then (freshStarter), and refused in words if it
+// still can't be.
+function seededDoc(defaults: StarterPiece, shop: ShopDefaults, sources: Sources, now: string, said: string[]): Model {
+  try {
+    return shelvedDoc(buildStarter(defaults.key, shop, sources).doc, now)
+  } catch (e) {
+    const reason = e instanceof StarterRefused ? e.reason : e instanceof RulesRefuseShelving ? e.rules.join(' ') : null
+    if (reason === null) throw e
+    said.push(`starter library: "${defaults.name}" can't be built with How I build as it is (${reason}), so it is seeded from the defaults`)
+    return shelvedDoc(defaults.doc, now)
+  }
 }
 
 // ── Making a model from an item ──────────────────────────────────────────────
