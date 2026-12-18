@@ -225,6 +225,27 @@ describe('a door in an opening', () => {
     expect(blockRows(again, door)).toEqual(blockRows(m, door))
   })
 
+  it('a strip count he sets on a placed panel survives other edits; resizing the door resets it', () => {
+    // Placed at 16 × 22 the panel is glued from 3 strips. He sets 4 on its card: one update_board,
+    // which the screen sends through withNames, as it sends every edit.
+    const { m, ids, door, ffId, lower } = doorInLower()
+    const panel = panelOf(m, door).id
+    const four = { max_strip_width: 5.5, strips: 4 }
+    const hand = edit(m, withNames(m, [{ op: 'update_board', id: panel, patch: { glue_up: four } }], ids))
+    expect(panelOf(hand, door).glue_up).toEqual(four)
+
+    // Edits that leave the panel's size alone keep his 4: its thickness, the door's side, and nothing.
+    const thinner = edit(hand, withNames(hand, [{ op: 'set_number', name: 'panel_t', block: door, value: 0.5 }], ids))
+    expect(panelOf(thinner, door).glue_up).toEqual(four)
+    const right = edit(thinner, setHinged(thinner, ffId, lower, 'right'))
+    expect(panelOf(right, door).glue_up).toEqual(four)
+    expect(withNames(right, [], ids)).toEqual([])
+
+    // The cabinet 15″ wide: the door 13 × 22, its panel 8 1/2″, the 2 strips its size calls for.
+    const narrow = edit(right, withNames(right, [{ op: 'set_piece_size', size: [15, 34.5, 24] }], ids))
+    expect(panelOf(narrow, door).glue_up).toEqual({ max_strip_width: 5.5, strips: 2 })
+  })
+
   it('each door of a pair is glued for its own width', () => {
     // A pair in B18's 15″ opening: each door 7 15/16″ wide, its panel 3 7/16″, one board.
     const { m, ids, ffId, lower } = doorInLower()

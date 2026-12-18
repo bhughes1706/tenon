@@ -351,6 +351,30 @@ describe('the case', () => {
   })
 })
 
+describe("a divider not fixed to its section is refused in its block's words", () => {
+  // The divider a split makes, placed some other way: none at all (its add_board's place null).
+  const unfixed = (ops: Op[], name: string): Op[] =>
+    ops.map((o) => (o.op === 'add_board' && o.board.name === name ? { ...o, board: { ...o.board, place: null } } : o))
+
+  it("a face frame's mullion: \"The face frame's layout…\"", () => {
+    const c = cabinet(B18, 'ffword')
+    const ops = splitSection(c.m, c.ffId, faceFrameOf(c.m).root.id, 'mullions', 1, shop, c.ids)
+    expect(validateOps(ops, c.m).errors).toEqual([])
+    const errors = validateOps(unfixed(ops, 'Mullion'), c.m).errors
+    expect(errors).toContain("The face frame's layout puts Mullion in a section it isn't fixed to.")
+    expect(errors.join(' ')).not.toMatch(/door/)
+  })
+
+  it("a case's fixed shelf: \"The case's layout…\"", () => {
+    const w = cabinet(W3030, 'caseword')
+    const ops = splitSection(w.m, w.caseId, caseOf(w.m).root.id, 'rails', 1, shop, w.ids)
+    expect(validateOps(ops, w.m).errors).toEqual([])
+    const errors = validateOps(unfixed(ops, 'Shelf'), w.m).errors
+    expect(errors).toContain("The case's layout puts Shelf in a section it isn't fixed to.")
+    expect(errors.join(' ')).not.toMatch(/door/)
+  })
+})
+
 describe('setOpeningSize', () => {
   // DB18: three rails split B18's face frame, graduated 1″ a step from the top: 4 1/4, 5 1/4, 6 1/4
   // and 7 1/4 from the top (D4).

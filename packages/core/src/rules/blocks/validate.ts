@@ -31,13 +31,16 @@ const namedBoards = (block: Block): string[] => [...blockBoards(block), ...block
 
 // How a refusal names a block's record, and where Brian changes one of its parts: a door's layout
 // (a frame door or a slab), the face frame, the case, a drawer box.
-type Layout = { the: string; of: string; change: string }
-const DOOR: Layout = { the: "The door's layout", of: "the door's layout", change: 'pick it on the door and use Remove there' }
+// `whose` begins a sentence about its layout: "The face frame's layout puts …".
+type Layout = { the: string; of: string; whose: string; change: string }
+const DOOR: Layout = { the: "The door's layout", of: "the door's layout", whose: "The door's", change: 'pick it on the door and use Remove there' }
 function layoutOf(block: Block): Layout {
-  if (block.type === 'case') return { the: 'The case', of: 'the case', change: 'pick the case and change it there' }
-  if (block.type === 'drawer_box') return { the: 'The drawer box', of: 'the drawer box', change: 'pick the drawer and change it there' }
+  if (block.type === 'case') return { the: 'The case', of: 'the case', whose: "The case's", change: 'pick the case and change it there' }
+  if (block.type === 'drawer_box') {
+    return { the: 'The drawer box', of: 'the drawer box', whose: "The drawer box's", change: 'pick the drawer and change it there' }
+  }
   if (isFaceFrame(block)) {
-    return { the: 'The face frame', of: 'the face frame', change: 'pick the face frame and change it there' }
+    return { the: 'The face frame', of: 'the face frame', whose: "The face frame's", change: 'pick the face frame and change it there' }
   }
   return DOOR
 }
@@ -98,7 +101,7 @@ function problems(model: Model, was: Model): string[] {
   for (const [id, n] of uses) {
     if (n > 1 && boards.has(id)) out.push(`${usedBy.get(id)!.the} uses ${boards.get(id)!.name} in two places.`)
   }
-  for (const block of blocks) if (block.type === 'frame') anchorProblems(block, boards, uses, out)
+  for (const block of blocks) if (block.type === 'frame' || block.type === 'case') anchorProblems(block, boards, uses, out)
   out.push(...loopProblems(model))
   return [...new Set(out)]
 }
@@ -291,11 +294,12 @@ function fixedToSection(b: Board, split: Split, bounds: SectionBounds, block: st
   return across.rule === 'divide' && faces(across.from, across.to, acrossLo, acrossHi)
 }
 
-// Each divider of a frame block that isn't fixed to its own section (door design §5.1). A divider,
+// Each divider of a frame block (a door or a face frame) or of a case that isn't fixed to its own
+// section (door design §5.1), told in its block's words: "The face frame's layout puts …". A divider,
 // or a part bounding its section, that the piece lacks, that is a copy or that the layout uses
 // twice is told already, as is a block not well shaped (frame.ts wellShaped): its dividers are
 // checked once it is.
-function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map<string, number>, out: string[]): void {
+function anchorProblems(block: FrameBlock | CaseBlock, boards: Map<string, Board>, uses: Map<string, number>, out: string[]): void {
   if (!wellShaped(block.root)) return
   const told = (id: string): boolean => !boards.has(id) || !!boards.get(id)!.generated || (uses.get(id) ?? 0) > 1
   for (const { section, bounds } of sectionPlaces(block)) {
@@ -304,7 +308,7 @@ function anchorProblems(block: FrameBlock, boards: Map<string, Board>, uses: Map
       const b = boards.get(id)
       if (!b || told(id)) continue
       if (!fixedToSection(b, section.split, bounds, block.id)) {
-        out.push(`The door's layout puts ${b.name} in a section it isn't fixed to.`)
+        out.push(`${layoutOf(block).whose} layout puts ${b.name} in a section it isn't fixed to.`)
       }
     }
   }

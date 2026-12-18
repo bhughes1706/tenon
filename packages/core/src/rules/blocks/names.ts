@@ -242,7 +242,8 @@ function renames(after: Model, boxOf: BoxOf = boxesOf(after)): Op[] {
 }
 
 // A layout edit's batch, then the hinges it moves, adds or takes away (openingFill.ts hingeWork: new
-// ones take their ids from `ids`), the strips its placed fronts' panels are glued from (glueWork), the
+// ones take their ids from `ids`), the strips its placed fronts' new or resized panels are glued from
+// (glueWork, against `model`: a count chosen by hand stays until the panel's size changes), the
 // slide spacers and supports its drawers call for (drawer.ts drawerWork: new ones take their ids from
 // `ids`), the
 // renames and relabels it brings (nameOps, labelOps) and the stepped shoulders its glass calls for
@@ -255,7 +256,7 @@ export function withNames(model: Model, batch: Op[], ids: IdMaker = randomIds): 
   if (!settled) return batch
   const boxOf = boxesOf(settled) // the boxes of the blocks as the batch leaves them, worked out once
   const hinges = hingeWork(settled, boxOf, ids)
-  const glue = glueWork(settled, boxOf)
+  const glue = glueWork(settled, boxOf, { model, boxOf: boxesOf(model) }) // a count he chose stays until the panel's size changes
   const supports = drawerWork(settled, boxOf, ids)
   const glued = { ...settled, hardware: hinges.hardware, boards: glue.boards }
   const after = supports.length > 0 ? applyOps(glued, supports).model : glued
