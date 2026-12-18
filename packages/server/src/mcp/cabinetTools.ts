@@ -1,12 +1,12 @@
 // The connector's cabinet tools (build 2a, Task 16; cabinets design §5.11): read a cabinet, fill an
 // opening, set a fit, a door's side or its style, a drawer's slide, joints and front, the case's top,
-// back, base and joints, a case section's shelves and an opening's size; and edit or copy a Hardware
-// shelf entry. Each edit is a thin adapter, as the layout tools are (layoutTools.ts): the edit is a pure
-// function in @tenon/core (rules/blocks) that gives one batch of ordinary ops, and commitEdit
-// (lib/modelService.ts) runs it through the same pipeline as apply_model_ops, so every tool answers with
-// the same OpResult and a refused edit changes nothing. A tool that makes several edits (set_drawer,
-// set_case) builds each on the model the ones before it leave and commits them as one batch: one rev,
-// one undo step.
+// back, base and joints, a case section's shelves, an opening's size and the cabinet's wood (Task 18b);
+// and edit or copy a Hardware shelf entry. Each edit is a thin adapter, as the layout tools are
+// (layoutTools.ts): the edit is a pure function in @tenon/core (rules/blocks) that gives one batch of
+// ordinary ops, and commitEdit (lib/modelService.ts) runs it through the same pipeline as
+// apply_model_ops, so every tool answers with the same OpResult and a refused edit changes nothing. A
+// tool that makes several edits (set_drawer, set_case) builds each on the model the ones before it leave
+// and commits them as one batch: one rev, one undo step.
 //
 // Every refusal is in shop words: the tool's own, and the engine's with what names where it came from
 // taken off (core inWords), never an op's name or a rule's code. The descriptions are what Claude reads.
@@ -14,11 +14,13 @@ import { z } from 'zod'
 import type pino from 'pino'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import {
-  CaseJointSchema, DrawerBackJointSchema, DrawerFrontJointSchema, HardwareTypeSchema, ModelSchema, applyOps, blockById, childBlocks,
-  doorEntryRefusal, inWords, isFaceFrame, setCaseBack, setCaseBase, setCaseJoint, setCaseTop, setDoorStyle, setDrawerFront,
-  setDrawerJoint, setDrawerSlide, setFaceFrameJoint, setFit, setHinged, setOpeningFill, setOpeningSize, setShelves, validateOps,
+  CaseJointSchema, DrawerBackJointSchema, DrawerFrontJointSchema, HardwareTypeSchema, ModelSchema, applyOps, blockById, cabinetWoodOf,
+  childBlocks, doorEntryRefusal, inWords, isFaceFrame, lockedWoodNote, setCabinetWood, setCaseBack, setCaseBase, setCaseJoint,
+  setCaseTop, setDoorStyle, setDrawerFront, setDrawerJoint, setDrawerSlide, setFaceFrameJoint, setFit, setHinged, setOpeningFill,
+  setOpeningSize, setShelves, validateOps,
 } from '@tenon/core'
 import type { Fill, FrameBlock, HardwareType, IdMaker, Model, Op, OpeningChoice, RuleError, SectionPlace, ShopDefaults } from '@tenon/core'
+import { getDb } from '../db.js'
 import { cabinetSection, caseOf, getCabinet, type CabinetBlock } from '../lib/cabinetLayout.js'
 import { LibraryError, copyHardwareEntry, getLibraryItem, unknownItemMessage, updateHardwareEntry } from '../lib/library.js'
 import { commitEdit, loadModel, type EditBuild, type EditResult } from '../lib/modelService.js'
@@ -29,6 +31,7 @@ const NO_MODEL = 'model not found — use list_models for valid ids'
 const NO_SECTION = 'No opening or case section has that id. get_cabinet lists them.'
 const NO_DOOR = 'No door on the Doors shelf has that id. list_library with shelf "doors" lists them.'
 const NO_SLIDE = 'No slide on the Hardware shelf has that id. list_library with shelf "hardware" lists them.'
+const NO_FACE_FRAME = 'This piece has no face frame, so it has no cabinet wood to change: a door on its own changes wood part by part.'
 
 type Refusal = { refusal: string }
 const refuse = (refusal: string): Refusal => ({ refusal })
@@ -94,6 +97,17 @@ function slideFromShelf(id: string): { slide: HardwareType } | Refusal {
   return { slide: parsed.data }
 }
 
+// The species `id`, when it is a solid wood (the woods the cabinet's Wood select offers: a sheet good is
+// the case's stock, never its wood); else why not, naming the solid woods by name and id.
+function solidWood(id: string): Refusal | null {
+  const rows = getDb().prepare('SELECT id, common_name, kind FROM species ORDER BY common_name').all() as { id: string; common_name: string; kind: string }[]
+  const woods = rows.filter((r) => r.kind === 'solid').map((r) => `${r.common_name} (${r.id})`).join(', ')
+  const row = rows.find((r) => r.id === id)
+  if (!row) return refuse(`There is no wood with the id "${id}". The solid woods are ${woods}.`)
+  if (row.kind !== 'solid') return refuse(`${row.common_name} is a sheet good: the face frame, the doors and the fronts are solid wood. The solid woods are ${woods}.`)
+  return null
+}
+
 // ── One batch from several edits ─────────────────────────────────────────────
 
 export type Step = (model: Model) => Op[]
@@ -140,12 +154,16 @@ export function registerCabinetTools(server: McpServer, auditLog: pino.Logger): 
 
   // Runs one edit and answers with its OpResult, in shop words: ok:false is a valid, teaching answer to
   // read and correct from, not a tool error. The audit line follows the commit, so it records what
-  // happened: the tool's own arguments, and whether it committed.
-  const run = (tool: string, args: { model_id: string; expected_rev: number }, build: EditBuild) => {
+  // happened: the tool's own arguments, and whether it committed. `noteOf` adds what the edit has to
+  // say about the piece it leaves, when it was taken, after any note of its own.
+  const run = (tool: string, args: { model_id: string; expected_rev: number }, build: EditBuild, noteOf?: (model: Model) => string | null) => {
     const outcome = commitEdit(args.model_id, args.expected_rev, build)
     if (!outcome) return err(NO_MODEL)
     auditLog.info({ tool, ...args, ok: outcome.result.ok, rev: outcome.result.rev }, 'mcp mutating call')
-    return { content: [text(told(outcome.result))] }
+    const now = outcome.result.ok && noteOf ? loadModel(args.model_id) : null
+    const said = now && noteOf ? noteOf(now) : null
+    const result = said ? { ...outcome.result, note: [outcome.result.note, said].filter(Boolean).join(' ') } : outcome.result
+    return { content: [text(told(result))] }
   }
 
   // ── get_cabinet ───────────────────────────────────────────────────────────
@@ -165,7 +183,8 @@ export function registerCabinetTools(server: McpServer, auditLog: pino.Logger): 
       '(the face frame\'s middle rails and mullions, the case\'s fixed shelves and partitions). The cabinet tools take ' +
       'these section ids, and so do the layout tools (split_section, set_split_count, set_split_spacing, ' +
       'set_divider_position and the rest), which split a face frame or a case interior as they split a door; ' +
-      'get_door_layout reads each door\'s own panels. The rev here is the expected_rev the edits want.',
+      'get_door_layout reads each door\'s own panels. wood is the cabinet\'s wood, the species id of its face frame, doors ' +
+      'and fronts (set_cabinet_wood changes it). The rev here is the expected_rev the edits want.',
     inputSchema: { model_id: z.string() },
   }, async ({ model_id }) => {
     const m = loadModel(model_id)
@@ -379,6 +398,21 @@ export function registerCabinetTools(server: McpServer, auditLog: pino.Logger): 
       }
       return setOpeningSize(m, at.block.id, args.section_id, args.size_in, shop, ids)
     })))
+
+  // ── set_cabinet_wood ──────────────────────────────────────────────────────
+  server.registerTool('set_cabinet_wood', {
+    description:
+      'Change the cabinet\'s wood: species_id is a solid wood\'s id (spc_…). The face frame, the doors and the drawer and ' +
+      'fixed fronts take it, and so do the slide supports, spacers and wooden runners. Glass keeps its own, and the ' +
+      'case\'s sheet goods and the drawer boxes keep their own stock. A locked part keeps its wood, and the answer\'s ' +
+      'note names it. Doors and fronts made later take the new wood. One step (one undo). Does nothing if it is that ' +
+      'wood already. get_cabinet\'s wood is the wood it is now. Refused, in words, for an id that isn\'t a solid wood ' +
+      '(the refusal lists them), or a piece with no face frame.',
+    inputSchema: { ...model, species_id: z.string().describe('A solid wood\'s species id, like "spc_white_oak"') },
+  }, async (args) => run('set_cabinet_wood', args, (m, _shop, ids) => {
+    if (cabinetWoodOf(m) === null) return refuse(NO_FACE_FRAME)
+    return solidWood(args.species_id) ?? setCabinetWood(m, args.species_id, ids)
+  }, lockedWoodNote))
 
   // ── Hardware entries ──────────────────────────────────────────────────────
   // Thin adapters over lib/library.ts, the same service the Hardware page's routes use.

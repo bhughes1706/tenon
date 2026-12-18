@@ -103,9 +103,9 @@ describe('the first line of each card', () => {
     const { m, ff, caseId, door, box } = b18()
     await open(m)
 
-    // Nothing picked: the cabinet, its name and its overall size.
+    // Nothing picked: the cabinet, its name and its overall size, and its wood (Task 18b).
     expect(title()).toBe(m.name)
-    expect(subs()).toEqual(['18″ × 34 1/2″ × 24″'])
+    expect(subs()).toEqual(['18″ × 34 1/2″ × 24″', 'The face frame, the doors and the fronts. The case and the drawer boxes keep their own stock.'])
     expect(places()).toContain('Pick a part, an opening or the case.')
 
     // The door's left stile is the one it hangs on: the engine names it "Hinge stile".

@@ -19,13 +19,12 @@
 //   - an opening: OpeningCard;
 //   - a piece of hardware on a door: its card, measured from that door; on a part of no door (the case,
 //     a drawer box), its facts and its block, with no distances and nothing to move it by;
-//   - nothing: the cabinet, its name and its overall size.
+//   - nothing: the cabinet, its name and its overall size, and its wood (Task 18b: Wood.tsx CabinetWood),
+//     which the face frame's card has too.
 
 import { blockById, holderOf, isFaceFrame, sectionPlaces } from '@tenon/core'
 import type { Board, Model } from '@tenon/core'
-import { Select } from '../../ui/kit.js'
 import { useModelStore } from '../../lib/modelStore.js'
-import { useSpecies } from '../../lib/speciesApi.js'
 import type { Cabinet } from '../model/cabinet.js'
 import { lower, sentence } from '../model/cutView.js'
 import { closeUpRail, groupOf } from '../model/door.js'
@@ -51,6 +50,7 @@ import { pickBlock, pickOpening, unpick } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
 import { useDesignerData, woodOf } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
+import { CabinetWood, WoodSelect } from './Wood.js'
 
 const HINT = 'Click a part on the drawing, or a row below, to see its sizes and choices.'
 const CABINET_HINT = 'Pick a part, an opening or the case.'
@@ -85,27 +85,8 @@ const inCabinet = (door: Door): boolean => (door.block.parent ?? null) !== null
 
 // The door's wood: a select of the solid woods.
 function Wood({ data, door }: { data: DesignerData; door: Door }) {
-  const species = useSpecies()
   const edit = useDoorEdit()
-  const solid = species.filter((s) => s.kind === 'solid')
-  return (
-    <>
-      <h3 className="ch">Wood</h3>
-      <Select
-        aria-label="Wood"
-        value={door.species}
-        style={{ minWidth: 220, height: 34, background: 'var(--dz-white)', color: 'var(--dz-text)', border: '1px solid var(--dz-ring)', borderRadius: 8 }}
-        onChange={(e) => edit((m) => speciesOps(m, e.target.value))}
-      >
-        {!solid.some((s) => s.id === door.species) && <option value={door.species}>{woodOf(data, door.species)}</option>}
-        {solid.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.common_name}
-          </option>
-        ))}
-      </Select>
-    </>
-  )
+  return <WoodSelect data={data} value={door.species} onPick={(species) => edit((m) => speciesOps(m, species))} />
 }
 
 // Where a part sits on the door, in the digest's words. A middle rail is one of the rails evenly
@@ -239,14 +220,15 @@ function BoardCard({ data, model, cabinet, board, readOnly }: { data: DesignerDa
   )
 }
 
-// The cabinet with nothing picked: its name and its overall size.
-function WholeCabinet({ model }: { model: Model }) {
+// The cabinet with nothing picked: its name and its overall size, and its wood to choose.
+function WholeCabinet({ data, model, readOnly }: { data: DesignerData; model: Model; readOnly: boolean }) {
   const size = model.piece?.size
   return (
     <section className="card">
       <BlockLine title={model.name} />
       {size && <p className="sub">{size.map((v) => inT(v)).join(' × ')}</p>}
       <p className="place">{CABINET_HINT}</p>
+      {!readOnly && <CabinetWood data={data} model={model} />}
     </section>
   )
 }
@@ -275,13 +257,13 @@ function CabinetCard({ data, model, cabinet, readOnly }: { data: DesignerData; m
     if (block?.type === 'case') return <CaseCard model={model} cabinet={cabinet} readOnly={readOnly} />
     const drawer = block?.type === 'drawer_box' || holderOf(model, pick.block)?.section.fill?.kind === 'drawer'
     if (block && drawer) return <DrawerCard model={model} result={data.result} cabinet={cabinet} blockId={block.id} readOnly={readOnly} />
-    if (block && door && isFaceFrame(block)) return <FaceFrameCard model={model} cabinet={cabinet} door={door} readOnly={readOnly} />
+    if (block && door && isFaceFrame(block)) return <FaceFrameCard data={data} model={model} cabinet={cabinet} door={door} readOnly={readOnly} />
     if (door) return <DoorCard data={data} model={model} door={door} cabinet={cabinet} readOnly={readOnly} />
   }
   if (pick && 'opening' in pick) {
     return <OpeningCard model={model} cabinet={cabinet} block={pick.opening.block} section={pick.opening.section} readOnly={readOnly} />
   }
-  return <WholeCabinet model={model} />
+  return <WholeCabinet data={data} model={model} readOnly={readOnly} />
 }
 
 export function Card({ readOnly }: { readOnly: boolean }) {

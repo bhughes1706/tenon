@@ -13,8 +13,8 @@ import { handleMcpRequest } from './server.js'
 import { inOneBatch } from './cabinetTools.js'
 import { getHowIBuild, setHowIBuild } from '../lib/howIBuild.js'
 import {
-  HardwareTypeSchema, applyOps, invertOps, isDoorBlock, randomIds, setCaseBack, setCaseBase, setCaseJoint, setCaseTop, setDrawerFront,
-  setDrawerJoint, setDrawerSlide, setFaceFrameJoint, validateOps,
+  HardwareTypeSchema, applyOps, blockBoards, invertOps, isDoorBlock, isFaceFrame, randomIds, setCabinetWood, setCaseBack, setCaseBase,
+  setCaseJoint, setCaseTop, setDrawerFront, setDrawerJoint, setDrawerSlide, setFaceFrameJoint, validateOps,
 } from '@tenon/core'
 import type { Model } from '@tenon/core'
 
@@ -93,6 +93,7 @@ type Cabinet = {
   blocks: BlockOut[]
   openings: Opening[]
   splits: { section_id: string; block_id: string; part_of: string; where: string; dir: string; dividers: { divider_id: string; name: string | null }[]; sections: string[] }[]
+  wood: string | null
   note?: string
 }
 
@@ -662,5 +663,96 @@ describe('hardware entries through the connector', () => {
     const door = await tool('copy_hardware_entry', { library_id: doorItem('Slab door'), name: 'x' })
     expect(door.isError).toBe(true)
     expect(door.body.error).toBe('Only a hardware entry can be copied.')
+  })
+})
+
+// ── The cabinet's wood (Task 18b) ────────────────────────────────────────────
+
+describe("the cabinet's wood through the connector", () => {
+  // A board of the model by id.
+  const boardOf = (m: Model, id: string) => m.boards.find((b) => b.id === id)!
+  const OAK = 'spc_white_oak'
+
+  it('set_cabinet_wood re-woods the cabinet, and get_cabinet reads wood', async () => {
+    const { result } = await rpc('tools/list', {})
+    const listed = result.tools.find((t: { name: string }) => t.name === 'set_cabinet_wood')
+    expect(Object.keys(listed.inputSchema.properties).sort()).toEqual(['expected_rev', 'model_id', 'species_id'])
+
+    // B18 from the Cases shelf: the Shaker cabinet door's black cherry.
+    const id = b18()
+    const before = loadModel(id)!
+    expect((await cabinetOf(id)).wood).toBe('spc_black_cherry')
+
+    const set = await edit(id, 'set_cabinet_wood', { species_id: OAK })
+    expect(set.isError).toBe(false)
+    expect(set.body).toMatchObject({ ok: true, rev: 1, errors: [] })
+    expect(set.body.note).toBeUndefined()
+    expect((await cabinetOf(id)).wood).toBe(OAK)
+
+    // The face frame, the door and the drawer front are oak, and the slide spacers; the case and the
+    // drawer box keep their own stock.
+    const m = loadModel(id)!
+    const ff = m.blocks.find((b) => b.type === 'frame' && isFaceFrame(b))!
+    const fronts = m.blocks.filter((b) => isDoorBlock(b) && b.parent === ff.id)
+    expect(fronts).toHaveLength(2)
+    const box = m.blocks.find((b) => b.type === 'drawer_box')!
+    const theCase = m.blocks.find((b) => b.type === 'case')!
+    if (box.type !== 'drawer_box' || theCase.type !== 'case') throw new Error('expected a drawer box and a case')
+    for (const part of [...blockBoards(ff), ...fronts.flatMap(blockBoards), ...box.parts.spacers]) expect(boardOf(m, part).species, boardOf(m, part).name).toBe(OAK)
+    for (const part of [box.parts.side_l, box.parts.bottom, theCase.parts.side_l, theCase.parts.back!, ...theCase.parts.base]) {
+      expect(boardOf(m, part).species, boardOf(m, part).name).toBe(boardOf(before, part).species)
+      expect(boardOf(m, part).species, boardOf(m, part).name).not.toBe(OAK)
+    }
+
+    // One step: its batch, inverted, gives back the cabinet as it was.
+    const ops = setCabinetWood(before, OAK, randomIds)
+    const checked = validateOps(ops, before)
+    expect(checked.ok).toBe(true)
+    const done = applyOps(before, checked.ops).model
+    expect(done.boards.map((b) => [b.id, b.species])).toEqual(m.boards.map((b) => [b.id, b.species]))
+    expect(applyOps(done, invertOps(checked.ops, before)).model.boards).toEqual(before.boards)
+
+    // Already that wood: nothing to change.
+    expect((await edit(id, 'set_cabinet_wood', { species_id: OAK })).body).toMatchObject({ ok: true, rev: 1, note: 'Nothing to change.' })
+  })
+
+  it('an unknown wood, a sheet good, or a piece with no face frame is told so in words', async () => {
+    const id = b18()
+    const unknown = await edit(id, 'set_cabinet_wood', { species_id: 'spc_unobtainium' })
+    expect(unknown.isError).toBe(false)
+    expect(unknown.body.ok).toBe(false)
+    expect(unknown.body.errors[0]).toContain('"spc_unobtainium"')
+    expect(unknown.body.errors[0]).toContain('White Oak (spc_white_oak)') // the solid woods, by name and id
+    expect(unknown.body.errors[0]).not.toContain('spc_bb_ply_34')
+    inShopWords(unknown.body)
+
+    const sheet = await edit(id, 'set_cabinet_wood', { species_id: 'spc_bb_ply_34' })
+    expect(sheet.body.ok).toBe(false)
+    expect(sheet.body.errors[0]).toMatch(/^Baltic Birch Ply 3\/4" is a sheet good/)
+    inShopWords(sheet.body)
+    expect(loadModel(id)!.rev).toBe(0)
+
+    const door = createModel('Door', null, doorItem('Shaker cabinet door')).row.id
+    const none = await edit(door, 'set_cabinet_wood', { species_id: OAK })
+    expect(none.body.ok).toBe(false)
+    expect(none.body.errors[0]).toContain('no face frame')
+    inShopWords(none.body)
+    expect(loadModel(door)!.rev).toBe(0)
+    expect((await cabinetOf(door)).wood).toBeNull()
+  })
+
+  it('a locked part keeps its wood, and the answer names it', async () => {
+    const id = b18()
+    const m = loadModel(id)!
+    const ff = m.blocks.find((b) => b.type === 'frame' && isFaceFrame(b))!
+    if (ff.type !== 'frame') throw new Error('expected a face frame')
+    const lock = await tool('apply_model_ops', { model_id: id, expected_rev: 0, ops: [{ op: 'update_board', id: ff.parts.rail_top, patch: { locked: true } }] })
+    expect(lock.body.ok).toBe(true)
+
+    const set = await edit(id, 'set_cabinet_wood', { species_id: OAK })
+    expect(set.body).toMatchObject({ ok: true, rev: 2, note: 'Locked, so it keeps its own wood: Top rail · Face frame.' })
+    const after = loadModel(id)!
+    expect(boardOf(after, ff.parts.rail_top).species).toBe('spc_black_cherry')
+    expect(boardOf(after, ff.parts.rail_bottom).species).toBe(OAK)
   })
 })

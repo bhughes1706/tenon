@@ -3,7 +3,8 @@
 // mortise and tenon, loose tenons or dowels), one edit and one undo step. A face frame's rail or
 // mullion has the same four on its card (RailCard, DividerCard: FaceFrameJoint), not a door rail's
 // five, and no close-up. The face frame is fixed to the case as How I build has it, which the card
-// says. Read-only (a phone): its size, its joint in words, and how it is fixed.
+// says. Its wood is the cabinet's, chosen here as on the cabinet's card (Task 18b: Wood.tsx). Read-only
+// (a phone): its size, its joint in words, and how it is fixed, and no wood to choose.
 
 import type { Model } from '@tenon/core'
 import type { Cabinet } from '../model/cabinet.js'
@@ -13,6 +14,8 @@ import { FACE_FRAME_JOINTS, faceFrameJoint, faceFrameJointOps } from '../model/d
 import { inT } from '../model/inches.js'
 import { BlockLine, Chips, stepUp, wordsOf } from './BlockLine.js'
 import { useBlockEdit, useBlockEditReady } from './useBlockEdit.js'
+import type { DesignerData } from './useDesignerData.js'
+import { CabinetWood } from './Wood.js'
 
 export const FIXED_NOTE = 'Fixed to the case with glue and pocket screws from inside the case.'
 
@@ -39,7 +42,7 @@ export function FaceFrameJoint({ model, door, readOnly }: { model: Model; door: 
   )
 }
 
-export function FaceFrameCard({ model, cabinet, door, readOnly }: { model: Model; cabinet: Cabinet; door: Door; readOnly: boolean }) {
+export function FaceFrameCard({ data, model, cabinet, door, readOnly }: { data: DesignerData; model: Model; cabinet: Cabinet; door: Door; readOnly: boolean }) {
   const id = door.block.id
   const [w, h, t] = door.size
   return (
@@ -48,6 +51,7 @@ export function FaceFrameCard({ model, cabinet, door, readOnly }: { model: Model
       <p className="sub">{`${inT(w)} × ${inT(h)} × ${inT(t)}`}</p>
       <FaceFrameJoint model={model} door={door} readOnly={readOnly} />
       <p className="place">{FIXED_NOTE}</p>
+      {!readOnly && <CabinetWood data={data} model={model} />}
     </section>
   )
 }

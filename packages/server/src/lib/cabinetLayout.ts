@@ -10,8 +10,8 @@
 // It also finds what a tool names (cabinetSection, caseOf), so the tools and the reading agree on
 // which blocks a cabinet's are.
 import {
-  blockWords, evaluateRules, faceFrameJointOf, fillBlocks, hingeNote, isDoorBlock, isFaceFrame, numbersOwnedBy, resolveOpenings,
-  sectionPlaces,
+  blockWords, cabinetWoodOf, evaluateRules, faceFrameJointOf, fillBlocks, hingeNote, isDoorBlock, isFaceFrame, numbersOwnedBy,
+  resolveOpenings, sectionPlaces,
 } from '@tenon/core'
 import type { Block, CaseBlock, Fill, FrameBlock, Model, SectionPlace } from '@tenon/core'
 
@@ -100,7 +100,8 @@ export type CabinetSplitOut = {
   sections: string[] // low first: bottom to top for rails, left to right for mullions
 }
 
-export type CabinetOut = { blocks: CabinetBlockOut[]; openings: CabinetOpeningOut[]; splits: CabinetSplitOut[] }
+// `wood`: the cabinet's wood, its face frame's left stile's species id (core's cabinetWoodOf); null with no face frame.
+export type CabinetOut = { blocks: CabinetBlockOut[]; openings: CabinetOpeningOut[]; splits: CabinetSplitOut[]; wood: string | null }
 
 const typeOf = (b: Block): CabinetBlockOut['type'] =>
   b.type === 'frame' ? (isDoorBlock(b) ? 'door' : 'face_frame') : b.type
@@ -136,11 +137,11 @@ function fillOut(fill: Fill): Omit<CabinetOpeningOut, 'section_id' | 'block_id' 
 }
 
 // The cabinet in `model` (a stored, evaluated model): its blocks, every one of the piece's when it has a
-// face frame or a case; the face frame's and the case's openings, each section that holds something; and
-// their splits. Empty lists for a piece with no cabinet.
+// face frame or a case; the face frame's and the case's openings, each section that holds something;
+// their splits; and its wood. Empty lists and no wood for a piece with no cabinet.
 export function getCabinet(model: Model): CabinetOut {
   const cabinet = cabinetBlocks(model)
-  if (cabinet.length === 0) return { blocks: [], openings: [], splits: [] }
+  if (cabinet.length === 0) return { blocks: [], openings: [], splits: [], wood: null }
   const { model: m, boxes } = evaluateRules(model)
   const rects = new Map(resolveOpenings(m, (id) => boxes[id]).openings.map((o) => [o.id, o]))
   const names = new Map(m.boards.map((b) => [b.id, b.name]))
@@ -194,5 +195,5 @@ export function getCabinet(model: Model): CabinetOut {
       })
     }
   }
-  return { blocks, openings, splits }
+  return { blocks, openings, splits, wood: cabinetWoodOf(m) }
 }
