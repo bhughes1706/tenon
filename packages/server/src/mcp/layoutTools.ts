@@ -17,7 +17,7 @@ import type { CaseBlock, FrameBlock, IdMaker, Model, Op, ShopDefaults } from '@t
 import { blockNaming, frameWithDivider, frameWithSection, getDoorLayout } from '../lib/doorLayout.js'
 import { HowIBuildError, getHowIBuild, setHowIBuild } from '../lib/howIBuild.js'
 import { commitEdit, loadModel, type EditBuild } from '../lib/modelService.js'
-import { err, text } from './reply.js'
+import { err, text, told } from './reply.js'
 
 const NO_MODEL = 'model not found — use list_models for valid ids'
 
@@ -58,14 +58,14 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
   const sectionId = z.string().describe('A section id (sec_…) from get_door_layout, or from get_cabinet for a cabinet\'s face frame or case')
   const dividerId = z.string().describe('A divider id (brd_…) from get_door_layout (or get_cabinet): a middle rail or a mullion')
 
-  // Runs one layout edit and answers with its OpResult: ok:false is a valid, teaching answer to read
-  // and correct from, not a tool error. The audit line follows the commit, so it records what happened:
-  // the tool's own arguments, and whether it committed.
+  // Runs one layout edit and answers with its OpResult, in shop words as the cabinet tools answer (told):
+  // ok:false is a valid, teaching answer to read and correct from, not a tool error. The audit line
+  // follows the commit, so it records what happened: the tool's own arguments, and whether it committed.
   const run = (tool: string, args: { model_id: string; expected_rev: number }, build: EditBuild) => {
     const outcome = commitEdit(args.model_id, args.expected_rev, build)
     if (!outcome) return err(NO_MODEL)
     auditLog.info({ tool, ...args, ok: outcome.result.ok, rev: outcome.result.rev }, 'mcp mutating call')
-    return { content: [text(outcome.result)] }
+    return { content: [text(told(outcome.result))] }
   }
 
   // ── get_door_layout ───────────────────────────────────────────────────────

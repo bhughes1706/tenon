@@ -19,13 +19,13 @@ import {
   setCaseTop, setDoorStyle, setDrawerFront, setDrawerJoint, setDrawerSlide, setFaceFrameJoint, setFit, setHinged, setOpeningFill,
   setOpeningSize, setShelves, validateOps,
 } from '@tenon/core'
-import type { Fill, FrameBlock, HardwareType, IdMaker, Model, Op, OpeningChoice, RuleError, SectionPlace, ShopDefaults } from '@tenon/core'
+import type { Fill, FrameBlock, HardwareType, IdMaker, Model, Op, OpeningChoice, SectionPlace, ShopDefaults } from '@tenon/core'
 import { getDb } from '../db.js'
 import { cabinetSection, caseOf, getCabinet, type CabinetBlock } from '../lib/cabinetLayout.js'
 import { LibraryError, copyHardwareEntry, getLibraryItem, unknownItemMessage, updateHardwareEntry } from '../lib/library.js'
-import { commitEdit, loadModel, type EditBuild, type EditResult } from '../lib/modelService.js'
+import { commitEdit, loadModel, type EditBuild } from '../lib/modelService.js'
 import { resolveSources } from '../lib/sources.js'
-import { err, text } from './reply.js'
+import { err, text, told } from './reply.js'
 
 const NO_MODEL = 'model not found — use list_models for valid ids'
 const NO_SECTION = 'No opening or case section has that id. get_cabinet lists them.'
@@ -128,20 +128,6 @@ export function inOneBatch(model: Model, steps: Step[]): Op[] | Refusal {
     ops.push(...made)
   }
   return ops
-}
-
-// ── The answer ───────────────────────────────────────────────────────────────
-
-type Told = Omit<EditResult, 'rule_errors'> & { rule_errors: Omit<RuleError, 'code'>[] }
-
-// The OpResult as a person reads it: the refusals in shop words (inWords: a rule's code and the place in
-// the batch taken off each, each said once), and the rules' standing refusals without their codes.
-function told(result: EditResult): Told {
-  return {
-    ...result,
-    errors: result.errors.length > 0 ? [inWords(result.errors)] : [],
-    rule_errors: result.rule_errors.map(({ code: _code, ...rest }) => rest),
-  }
 }
 
 export function registerCabinetTools(server: McpServer, auditLog: pino.Logger): void {

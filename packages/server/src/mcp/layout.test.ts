@@ -54,6 +54,14 @@ async function tool(name: string, args: Record<string, unknown>): Promise<{ isEr
   return { isError: message.result.isError === true, body }
 }
 
+// A refusal as a person reads it, the same words the cards show (core inWords, final review M15): no
+// rule's code, no place in a batch, and the rules' standing refusals without their codes.
+const inShopWords = (body: { errors: string[]; rule_errors: object[] }): void => {
+  expect(body.errors).toHaveLength(1)
+  expect(JSON.stringify(body.errors)).not.toMatch(/\bops\[|\bRULE_/)
+  for (const e of body.rule_errors) expect(e).not.toHaveProperty('code')
+}
+
 // ── A door to work on ────────────────────────────────────────────────────────
 
 // A fresh one-panel cabinet door, the Shaker starter: 15 × 30, stiles 2 1/4″.
@@ -244,6 +252,7 @@ describe('splitting through the connector', () => {
     expect(refused.body.ok).toBe(false)
     expect(refused.body.errors.length).toBeGreaterThan(0)
     expect(JSON.stringify(refused.body.errors)).not.toContain('NaN')
+    inShopWords(refused.body)
     const after = loadModel(id)!
     expect(after.rev).toBe(0)
     expect(after.boards).toEqual(before.boards)
@@ -454,6 +463,7 @@ describe('spacing a split through the connector', () => {
     expect(tooBig.body.ok).toBe(false)
     expect(tooBig.body.errors.length).toBeGreaterThan(0)
     expect(JSON.stringify(tooBig.body.errors)).not.toContain('NaN')
+    inShopWords(tooBig.body)
     // Two rails take two sizes: one size is not enough.
     const short = await edit(id, 'set_split_spacing', {
       section_id: root.section_id, spacing: { kind: 'openings', sizes: [6], from: 'min' },
