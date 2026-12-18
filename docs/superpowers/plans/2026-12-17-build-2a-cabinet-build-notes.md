@@ -669,4 +669,22 @@ Not fixed in this wave, each for a later build:
 
 The web suite prints only the three act() warnings above, all from before this wave.
 
-(The fix wave's re-review: to be added.)
+### The fix wave's re-review
+
+A scoped re-review of 7f9efbe..27d7ee3 found every finding addressed: C1, I1, I2, M8, M12, M19, the seeding hardening, M1 + M2, M3, M4, M7, M15, M18 and these notes. It found no new Critical or Important problem. Its own check drew the nine build-1 door starters at ten views with the old and new sort: 0 wrong pairs both times.
+
+After the fix wave, the controller checked the built app in a browser on scratch data:
+- B18, B36 and the drawer bank draw correctly at Corner, with the fronts shown and hidden.
+- A cabinet's depth reads "Depth".
+- Shelf names wrap.
+- How I build names the Hardware shelf's hinge and slide.
+
+Deferred from the re-review and the browser check:
+
+- **M8 over-refuses a Fixed front** while the library is unread. `setOpeningFill` reads `sources.hinge` for every fill that isn't a drawer (`openingFill.ts:286`), so the click-time gate (`useBlockEdit.ts:51-81`) says a fixed front takes a hinge.
+- **I1 with id-less create ops.** Ids are given at apply time (`apply.ts:48`, `:119`), so ops `withNames` adds that point at an id-less create in the same batch could name a different id. This needs a contrived batch.
+- **Seeding can still fail on one path.** `builtInSources(shop)` (`library.ts:480`) sits outside `seededDoc`'s try, so a How I build that refuses the built-in Shaker cabinet door would still fail seeding. This is from before the wave, and none of five extreme settings tried makes it throw.
+- **A stale comment** at `HowIBuildPage.tsx:633`: "null for the built-in one" is no longer true for the hinge and slide.
+- **The `apply_model_ops` audit line** records only the ops Claude sent, not the ones `withNames` adds. That fits its purpose.
+- **The Cases shelf's size lines** still run on from tile to tile ("…black cherry 36 × 34 1/2…"). The names wrap; the size line doesn't.
+
