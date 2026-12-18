@@ -15,7 +15,7 @@ import { jointScene } from '../drawing/jointScene.js'
 import type { JointMode } from '../drawing/jointScene.js'
 import { JOINT_PAD, DOOR_PAD, boundsOf, cam, corners, fitView, project } from '../drawing/projection.js'
 import type { Shape } from '../drawing/projection.js'
-import { SPECIES, SWING, change, starter } from './fixtures.js'
+import { SPECIES, SWING, cabinet, change, starter } from './fixtures.js'
 
 const MID = 'sec_three_panel_1' // the pocket door's root section: its split is the middle rails
 
@@ -707,5 +707,18 @@ describe('placeLabels', () => {
     const pr = fitView(shapes, c, STAGE, DOOR_PAD)
     const placed = placeLabels(doorDims(model, door, explain, null), shapes, c, pr, STAGE)
     expect(placed.map((p) => p.dim.key)).toEqual(['size.0', 'size.1'])
+  })
+})
+
+describe('doorDims: a cabinet (final review M3)', () => {
+  it("nothing picked: a cabinet's third size reads Depth, as the numbers column says it; a door's still reads Thickness", () => {
+    const r = evaluateRules(cabinet('base_drawer_door'))
+    expect(brief(doorDims(r.model, null, r.explain, null))).toEqual([
+      { title: 'Width', kind: 'yours', value: 18, key: 'size.0' },
+      { title: 'Height', kind: 'yours', value: 34.5, key: 'size.1' },
+      { title: 'Depth', kind: 'yours', value: 24, key: 'size.2' },
+    ])
+    const { model, explain, door } = read(three)
+    expect(doorDims(model, door, explain, null).map((d) => d.title)).toEqual(['Width', 'Height', 'Thickness'])
   })
 })

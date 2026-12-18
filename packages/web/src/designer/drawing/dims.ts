@@ -19,6 +19,7 @@
 
 import { findNumber, fitPanel, hardwareBox, localAxisAlong, scopeOfBoard, scopeOfJoint, worldAABB } from '@tenon/core'
 import type { Board, CutlistSpecies, Explain, ExplainTerm, Model, Op, Scope, Vec3 } from '@tenon/core'
+import { isCabinet } from '../model/cabinet.js'
 import { blockBoxOf, closeUpRail, groupOf, groupWord, panelBeside, partNoun } from '../model/door.js'
 import type { Door, DoorPart, DoorRail } from '../model/door.js'
 import { frac, r32 } from '../model/inches.js'
@@ -163,14 +164,15 @@ const dimOf = (id: string, a: Vec3, b: Vec3, off: Vec3, level: number, label: La
 // ── The whole door ──────────────────────────────────────────────────────────
 
 // The piece's three sizes: Width along the bottom front edge, Height up the left front edge,
-// Thickness at the bottom right. None on a model with no piece.
+// Thickness at the bottom right (a cabinet's Depth, front to back, as the numbers column says it).
+// None on a model with no piece.
 function pieceDims(model: Model): Dim[] {
   if (!model.piece) return []
   const [W, H, T] = model.piece.size
   return [
     dimOf('size.0', [0, 0, T], [W, 0, T], [0, -1, 0], 0, yours(W, 'Width', 'size.0')),
     dimOf('size.1', [0, 0, T], [0, H, T], [-1, 0, 0], 0, yours(H, 'Height', 'size.1')),
-    dimOf('size.2', [W, 0, 0], [W, 0, T], [1, 0, 0], 0, yours(T, 'Thickness', 'size.2')),
+    dimOf('size.2', [W, 0, 0], [W, 0, T], [1, 0, 0], 0, yours(T, isCabinet(model) ? 'Depth' : 'Thickness', 'size.2')),
   ]
 }
 
