@@ -9,13 +9,22 @@
 // gets the engine's rows as they come, named after their first board, with the engine's notes as
 // they stand.
 //
+// Its rows come from the engine's groups by block (core's CutlistResult.groups, build 2a Task 13):
+//   - a piece of one block, or of none (a door on its own, a few plain boards), is one group, shown with
+//     no heading: its rows as they always were, the door's written as a door's;
+//   - a cabinet's groups each have their heading (the engine's words: "Case", "Door, lower", "Door ×2"),
+//     their rows (a door's or a drawer front's written as a door's, the rest the engine's, named by every
+//     part each holds) and what the engine says of the block (its notes). Blocks the engine counts as
+//     alike are one group, its rows one block's.
+//
 // Glass is bought, not milled (door design §5.5): a pane's row is in the 'glass' group, after every
 // wood row (its stops are wood and sit with the rest), never merged with one, and counts no board
 // feet. Its thickness is said in the screen's inches ("1/8″ glass"), first among its notes.
 
 import { fitPanel, glassRabbetNote, glassRabbets, looseTenonKey, looseTenonSize, partNames, shoulderNote, shoulderSpans } from '@tenon/core'
 import type { Board, CutlistResult, CutlistRow, CutlistSpecies, FittedPanel, GlassRabbet, Model, ShoulderSpan } from '@tenon/core'
-import { groupOf, partNoun } from './door.js'
+import { groupedByBlock, groupTitle } from '../../lib/cutlist.js'
+import { blockBoxOf, groupOf, partNoun, readDoor } from './door.js'
 import type { Door, DoorRail, RailWhich } from './door.js'
 import { inT } from './inches.js'
 import { bandWidth, boardEnds, endNames, entriesInto, grooveOf, haunchDepth, isLooseRow, isMortised } from './joinery.js'
@@ -33,14 +42,29 @@ export interface CutRowView {
   warn: string | null
   boardIds: string[] // the boards the row holds, for lighting them
   group: 'wood' | 'glass' // glass rows come last, under their own heading, with no board feet
+  groupKey: string // the group it is in (CutView.groups' key); 'glass' for a pane
+}
+
+// One block's rows (a door, the case), as the engine groups them.
+export interface CutGroupView {
+  key: string // the engine's group key (a block's id; a case's base: its id and "~base"; "other")
+  title: string // its name, with " ×N" when the engine counts N alike ("Door ×2")
+  rows: CutRowView[]
+  notes: string[] // what the engine says of the block that the drawing doesn't show
 }
 
 export interface CutView {
   sub: string // the line under the heading: the wood and the stock
-  rows: CutRowView[]
+  rows: CutRowView[] // every row, in the screen's order: each group's, then the glass
+  groups: CutGroupView[] // the wood, by block; a piece of one block (a door on its own) has one, shown with no heading
   bfLine: string // "About 42 board feet of white oak, before waste." (at most one decimal: "About 27.8 …")
   swingLine: string
 }
+
+// A row before the screen knows which group shows it.
+type RowDraft = Omit<CutRowView, 'groupKey'>
+
+const GLASS = 'glass' // the engine's key for the panes' group
 
 const SHALLOW = 'PANEL_SHALLOW_IN_GROOVE' // the engine's warning for a panel that holds too little in its groove
 
@@ -63,8 +87,11 @@ interface Ctx {
   byId: Map<string, Board>
   spans: Map<string, ShoulderSpan> // core's: how long each tenoned board is between its shoulders, on each face
   rabbets: Map<string, GlassRabbet[]> // core's: the glass rabbets cut in each board
+  allNames: boolean // a plain row is named by every part it holds ("Left side / Right side"), not its first
 }
 
+// The cut list of a door on its own (`door`, read from the piece), or of any other piece: `door` null.
+// A cabinet's doors and drawer fronts are read here, one for each group (readDoor of the group's block).
 export function cutView(
   model: Model,
   door: Door | null,
@@ -72,19 +99,45 @@ export function cutView(
   species: Record<string, CutlistSpecies>,
   swing: number,
 ): CutView {
+  const byBlock = groupedByBlock(cut)
   const ctx: Ctx = {
     model,
     cut,
     species,
     swing,
     byId: new Map(model.boards.map((b) => [b.id, b])),
-    spans: door ? shoulderSpans(model) : new Map(),
-    rabbets: door ? glassRabbets(model) : new Map(),
+    spans: door || byBlock ? shoulderSpans(model) : new Map(),
+    rabbets: door || byBlock ? glassRabbets(model) : new Map(),
+    allNames: byBlock,
   }
-  const rows = door ? doorRows(ctx, door) : cut.rows.map((r) => plainRow(ctx, r))
+  const groups = cut.groups ?? []
+  const panes = groups.find((g) => g.key === GLASS)
+  const wood = groups.filter((g) => g !== panes)
+  const inGroup = (key: string) => (r: RowDraft): CutRowView => ({ ...r, groupKey: r.group === 'glass' ? GLASS : key })
+
+  let shown: CutGroupView[]
+  let glass: CutRowView[]
+  if (byBlock) {
+    // Each block's rows under its heading, keyed by its group so two groups' rows never share a key.
+    shown = wood.map((g) => {
+      const own = readDoor(model, g.key) // a door's or a drawer front's block; null for the case, the face frame and the rest
+      const drafts = own ? doorRows(ctx, own, g.rows) : g.rows.map((r) => plainRow(ctx, r))
+      return { key: g.key, title: groupTitle(g), rows: drafts.map((r) => inGroup(g.key)({ ...r, key: `${g.key}/${r.key}` })), notes: [...g.notes] }
+    })
+    glass = (panes?.rows ?? []).map((r) => inGroup(GLASS)(plainRow(ctx, r)))
+  } else {
+    // One block or none: one group, its rows written as they always were.
+    const all = [...wood.flatMap((g) => g.rows), ...(panes?.rows ?? [])]
+    const key = wood[0]?.key ?? 'piece'
+    const rows = (door ? doorRows(ctx, door, all) : all.map((r) => plainRow(ctx, r))).map(inGroup(key))
+    shown = [{ key, title: wood[0] ? groupTitle(wood[0]) : '', rows: rows.filter((r) => r.group === 'wood'), notes: wood.flatMap((g) => g.notes) }]
+    glass = rows.filter((r) => r.group === 'glass')
+  }
+  const rows = [...shown.flatMap((g) => g.rows), ...glass]
   return {
     sub: subLine(ctx, door, rows),
     rows,
+    groups: shown,
     bfLine: boardFeetLine(ctx),
     swingLine: `Panels allow for a ${swing}% seasonal swing in the wood's moisture. Change it in Settings.`,
   }
@@ -97,7 +150,7 @@ function woodName(ctx: Ctx, id: string): string {
   return ctx.species[id]?.common_name ?? ctx.cut.rows.find((r) => r.kind !== 'glass' && r.species === id)?.speciesName ?? id
 }
 
-function subLine(ctx: Ctx, door: Door | null, rows: CutRowView[]): string {
+function subLine(ctx: Ctx, door: Door | null, rows: RowDraft[]): string {
   if (door) {
     const wood = sentence(woodName(ctx, door.species))
     if (door.kind === 'slab') return `${wood}, ${inT(door.size[2])} thick.`
@@ -146,9 +199,10 @@ function shallowWarning(ctx: Ctx, boardIds: string[]): string | null {
 
 // ── Any model: the engine's rows, as they come ──────────────────────────────
 
-function plainRow(ctx: Ctx, row: CutlistRow): CutRowView {
+function plainRow(ctx: Ctx, row: CutlistRow): RowDraft {
   const first = row.boardIds[0]
-  const name = ctx.byId.get(first)?.name ?? first
+  const nameOf = (id: string): string => ctx.byId.get(id)?.name ?? id
+  const name = ctx.allNames ? rowNameOf(row.boardIds.map(nameOf)) : nameOf(first)
   const loose = isLooseRow(row)
   return {
     key: `${loose ? 'loose' : 'row'}:${first}`,
@@ -251,10 +305,12 @@ export function rowNameOf(names: string[]): string {
 const sameSize = (a: CutlistRow, b: CutlistRow): boolean =>
   a.finished.l === b.finished.l && a.finished.w === b.finished.w && a.finished.t === b.finished.t
 
-function doorRows(ctx: Ctx, door: Door): CutRowView[] {
+// `rows`: the engine's rows of the door (and, in a cabinet, of what is grouped with it: a drawer's box
+// with its front).
+function doorRows(ctx: Ctx, door: Door, rows: CutlistRow[]): RowDraft[] {
   const drafts: Draft[] = []
-  const plain: CutRowView[] = []
-  const names = partNames(ctx.model, door.block)
+  const plain: RowDraft[] = []
+  const names = partNames(ctx.model, door.block, blockBoxOf(ctx.model))
   const rowName = (ids: string[]): string => rowNameOf(ids.map((id) => names[id] ?? ctx.byId.get(id)?.name ?? id))
   // The engine's rows of one part of the door gather into one row as long as they are the same
   // size: it keeps apart boards it notes differently (a hinge mortise on one stile, say).
@@ -270,7 +326,7 @@ function doorRows(ctx: Ctx, door: Door): CutRowView[] {
     }
   }
 
-  for (const row of ctx.cut.rows) {
+  for (const row of rows) {
     const part = door.partById[row.boardIds[0]]
     const group = part ? groupOf(door, part.id) : null
     const board = row.boardIds[0] // the engine's row holds boards noted alike, so the first speaks for them
@@ -365,7 +421,7 @@ function looseNote(door: Door, ends: BoardEnd[], boardId: string): string {
 
 // `ids` are the row's boards in the door's order: a click on the row picks the first, and each
 // board's shaped-later note is written once, last.
-function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): CutRowView {
+function finish(ctx: Ctx, door: Door, d: Draft, name: string, ids: string[]): RowDraft {
   const base = { key: d.key, group: 'wood' as const, name, partId: ids[0], boardIds: d.boardIds, qty: d.qty, l: d.first.finished.l, w: d.first.finished.w, t: d.first.finished.t }
   const board = door.partById[d.boardIds[0]]?.board
   const shaped = [...new Set(ids.flatMap((id) => shapeNote(ctx.byId.get(id))))]

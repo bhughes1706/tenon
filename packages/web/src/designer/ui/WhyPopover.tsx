@@ -1,7 +1,9 @@
 // Where a white size comes from (digest §1.7, §2.5): the why on top of screenStore.why's stack, as
 // "[result] = tokens…" with captions. A white number with a why of its own opens it on top ("Back"
 // goes down one); a violet one closes the popover and types that number in the column. The whys
-// are model/why.ts's, from the engine's explain; nothing here works a number out.
+// are model/why.ts's, from the engine's explain; nothing here works a number out. What the tokens
+// can't add up to (a drawer box's depth: the longest slide that fits) the engine says in words, under
+// the equation.
 //
 // A violet number that has a rule says so under the equation (furniture design §5.5): "Follows: the
 // rule." while it does; "Yours. Its rule would give 3″: the rule." once typed over, with a link to
@@ -106,6 +108,7 @@ export function WhyPopover() {
           onDrill={(w) => set({ why: { ...why, stack: [...why.stack, w] } })}
         />
       </div>
+      {top.says && <p className="whysays">{top.says}</p>}
       {notes.map((n) => {
         const from = sourceLine(n.source)
         return (

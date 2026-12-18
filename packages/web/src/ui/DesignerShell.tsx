@@ -670,7 +670,7 @@ function CutlistPanel() {
         <button onClick={() => printCutlist(result, modelName, precision)} style={cutlistBtn}>Print</button>
       </div>
 
-      <CutlistTable rows={result.rows} precision={precision} />
+      <CutlistTable cut={result} precision={precision} />
 
       <div style={{ borderTop: '1px solid var(--border-strong)', paddingTop: 'var(--sp-2)' }}>
         <div style={{ fontWeight: 600, marginBottom: 2 }}>Materials</div>

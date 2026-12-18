@@ -129,6 +129,7 @@
 .dz .rulenote p{margin:0 0 2px}
 .dz .rulenote .rulehead{font-weight:600}
 .dz .rulenote .rulefrom{color:var(--dz-muted)}
+.dz .whysays{margin:10px 0 0;font-size:13px;max-width:380px}
 .dz .whyfoot{margin-top:10px;font-size:12px;color:var(--dz-muted);max-width:380px}
 .dz .refuse{position:absolute;top:60px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 28px));background:var(--dz-white);border-radius:10px;box-shadow:0 0 0 2px var(--dz-orange),0 12px 30px rgba(var(--dz-shade),.16);padding:12px 14px;display:flex;gap:12px;align-items:flex-start;z-index:7}
 .dz .rmsg{flex:1 1 auto;font-size:13.5px}
@@ -179,12 +180,18 @@
 @keyframes dz-flashA{0%{background:var(--dz-flash)}100%{background:transparent}}
 @keyframes dz-flashB{0%{background:var(--dz-flash)}100%{background:transparent}}
 .dz .t .glasshead th{padding-top:14px;font-size:12px;color:var(--dz-muted);font-weight:600;border-bottom:1px solid var(--dz-rule-head)}
+.dz .t .grouphead th{padding-top:14px;font-size:12.5px;color:var(--dz-text-2);font-weight:650;border-bottom:1px solid var(--dz-rule-head)}
+.dz .gnotes{margin:10px 0 0;padding-left:18px;font-size:12.5px;color:var(--dz-text-2);line-height:1.35}
+.dz .gnotes li{margin-top:3px}
+.dz .gnotes strong{font-weight:600}
+.dz .rowname{font-weight:600;font-size:14px}
 .dz .rowpick{border:0;background:none;padding:0;cursor:pointer;font-weight:600;font-size:14px;text-align:left}
 .dz .rowpick:hover{text-decoration:underline;text-underline-offset:2px}
 .dz .rnote{display:block;font-size:12px;color:var(--dz-muted);line-height:1.3;margin-top:2px}
 .dz .rwarn{display:block;font-size:12px;color:var(--dz-orange-text);line-height:1.3;margin-top:4px;font-weight:600}
 .dz .num{display:inline-flex;align-items:center;justify-content:flex-end}
 .dz .bf{margin-top:10px;font-size:13px;color:var(--dz-text-2)}
+.dz .hwcost{font-weight:600}
 .dz .hwt{margin-top:2px}
 .dz .empty{font-size:13px;color:var(--dz-muted)}
 .dz .fine{margin-top:16px;font-size:12px;color:var(--dz-muted)}

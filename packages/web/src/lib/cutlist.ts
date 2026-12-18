@@ -3,7 +3,7 @@
 // Here we only (a) adapt the cached species list + settings into CutlistOpts and (b)
 // serialize a result to CSV (§7.7). The on-screen table lives in DesignerShell's CutlistPanel.
 
-import { fmtFraction, SETTINGS_DEFAULTS, type CutlistOpts, type CutlistResult, type CutlistSpecies } from '@tenon/core'
+import { fmtFraction, SETTINGS_DEFAULTS, type CutlistGroup, type CutlistOpts, type CutlistResult, type CutlistSpecies } from '@tenon/core'
 import type { Species } from './speciesApi.js'
 import type { Settings } from './api.js'
 
@@ -33,6 +33,17 @@ type CutRow = CutlistResult['rows'][number]
 export function splitGlass(rows: CutRow[]): { wood: CutRow[]; glass: CutRow[] } {
   return { wood: rows.filter((r) => r.kind !== 'glass'), glass: rows.filter((r) => r.kind === 'glass') }
 }
+
+// Whether a cut list reads by block (cabinets design §5.8): the engine gives more than one block's group
+// (a cabinet: its case, base, face frame, doors and drawers). A piece of one block, a door on its own, or
+// of none reads as one list, as it always has.
+export const groupedByBlock = (cut: CutlistResult): boolean => (cut.groups ?? []).filter((g) => g.blocks.length > 0).length > 1
+
+// A group's heading: its name, and how many when the engine counts several alike ("Door ×2").
+export const groupTitle = (g: CutlistGroup): string => (g.count > 1 ? `${g.name} ×${g.count}` : g.name)
+
+// Dollars and cents, as the cut list's totals are written ("$30.00").
+export const money = (n: number): string => `$${n.toFixed(2)}`
 
 // What a row's Stock says: a sheet's "sheet", a pane's thickness ("1/8″ glass", with the inch mark
 // and as many fractions as the rest of the row's sizes), else the engine's board thickness ("4/4").

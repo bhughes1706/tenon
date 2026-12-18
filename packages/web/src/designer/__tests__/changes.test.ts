@@ -23,7 +23,7 @@ const withMids = (m: Model, count: number): Model => change(m, midRailsOps(m, co
 const changes = (before: Model, after: Model): string[] => describeChanges(rowsOf(before), rowsOf(after))
 
 const row = (key: string, name: string, qty: number, l: number, w: number, t: number): CutRowView => ({
-  key, name, partId: key, qty, l, w, t, notes: [], warn: null, boardIds: [], group: 'wood',
+  key, name, partId: key, qty, l, w, t, notes: [], warn: null, boardIds: [], group: 'wood', groupKey: 'piece',
 })
 
 describe('describeChanges: the door the screen changes', () => {
