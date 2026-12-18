@@ -11,7 +11,7 @@ import type { Model } from '@tenon/core'
 import { openDb, getDb, REQUIRED_MIGRATIONS } from '../db.js'
 import { convertDocs } from './convertDocs.js'
 import { deleteLibraryItem, listLibrary, seedStarterLibrary } from './library.js'
-import { getCutlist, loadCutlistOpts } from './modelService.js'
+import { createModel, getCutlist, loadCutlistOpts, loadModel } from './modelService.js'
 import { shelvedDoc } from './shelvedDoc.js'
 import { oldShelvedDoor, oldThreePanelDoor } from './testFixtures/oldThreePanelDoor.js'
 
@@ -693,6 +693,44 @@ describe('the starter library across a start', () => {
     expect(keys.sort()).toEqual(STARTER_HARDWARE.map((h) => h.key).filter((k) => k !== 'knob').sort())
     expect(listLibrary('cases')).toHaveLength(5)
     db.close()
+  })
+
+  it('a version 2 database keeps the key of an untouched starter door and loses the key of one saved over in build 1', () => {
+    // Build 1's save-over kept the item's starter_key and moved its updated_at (seeding gave every starter one
+    // moment for both). So a keyed door whose dates differ is his: a model started from it must copy what he
+    // saved, and not be rebuilt from How I build as a starter is.
+    const five = buildStarterPieces().find((p) => p.key === 'five_panel')!.doc
+    const saved = storedByBuild1(shelvedDoc(five, T1))
+    const data = databaseAtSeven((db) => {
+      libraryOfBuild1()(db)
+      db.prepare("UPDATE library_items SET doc = ?, updated_at = ? WHERE starter_key = 'slab'").run(text(saved), T1)
+    })
+    const db = openDb(data)
+    const { lines, log } = sayings()
+    expect(seedStarterLibrary(log)).toBe(9)
+
+    const keyed = doors().filter((i) => i.starter_key !== null).map((i) => i.starter_key)
+    expect(keyed).toEqual(KEYS.filter((k) => k !== 'slab')) // the other eight are untouched starters
+    const slab = doors().find((i) => i.name === 'Slab door')!
+    expect(slab.starter_key).toBeNull()
+    expect(lines).toEqual([`starter library: "Slab door" (${slab.id}) was saved over since it was made, so it is no longer a starter`])
+    expect(docOf(row(db, 'SELECT doc FROM library_items WHERE id = ?', slab.id))).toEqual(saved) // his document is as he saved it
+    expect(row(db, 'SELECT updated_at FROM library_items WHERE id = ?', slab.id).updated_at).toBe(T1)
+
+    // Started from, his door is copied as saved: the five-panel door under the slab door's name. The starter
+    // that was never saved over is built fresh, as before.
+    const made = loadModel(createModel('From his slab', null, slab.id).row.id)!
+    expect(made.blocks.map((b) => b.id)).toEqual(saved.blocks.map((b) => b.id))
+    expect(made.piece?.from).toEqual({ library_id: slab.id, name: 'Slab door' })
+    const untouched = doors().find((i) => i.starter_key === 'shaker')!
+    expect(createModel('From the shaker', null, untouched.id).row.name).toBe('From the shaker')
+
+    // Once: a start from version 3 touches no key.
+    db.close()
+    const again = openDb(data)
+    expect(seedStarterLibrary()).toBe(0)
+    expect(doors().filter((i) => i.starter_key !== null)).toHaveLength(8)
+    again.close()
   })
 
   it('a version 2 database leaves a door he saved under a starter’s name alone', () => {

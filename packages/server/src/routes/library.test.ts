@@ -7,7 +7,8 @@ import type { AddressInfo } from 'net'
 import type { Server } from 'http'
 import { openDb, getDb } from '../db.js'
 import { seedStarterLibrary, listLibrary } from '../lib/library.js'
-import { loadModel } from '../lib/modelService.js'
+import { setHowIBuild } from '../lib/howIBuild.js'
+import { listModels, loadModel } from '../lib/modelService.js'
 import libraryRouter from './library.js'
 import modelsRouter from './models.js'
 
@@ -259,6 +260,22 @@ describe('POST /api/library from a cabinet', () => {
     const over = await call('POST', '/library', { shelf: 'cases', name: 'My wall cabinet', model_id: id, replace_id: saved.body.id })
     expect(over.status).toBe(200)
     expect(over.body.id).toBe(saved.body.id)
+  })
+
+  it('a starter How I build makes impossible is a 400 in the engine’s words, and no model is made', async () => {
+    const lib = listLibrary('cases').find((i) => i.starter_key === 'drawer_bank')!
+    const models = listModels().length
+    setHowIBuild({ cases: { stock_t: 9 } }) // sides so thick the back has no room between them
+    try {
+      const r = await call('POST', '/models', { name: 'Impossible', job_id: JOB, from_library_id: lib.id })
+      expect(r.status).toBe(400)
+      expect(r.body.error).toMatch(/^"Drawer bank, four drawers" can't be built with How I build as it is: Back has no room between /)
+      expect(r.body.error).not.toMatch(/RULE_|Fix that step|core\/src/)
+      expect(listModels()).toHaveLength(models)
+    } finally {
+      getDb().prepare("DELETE FROM settings WHERE key = 'how_i_build'").run()
+    }
+    expect((await call('POST', '/models', { name: 'Possible', job_id: JOB, from_library_id: lib.id })).status).toBe(201)
   })
 
   it('starts a cabinet from the shelf as a model (the starter is built fresh)', async () => {

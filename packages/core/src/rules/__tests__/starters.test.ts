@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   SHOP_DEFAULTS,
   STARTER_HARDWARE,
+  StarterRefused,
   applyOps,
   blockBoards,
   blockRefusals,
@@ -444,6 +445,37 @@ describe('the starter cabinets', () => {
     expect(mine.len).toBe(2.5)
     const usual = tenon(buildStarter('three_panel', shop, sources).doc)
     expect(usual.len).toBe(3) // the pocket door's golden 3″: 0.6 of its 5″ stile
+  })
+
+  it('a starter How I build makes impossible to build is refused with the engine\'s reason, apart from the hint to the developer', () => {
+    const refusal = (build: () => unknown): StarterRefused => {
+      try {
+        build()
+      } catch (e) {
+        expect(e).toBeInstanceOf(StarterRefused)
+        return e as StarterRefused
+      }
+      throw new Error('the starter was built')
+    }
+    // Sides so thick the back has no room between them.
+    const thick = { ...shop, cases: { ...shop.cases, stock_t: 9 } }
+    const sides = refusal(() => buildStarter('drawer_bank', thick, sources))
+    expect(sides.starter).toBe('Drawer bank, four drawers')
+    expect(sides.reason).toContain('Back has no room between')
+    // A slide none of whose lengths fits the cabinet.
+    const long = { ...sources, slide: { ...sources.slide, slide: { ...sources.slide.slide!, lengths: [30] } } }
+    const slide = refusal(() => buildStarter('base_drawer_door', shop, long))
+    expect(slide.starter).toBe('Base cabinet, drawer over door')
+    expect(slide.reason).toContain('has no length that fits')
+    expect(slide.reason).toContain('the shortest is 30″')
+
+    for (const r of [sides, slide]) {
+      // The reason is the rules' own words: no code, no hint, no file.
+      expect(r.reason).not.toMatch(/RULE_|Fix that step|core\/src|\.ts/)
+      // The message keeps the hint for whoever is fixing the starter.
+      expect(r.message).toContain(`The starter "${r.starter}" can't be built: ${r.reason}`)
+      expect(r.message).toContain('Fix that step in core/src/rules/starters/cabinets.ts')
+    }
   })
 
   it('buildStarter gives what buildStarterPieces holds', () => {

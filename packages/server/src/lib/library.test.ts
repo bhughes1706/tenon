@@ -471,19 +471,36 @@ describe('starting a built-in starter', () => {
     expect(boxWidth(loadModel(createModel('From the saved-over one', null, mine.id).row.id)!)).toBe(14)
   })
 
-  it('falls back to the shelf’s own copy, and says so, when How I build makes the starter impossible', () => {
+  it('refuses a starter How I build makes impossible, in shop words naming it, and makes no model', () => {
+    // A copy of the side-mount slide that only comes 30" long: no length fits a 24"-deep cabinet.
+    const copy = copyHardwareEntry(hardwareId('slide_side_full'), 'Slide that is too long')!
+    const slide = (copy.doc as { slide: object }).slide
+    updateHardwareEntry(copy.id, { slide: { ...slide, lengths: [30] } })
+    setHowIBuild({ drawers: { slide: copy.id } })
+    const models = listModels().length
     const say = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      // A back as thick as the case is wide: no cabinet can be built from it.
-      getDb().prepare("INSERT INTO settings (key, value) VALUES ('how_i_build', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-        .run(JSON.stringify({ cases: { stock_t: 9 } }))
-      const { row } = createModel('Impossible', null, caseId('Base cabinet, drawer over door'))
-      expect(loadModel(row.id)!.blocks.some((b) => b.type === 'case')).toBe(true)
-      expect(say).toHaveBeenCalledTimes(1)
-      expect(String(say.mock.calls[0][0])).toContain('base_drawer_door')
+      let refused: unknown
+      try {
+        createModel('Impossible bank', JOB, caseId('Drawer bank, four drawers'))
+      } catch (e) {
+        refused = e
+      }
+      expect(refused).toBeInstanceOf(LibraryError)
+      const { status, message } = refused as LibraryError
+      expect(status).toBe(400)
+      expect(message).toMatch(/^"Drawer bank, four drawers" can't be built with How I build as it is: /)
+      expect(message).toContain('has no length that fits')
+      expect(message).toContain('the shortest is 30″')
+      expect(message).not.toMatch(/RULE_|Fix that step|core\/src|\.ts\b/) // the engine's words, not a code or a hint to a developer
+      expect(listModels()).toHaveLength(models) // nothing was made
+      expect(say).not.toHaveBeenCalled() // and it is the person who is told, not only the log
     } finally {
       say.mockRestore()
     }
+    // A starter with no drawer is not touched by a slide: it starts as usual under the same settings.
+    const wall = createModel('A wall cabinet is fine', JOB, caseId('Wall cabinet, a pair and two shelves')).row
+    expect(loadModel(wall.id)!.blocks.some((b) => b.type === 'case')).toBe(true)
   })
 })
 

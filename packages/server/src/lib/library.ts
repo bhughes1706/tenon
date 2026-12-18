@@ -14,13 +14,13 @@
 // This file must not import modelService.ts (which imports it); it reads the models table itself.
 import { getDb } from '../db.js'
 import {
-  ModelSchema, HardwareTypeSchema, evaluateRules, buildStarter, buildStarterPieces, blockById, extractDoor, isDoorBlock,
-  makeLibraryId, makeModelId, oldStarters, upgradeDoc, STARTER_HARDWARE,
+  ModelSchema, HardwareTypeSchema, StarterRefused, evaluateRules, buildStarter, buildStarterPieces, blockById, extractDoor,
+  isDoorBlock, makeLibraryId, makeModelId, oldStarters, upgradeDoc, STARTER_HARDWARE,
 } from '@tenon/core'
 import type { Model, HardwareType } from '@tenon/core'
 import { getHowIBuild } from './howIBuild.js'
 import { LibraryError } from './libraryError.js'
-import { issuesOf, shelvedDoc } from './shelvedDoc.js'
+import { RulesRefuseShelving, issuesOf, shelvedDoc } from './shelvedDoc.js'
 import { resolveSources } from './sources.js'
 
 // The error and the shelved form live in files of their own, which don't touch the database, so
@@ -395,6 +395,9 @@ function startersVersion(): number {
 //      any way, or one that can't be read, is never deleted on its name (Task 12, R33 and R33b).
 //      What doesn't match stays, with no starter_key. Each one deleted, and each old-named row kept
 //      and why, is logged with its id and name once the transaction has committed;
+//   1b. (version 2 only) clears the starter_key of a Doors item whose updated_at is not its created_at: build
+//      1's save-over kept the key, so one he saved over would be rebuilt from How I build, ignoring his
+//      document. It is logged as the others are;
 //   2. adds each of the nine doors (below version 2 only) and each of the five cabinets whose key
 //      isn't on its shelf yet, with its starter_key;
 //   3. gives each hardware item with the name of a starter and no key that starter's key (in the
@@ -433,6 +436,20 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
         } else {
           said.push(`starter library: kept "${c.name}" (${c.id}): ${why}`)
         }
+      }
+    }
+
+    // A starter door he has saved over in build 1 kept its key (build 1's save-over did not clear it), and
+    // would be rebuilt from How I build, ignoring what he saved. Seeding gave every starter one moment for
+    // created_at and updated_at, and saving over moves updated_at: so a keyed door whose dates differ is
+    // his, and loses the key. (A starter he only renamed loses it too, and is then copied as stored.)
+    if (from === 2) {
+      const saved = db
+        .prepare("SELECT id, name FROM library_items WHERE shelf = 'doors' AND starter_key IS NOT NULL AND updated_at IS NOT created_at ORDER BY created_at, rowid")
+        .all() as { id: string; name: string }[]
+      for (const { id, name } of saved) {
+        db.prepare('UPDATE library_items SET starter_key = NULL WHERE id = ?').run(id)
+        said.push(`starter library: "${name}" (${id}) was saved over since it was made, so it is no longer a starter`)
       }
     }
 
@@ -477,17 +494,21 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
 
 // A built-in starter (an item with a starter_key on the Doors or Cases shelf) as it is built now, from How
 // I build and the door, hinge and slide it names (resolveSources), in the form a shelf keeps it. Null for
-// any other item, and, with a line in the log, for a starter that How I build as it is now makes
-// impossible to build (a shop's figure no cabinet can be made with): then the item's own copy, built
-// when it was seeded, is what a model starts from.
+// any other item. A starter that How I build as it is makes impossible to build (a slide none of whose
+// lengths fits, a stock too thick for the case), or that the rules refuse once built, is refused with a
+// 400 in the engine's own words, so the person is told and no piece is made. Anything else that goes
+// wrong is a fault, and is let through.
 function freshStarter(item: LibraryItem, now: string): Model | null {
   if (item.starter_key === null || (item.shelf !== 'doors' && item.shelf !== 'cases')) return null
   const shop = getHowIBuild()
+  const cannot = (starter: string, reason: string) =>
+    new LibraryError(`"${starter}" can't be built with How I build as it is: ${reason}`)
   try {
     return shelvedDoc(buildStarter(item.starter_key, shop, resolveSources(shop)).doc, now)
   } catch (e) {
-    console.error(`library: the starter "${item.starter_key}" can't be built from How I build as it is (${(e as Error).message}), so a copy of the shelf's own is used.`)
-    return null
+    if (e instanceof StarterRefused) throw cannot(e.starter, e.reason)
+    if (e instanceof RulesRefuseShelving) throw cannot(e.piece, e.rules.join(' '))
+    throw e
   }
 }
 

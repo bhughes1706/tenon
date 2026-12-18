@@ -30,13 +30,35 @@ export type Build = {
 // (named when one is refused), and the builder that makes it.
 export type StarterSpec = { key: string; id: string; name: string; file: string; build: (b: Build) => void }
 
+// A starter that can't be built: the name of the starter, and `reason`, what refused it in the engine's own
+// words (a sentence, with no code and no hint). The message adds the hint to a developer, which the person
+// who started a piece from the starter is never shown: the server tells them `starter` and `reason`.
+export class StarterRefused extends Error {
+  constructor(
+    readonly starter: string,
+    readonly reason: string,
+    file: string,
+  ) {
+    super(`The starter "${starter}" can't be built: ${reason} Fix that step in core/src/rules/starters/${file}.`)
+    this.name = 'StarterRefused'
+  }
+}
+
+// The engine's refusals as sentences: each rule's code (`RULE_NO_LENGTH_FITS: `) taken off its message.
+const inWords = (errors: string[]): string =>
+  errors
+    .map((e) => e.replace(/^RULE_[A-Z_]+: /, ''))
+    .map((e) => (/[.!?]$/.test(e) ? e : `${e}.`))
+    .join(' ')
+
 // The starter as a model document (at the current doc_version, evaluated, with its block), made fresh
-// from `shop`. Throws, naming the starter and what refused it, if any edit is refused: the tests
-// (rules/__tests__/starters.test.ts) prove none is.
+// from `shop`. Throws a StarterRefused, naming the starter and what refused it, if any edit is refused: the
+// tests (rules/__tests__/starters.test.ts) prove none is under the defaults, but How I build can make one
+// impossible (a figure no cabinet can be made with).
 export function runStarter({ key, id, name, file, build }: StarterSpec, shop: ShopDefaults): Model {
   let model = makeEmptyModel(id, name)
-  const refuse = (why: string): never => {
-    throw new Error(`The starter "${name}" can't be built: ${why}. Fix that step in core/src/rules/starters/${file}.`)
+  const refuse = (reason: string): never => {
+    throw new StarterRefused(name, reason, file)
   }
   build({
     shop,
@@ -45,12 +67,12 @@ export function runStarter({ key, id, name, file, build }: StarterSpec, shop: Sh
       return model
     },
     get frame() {
-      return frameBlock(model) ?? refuse('it has no frame to edit yet')
+      return frameBlock(model) ?? refuse('it has no frame to edit yet.')
     },
     apply(ops) {
-      if (ops.length === 0) refuse('an edit gave no ops, so it did nothing')
+      if (ops.length === 0) refuse('one of its steps changed nothing.')
       const checked = validateOps(ops, model)
-      if (!checked.ok) refuse(`an edit was refused — ${checked.errors.join('; ')}`)
+      if (!checked.ok) refuse(inWords(checked.errors))
       model = applyOps(model, checked.ops).model
     },
   })

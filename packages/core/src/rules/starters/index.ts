@@ -17,6 +17,7 @@ import { twoSide, fourPanel, fivePanel, sixPanel, twoOverOne, glassOverPanel } f
 
 export { STARTER_HARDWARE } from './hardware.js'
 export type { Build } from './build.js'
+export { StarterRefused } from './build.js'
 
 export type StarterPiece = { shelf: 'doors' | 'cases'; key: string; name: string; doc: Model }
 
