@@ -280,11 +280,10 @@ export function haunchRefusal(model: Model, door: Door, which: 'top' | 'bottom',
 
 // ── Wood, panels and notes ──────────────────────────────────────────────────
 
-// The door's wood: every board of the door (`door`'s parts: for a door on its own, every board the
-// model holds; for a door in a cabinet, its own), else every board the model holds, but the rules
-// copies and mirrors, which follow their sources.
-export function speciesOps(model: Model, species: string, door?: Door): Op[] {
-  return (door ? door.parts.map((p) => p.board) : model.boards)
+// The door's wood: every board the model holds, but the rules copies and mirrors, which follow
+// their sources.
+export function speciesOps(model: Model, species: string): Op[] {
+  return model.boards
     .filter((b) => !b.generated && b.place?.kind !== 'mirror' && b.species !== species)
     .map((b) => ({ op: 'update_board', id: b.id, patch: { species } }))
 }

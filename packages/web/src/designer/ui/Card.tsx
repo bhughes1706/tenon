@@ -63,8 +63,7 @@ function Head({ title, link, onLink = unpick }: { title: string; link?: string; 
 // Whether a door sits in another block (a cabinet's face frame): then it is not the whole piece.
 const inCabinet = (door: Door): boolean => (door.block.parent ?? null) !== null
 
-// The door's wood: a select of the solid woods. It changes the door's own boards (a cabinet door's
-// alone).
+// The door's wood: a select of the solid woods.
 function Wood({ data, door }: { data: DesignerData; door: Door }) {
   const species = useSpecies()
   const edit = useDoorEdit()
@@ -76,7 +75,7 @@ function Wood({ data, door }: { data: DesignerData; door: Door }) {
         aria-label="Wood"
         value={door.species}
         style={{ minWidth: 220, height: 34, background: 'var(--dz-white)', color: 'var(--dz-text)', border: '1px solid var(--dz-ring)', borderRadius: 8 }}
-        onChange={(e) => edit((m, d) => speciesOps(m, e.target.value, d))}
+        onChange={(e) => edit((m) => speciesOps(m, e.target.value))}
       >
         {!solid.some((s) => s.id === door.species) && <option value={door.species}>{woodOf(data, door.species)}</option>}
         {solid.map((s) => (
@@ -149,7 +148,8 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
 }
 
 // The whole door: its size and wood, where it started, and the wood to choose. A door in a cabinet is
-// named by its block's words, and started from nothing of its own.
+// named by its block's words, started from nothing of its own, and has no wood to choose: it takes the
+// cabinet's, as the face frame and the other fronts do.
 function DoorCard({ data, model, door, readOnly }: { data: DesignerData; model: Model; door: Door; readOnly: boolean }) {
   const [w, h, t] = door.size
   const from = inCabinet(door) ? undefined : model.piece?.from?.name
@@ -161,7 +161,7 @@ function DoorCard({ data, model, door, readOnly }: { data: DesignerData; model: 
       {!readOnly && (
         <>
           <p className="place">{HINT}</p>
-          <Wood data={data} door={door} />
+          {!inCabinet(door) && <Wood data={data} door={door} />}
         </>
       )}
     </section>

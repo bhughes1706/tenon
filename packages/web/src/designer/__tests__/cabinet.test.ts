@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { blockBoards, blockById, builtInSources, evaluateRules, findNumber, removeSplit, seqIds, setOpeningFill, SHOP_DEFAULTS } from '@tenon/core'
+import { blockBoards, blockById, builtInSources, evaluateRules, findNumber, removeSplit, seqIds, setDoorStyle, setOpeningFill, SHOP_DEFAULTS } from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { doorOfPart, pickAfter, readCabinet } from '../model/cabinet.js'
 import type { Cabinet } from '../model/cabinet.js'
-import { readDoor } from '../model/door.js'
+import { railOf, readDoor } from '../model/door.js'
+import { jointKindOps } from '../model/doorOps.js'
 import type { Door } from '../model/door.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useScreenStore } from '../screenStore.js'
 import type { Pick } from '../screenStore.js'
+import { jointAdds } from '../ui/RailCard.js'
 import { REMOTE_TOAST } from '../ui/useCommit.js'
 import { designerData } from '../ui/useDesignerData.js'
 import { cabinet, change, CUT_OPTS, starter, storedByBuild1 } from './fixtures.js'
@@ -340,5 +342,75 @@ describe('the screen on a cabinet', () => {
     expect(useScreenStore.getState().toast?.msg).toBe(REMOTE_TOAST)
     expect(title()).toBe(model.name)
     noNaN()
+  })
+
+  it("each door's rail card says what its own tenon adds", async () => {
+    const { model, lower, upper } = twoDoors()
+    await open(model)
+    const topRail = async (door: string) => {
+      const block = must(blockById(model, door))
+      if (block.type !== 'frame') throw new Error('expected a frame door')
+      await picked({ part: block.parts.rail_top })
+      expect(title()).toBe('Top rail')
+      return [...card().querySelectorAll('.jb')][0]?.textContent
+    }
+    expect(await topRail(lower)).toBe(`Tenon ${LOWER_ADDS}`)
+    expect(await topRail(upper)).toBe(`Tenon ${UPPER_ADDS}`)
+    expect(await topRail(lower)).toBe(`Tenon ${LOWER_ADDS}`)
+    noNaN()
+  })
+
+  it("a cabinet door's card has no Wood: its doors take the cabinet's wood", async () => {
+    const model = cabinet('base_drawer_door')
+    const door = named(must(readCabinet(model)), 'Door, lower')
+    await open(model)
+    await picked({ block: door })
+    expect(title()).toBe('Door, lower')
+    expect(within(card()).queryByRole('combobox', { name: 'Wood' })).toBeNull()
+    expect(within(card()).queryByRole('heading', { level: 3, name: 'Wood' })).toBeNull()
+    noNaN()
+  })
+
+  it('a door on its own keeps its Wood on its card, as in build 1', async () => {
+    const model = starter('Three-panel door')
+    await open(model)
+    expect(title()).toBe(model.name)
+    expect(await within(card()).findByRole('combobox', { name: 'Wood' })).toBeTruthy()
+  })
+})
+
+// A Shaker door, its rails tenoned, its tenon `len` long: a Doors shelf entry.
+function tenoned(len: number): Model {
+  let door = builtInSources(SHOP_DEFAULTS).door
+  for (const key of ['top', 'bottom']) door = change(door, jointKindOps(door, must(readDoor(door)), key, 'mt'))
+  return change(door, [{ op: 'set_number', name: 'tenon_len', value: len }])
+}
+
+// The base cabinet with a tenoned door below, its tenon 1 1/4″, and another hung in its upper opening
+// where the drawer was, its tenon 1″: two frame doors in one cabinet, each with a rail its card calls
+// "top", their tenons of different lengths.
+const LOWER_ADDS = 'Adds 1 1/4″ at each end'
+const UPPER_ADDS = 'Adds 1″ at each end'
+function twoDoors(): { model: Model; lower: string; upper: string } {
+  const was = cabinet('base_drawer_door')
+  const cab = must(readCabinet(was))
+  const section = (words: string) => must(cab.openings.find((o) => o.block === cab.faceFrameId && o.words === words)).section
+  const styled = change(was, setDoorStyle(was, cab.faceFrameId, section('lower section'), tenoned(1.25), seqIds('s')))
+  const sources = { ...builtInSources(SHOP_DEFAULTS), door: tenoned(1) }
+  const model = change(styled, setOpeningFill(styled, cab.faceFrameId, section('upper section'), { kind: 'door' }, sources, SHOP_DEFAULTS, seqIds('t')))
+  const doors = must(readCabinet(evaluateRules(model).model))
+  return { model, lower: named(doors, 'Door, lower'), upper: named(doors, 'Door, upper') }
+}
+
+describe('two frame doors in one cabinet', () => {
+  it("what a tenon adds is each door's own, whichever door is asked first", () => {
+    const { model: stored, lower, upper } = twoDoors()
+    const model = evaluateRules(stored).model
+    const doorOf = (id: string): Door => must(readDoor(model, id))
+    expect([doorOf(lower).nums.tenon_len, doorOf(upper).nums.tenon_len]).toEqual([1.25, 1])
+    const adds = (id: string) => jointAdds(model, doorOf(id), 'mt', must(railOf(doorOf(id), 'top')))
+    expect(adds(lower)).toBe(LOWER_ADDS)
+    expect(adds(upper)).toBe(UPPER_ADDS)
+    expect(adds(lower)).toBe(LOWER_ADDS)
   })
 })

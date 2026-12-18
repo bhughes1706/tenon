@@ -66,12 +66,13 @@ const endAdds = (end: RailEnd): string => `${end.lay.through ? 'through: ' : ''}
 
 // The group's first board's two ends once `kind` is chosen (the model as the engine would leave it;
 // the model itself when it already has that kind), in words; null when the engine would refuse the
-// choice or an end has no tenon. Kept per model, which never changes once made.
+// choice or an end has no tenon. Kept per model, which never changes once made, and per door: a
+// cabinet's doors each have a "top" rail, and each its own tenon.
 const tenonAddsSeen = new WeakMap<Model, Map<string, string | null>>()
 function tenonAdds(model: Model, door: Door, rail: DoorRail, kind: JointKind, shop: ShopDefaults): string | null {
   const seen = tenonAddsSeen.get(model) ?? new Map<string, string | null>()
   tenonAddsSeen.set(model, seen)
-  const key = `${rail.key}|${kind}|${shop.joints.divider_tenon_clear}`
+  const key = `${door.block.id}|${rail.key}|${kind}|${shop.joints.divider_tenon_clear}`
   if (!seen.has(key)) seen.set(key, endsAdded(model, door, rail, kind, shop))
   return seen.get(key) ?? null
 }
