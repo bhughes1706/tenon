@@ -52,6 +52,7 @@ export const slideEntry = (id: string): Entry<HardwareType> => hardwareEntry(id,
 // The sources of a new cabinet made under `shop`: the entry each of its three settings names where
 // it is the right kind, else the built-in one. Each setting that falls back says so, once, in the log
 // (a setting saved with an entry that has since been deleted, or a database restored from elsewhere).
+// A slide of 'runners' names no entry: the built-in sources make wooden runners from How I build.
 export function resolveSources(shop: ShopDefaults): Sources {
   let builtIn: Sources | undefined
   const fallback = (): Sources => (builtIn ??= builtInSources(shop))
@@ -66,6 +67,6 @@ export function resolveSources(shop: ShopDefaults): Sources {
   return {
     door: pick('doors.cabinet_door', shop.doors.cabinet_door, doorEntry, 'door'),
     hinge: pick('doors.hinge', shop.doors.hinge, hingeEntry, 'hinge'),
-    slide: pick('drawers.slide', shop.drawers.slide, slideEntry, 'slide'),
+    slide: pick('drawers.slide', shop.drawers.slide === 'runners' ? null : shop.drawers.slide, slideEntry, 'slide'),
   }
 }

@@ -24,12 +24,13 @@ function starter(key: string): HardwareType {
 
 // The Shaker cabinet door (made fresh from How I build: the Doors shelf's own document), the
 // face-frame hinge for the fit (the inset one when doors.cabinet_fit is 'inset'), and the side-mount
-// slide.
+// slide, or wooden runners when How I build's slide is 'runners' (no library entry: they are made
+// from its runner clearances).
 export function builtInSources(shop: ShopDefaults): Sources {
   return {
     door: runStarter(shakerStarter, shop),
     hinge: starter(shop.doors.cabinet_fit === 'inset' ? 'hinge_inset' : 'hinge_ff_half'),
-    slide: starter('slide_side_full'),
+    slide: shop.drawers.slide === 'runners' ? woodenRunners(shop) : starter('slide_side_full'),
   }
 }
 

@@ -87,6 +87,13 @@ describe('the library ids How I build takes', () => {
     expect(setHowIBuild({ doors: { hinge: 'lib_OLDBUTT0002' }, drawers: { slide: 'lib_RUNNERS0002' } }).doors.hinge).toBe('lib_OLDBUTT0002')
   })
 
+  it('takes wooden runners for the slide, with no library entry, and a word that is neither is refused', () => {
+    expect(setHowIBuild({ drawers: { slide: 'runners' } }).drawers.slide).toBe('runners')
+    expect(getHowIBuild().drawers.slide).toBe('runners')
+    expect(refusal({ drawers: { slide: 'rails' } })).toContain('drawers.slide')
+    expect(getHowIBuild().drawers.slide).toBe('runners')
+  })
+
   it('checks only the ids it is sent: a setting saved with an entry since deleted does not stop another being saved', () => {
     const slide = hardware('slide_under')
     setHowIBuild({ drawers: { slide } })

@@ -75,11 +75,12 @@ export function setHowIBuild(input: unknown): ShopDefaults {
   const parsed = ShopDefaultsSchema.safeParse(merged)
   if (!parsed.success) throw new HowIBuildError(words(parsed.error.issues))
   // Only the ids this call sends are checked: one saved earlier whose entry has since been deleted must
-  // not stop another setting being saved (a cabinet started under it falls back, resolveSources).
+  // not stop another setting being saved (a cabinet started under it falls back, resolveSources). The
+  // slide's 'runners' (wooden runners) is no library id, and needs no entry.
   for (const [section, key, entry] of LIBRARY_SETTINGS) {
     const sent = input[section]
     const id = (parsed.data[section] as Record<string, unknown>)[key]
-    if (isObject(sent) && key in sent && typeof id === 'string') {
+    if (isObject(sent) && key in sent && typeof id === 'string' && id !== 'runners') {
       const found = entry(id)
       if (!found.ok) throw new HowIBuildError(found.why)
     }

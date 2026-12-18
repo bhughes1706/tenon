@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
-import { builtInSources, SHOP_DEFAULTS } from '@tenon/core'
+import { builtInSources, SHOP_DEFAULTS, woodenRunners } from '@tenon/core'
 import type { HardwareType, ShopDefaults } from '@tenon/core'
 import { resetHowIBuild } from './useHowIBuild.js'
 import { resetCabinetSources, useCabinetSources } from './useCabinetSources.js'
@@ -83,5 +83,13 @@ describe('useCabinetSources', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.sources.door.name).toBe(builtInSources(shop).door.name)
     expect(result.current.sources.slide.name).toBe('Shop slide, 18″')
+  })
+
+  it("How I build's wooden runners read no shelf: the runners come from its own clearances", async () => {
+    shop = { ...SHOP_DEFAULTS, drawers: { ...SHOP_DEFAULTS.drawers, slide: 'runners', runner_side: 0.0625 } }
+    const { result } = renderHook(() => useCabinetSources({ revalidate: true }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.sources.slide).toEqual(woodenRunners(shop))
+    expect(hardwareReads()).toBe(0)
   })
 })

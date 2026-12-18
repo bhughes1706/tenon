@@ -325,11 +325,13 @@ export function savePersistedSize(key: string, value: number): void {
 
 // Shared Radix Dialog chrome: overlay, centered panel, titled header with a
 // close button, sp-4 rhythm between children, right-aligned footer. Dialogs
-// supply only their body (and footer buttons).
-export function DialogShell({ open, onOpenChange, title, width = 400, top = '14%', footer, onKeyDown, children }: {
+// supply only their body (and footer buttons), and a line that describes the
+// dialog to a screen reader where they have one (`description`).
+export function DialogShell({ open, onOpenChange, title, description, width = 400, top = '14%', footer, onKeyDown, children }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  description?: string
   width?: number | string
   top?: string
   footer?: ReactNode
@@ -373,6 +375,11 @@ export function DialogShell({ open, onOpenChange, title, width = 400, top = '14%
               </IconButton>
             </Dialog.Close>
           </div>
+          {description && (
+            <Dialog.Description style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', lineHeight: 1.5, margin: 0 }}>
+              {description}
+            </Dialog.Description>
+          )}
           {children}
           {footer && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--sp-2)', marginTop: 'var(--sp-1)' }}>

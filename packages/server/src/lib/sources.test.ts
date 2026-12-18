@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { SHOP_DEFAULTS, builtInSources } from '@tenon/core'
+import { SHOP_DEFAULTS, builtInSources, woodenRunners } from '@tenon/core'
 import type { Model, ShopDefaults, Sources } from '@tenon/core'
 import { openDb, getDb } from '../db.js'
 import { listLibrary, seedStarterLibrary } from './library.js'
@@ -98,5 +98,12 @@ describe('resolveSources', () => {
   it('the built-in hinge follows the fit when How I build names none', () => {
     expect(resolveSources(shop({ cabinet_fit: 'inset' })).hinge.key).toBe('hinge_inset')
     expect(resolveSources(shop({ cabinet_fit: 'overlay' })).hinge.key).toBe('hinge_ff_half')
+  })
+
+  it("How I build's wooden runners are the runners from its own clearances, with nothing in the log", () => {
+    const runners = shop({}, { slide: 'runners', runner_side: 0.0625, runner_top: 0.125 })
+    expect(resolveSources(runners).slide).toEqual(woodenRunners(runners))
+    expect(resolveSources(runners).slide.slide).toMatchObject({ side_clear: 0.0625, top_clear: 0.125 })
+    expect(say).not.toHaveBeenCalled()
   })
 })

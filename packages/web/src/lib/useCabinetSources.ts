@@ -9,7 +9,8 @@ import { useHowIBuild } from './useHowIBuild.js'
 // them (packages/server/src/lib/sources.ts): How I build names a library entry for each
 // (doors.cabinet_door on the Doors shelf, doors.hinge and drawers.slide on the Hardware shelf); a
 // setting that names none, or one that can't be used (not on its shelf, not one door, not a hinge or a
-// slide), gives the built-in one (core's builtInSources). A door is taken only when core's
+// slide), gives the built-in one (core's builtInSources); so does a slide of 'runners', the wooden
+// runners core makes from How I build's clearances. A door is taken only when core's
 // doorEntryRefusal has nothing to say about it; a hinge's or a slide's `what` is read through whatOf
 // (a type stored by build 1 has none).
 //
@@ -30,7 +31,11 @@ import { useHowIBuild } from './useHowIBuild.js'
 type Ids = { door: string | null; hinge: string | null; slide: string | null }
 type Found = { door?: Model; hinge?: HardwareType; slide?: HardwareType }
 
-const idsOf = (shop: ShopDefaults): Ids => ({ door: shop.doors.cabinet_door, hinge: shop.doors.hinge, slide: shop.drawers.slide })
+const idsOf = (shop: ShopDefaults): Ids => ({
+  door: shop.doors.cabinet_door,
+  hinge: shop.doors.hinge,
+  slide: shop.drawers.slide === 'runners' ? null : shop.drawers.slide, // wooden runners: no entry to read
+})
 const keyOf = (ids: Ids): string => `${ids.door ?? ''}|${ids.hinge ?? ''}|${ids.slide ?? ''}`
 const named = (ids: Ids): boolean => ids.door !== null || ids.hinge !== null || ids.slide !== null
 

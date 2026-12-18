@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act, screen, waitFor, within } from '@testing-library/react'
 import { makeEmptyModel, SHOP_DEFAULTS } from '@tenon/core'
 import type { ShopDefaults } from '@tenon/core'
-import { starter } from '../../designer/__tests__/fixtures.js'
+import { cabinet, starter } from '../../designer/__tests__/fixtures.js'
 import { readDoor } from '../../designer/model/door.js'
 import { useScreenStore } from '../../designer/screenStore.js'
 import { useModelStore } from '../../lib/modelStore.js'
-import { renderScreen } from '../../designer/__tests__/harness.js'
+import { HARNESS_SHOP_SPECIES, renderScreen } from '../../designer/__tests__/harness.js'
 import { INCHES_PARSE_ERROR } from '../../designer/ui/InlineInch.js'
 import { resetHowIBuild, useHowIBuild } from '../../lib/useHowIBuild.js'
 
@@ -71,6 +71,31 @@ describe('How I build: the page', () => {
       'Mullion width': '',
       'Glass thickness': '1/8″',
       'Glass clearance': '1/16″',
+      Overlay: '1/2″',
+      'Inset gap': '1/16″',
+      'Gap between a pair': '1/8″',
+      'Case stock thickness': '3/4″',
+      'Inset back thickness': '1/4″',
+      'Full back thickness': '1/2″',
+      'Back rabbet depth': '3/8″',
+      'Dado depth': '1/4″',
+      'Stretcher width': '3 1/2″',
+      'Base height': '4″',
+      'Toe-kick depth': '3″',
+      'Nailer width': '3 1/2″',
+      'Face frame thickness': '3/4″',
+      'Face frame stile width': '1 1/2″',
+      'Face frame rail width': '1 1/2″',
+      'Face frame overhang': '1/4″',
+      'Shelf end clearance': '1/16″',
+      'Shelf setback': '1″',
+      'Box thickness': '1/2″',
+      'Bottom thickness': '1/4″',
+      'Bottom up from the edge': '1/2″',
+      'Dado and groove depth': '1/4″',
+      'Back in from the end': '1/2″',
+      'Runner side clearance': '1/32″',
+      'Runner top clearance': '1/16″',
     })
     expect(pick('Same as the stiles').getAttribute('aria-pressed')).toBe('true')
     expect(pick('Groove, then rout').getAttribute('aria-pressed')).toBe('true')
@@ -338,6 +363,129 @@ describe('How I build: the page', () => {
   })
 })
 
+// Build 2a (Task 21): the cabinet's topics. Cases and Drawers, and the cabinet door's values on Doors.
+describe('How I build: cases and drawers', () => {
+  const NOTE = 'Common practice: check against your own. A change reaches new parts only.'
+  const combo = (label: string) => screen.getByRole('combobox', { name: label }) as HTMLSelectElement
+  const options = (label: string) => [...combo(label).options].map((o) => o.textContent)
+  const SHEETS = ['Baltic Birch Ply 1/2"', 'Baltic Birch Ply 3/4"', 'MDF 3/4"', 'Plywood 1/4"']
+
+  // The page, with the species How I build's stock comes from, once its selects have their lists.
+  async function openShop(shop?: ShopDefaults, model = makeEmptyModel('mdl_empty', 'Empty')) {
+    const harness = renderScreen(model, { path: '/how-i-build', shop, species: HARNESS_SHOP_SPECIES })
+    await screen.findByRole('heading', { level: 1, name: 'How I build' })
+    await waitFor(() => expect(box('Dado depth').disabled).toBe(false))
+    await waitFor(() => expect(options('Case stock')).toEqual(SHEETS))
+    await waitFor(() => expect(combo('Cabinet door style').disabled).toBe(false))
+    await waitFor(() => expect(combo('Slide').disabled).toBe(false))
+    return harness
+  }
+
+  it('How I build shows the Cases and Drawers topics and saves one value', async () => {
+    const { user, api } = await openShop()
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Joints', 'Doors', 'Cases', 'Drawers'])
+    for (const label of [
+      'Cabinet door fit', 'Overlay', 'Inset gap', 'Gap between a pair', 'Cabinet door style', 'Hinge',
+      'Case stock', 'Back', 'Back thickness', 'Back rabbet depth',
+      'Case joints', 'Dado depth', 'Stretcher width',
+      'Base', 'Base height', 'Toe-kick depth', 'Nailer width',
+      'Face frame thickness', 'Face frame stile width', 'Face frame rail width', 'Face frame joint', 'Face frame overhang',
+      'Shelf end clearance', 'Shelf setback',
+      'Box stock', 'Box thickness', 'Bottom', 'Bottom thickness', 'Bottom up from the edge', 'Dado and groove depth',
+      'Back in from the end', 'Front joint', 'Back joint', 'Front attached', 'Slide', 'Runner side clearance', 'Runner top clearance',
+    ]) {
+      expect(screen.getAllByText(label, { exact: true }).length, label).toBeGreaterThan(0)
+    }
+    // Each section ends with the common-practice note.
+    const sections = screen.getAllByRole('heading', { level: 2 }).map((h) => h.closest('section')!)
+    for (const section of sections) expect(section.lastElementChild?.textContent).toBe(NOTE)
+
+    // The choices as How I build's defaults have them.
+    expect(pick('Overlay').getAttribute('aria-pressed')).toBe('true')
+    expect(within(screen.getByRole('group', { name: 'Back' })).getByRole('button', { name: 'Inset' }).getAttribute('aria-pressed')).toBe('true')
+    expect(pick('Separate base').getAttribute('aria-pressed')).toBe('true')
+    expect(pick('Applied').getAttribute('aria-pressed')).toBe('true')
+    expect(combo('Case stock').value).toBe('spc_bb_ply_34')
+    expect(combo('Inset back stock').value).toBe('spc_ply_14')
+    expect(combo('Full back stock').value).toBe('spc_bb_ply_12')
+    expect(combo('Box stock').value).toBe('spc_hard_maple')
+    expect(combo('Bottom').value).toBe('spc_ply_14')
+    expect(combo('Case joints').selectedOptions[0].textContent).toBe('Dado')
+    expect(combo('Face frame joint').selectedOptions[0].textContent).toBe('Pocket screws')
+    expect(combo('Front joint').selectedOptions[0].textContent).toBe('Half-blind dovetails')
+    expect(combo('Back joint').selectedOptions[0].textContent).toBe('Dado')
+    expect(combo('Cabinet door style').selectedOptions[0].textContent).toBe('Shaker cabinet door (built in)')
+    expect(api.putHowIBuild).not.toHaveBeenCalled()
+
+    await type(user, 'Dado depth', '3/8')
+
+    expect(api.putHowIBuild).toHaveBeenCalledTimes(1)
+    expect(api.putHowIBuild).toHaveBeenCalledWith({ cases: { dado_d: 0.375 } })
+    await waitFor(() => expect(box('Dado depth').value).toBe('3/8″'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    noNaN()
+  })
+
+  it('the stock is a select of species: sheet goods for the case and its back, solid woods and sheet goods for the box', async () => {
+    const { user, api } = await openShop()
+
+    for (const label of ['Case stock', 'Inset back stock', 'Full back stock']) expect(options(label), label).toEqual(SHEETS)
+    expect(options('Box stock')).toEqual(['White Oak', 'Black Cherry', 'Hard Maple', ...SHEETS])
+    expect(options('Bottom')).toEqual([...SHEETS, 'White Oak', 'Black Cherry', 'Hard Maple'])
+
+    await user.selectOptions(combo('Case stock'), 'MDF 3/4"')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ cases: { stock: 'spc_mdf_34' } }))
+    await waitFor(() => expect(combo('Case stock').value).toBe('spc_mdf_34'))
+    await user.selectOptions(combo('Box stock'), 'White Oak')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ drawers: { stock: 'spc_white_oak' } }))
+    await user.click(within(screen.getByRole('group', { name: 'Back' })).getByRole('button', { name: 'Full' }))
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ cases: { back: 'full' } }))
+    await type(user, 'Full back thickness', '3/8')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ cases: { full_back_t: 0.375 } }))
+    await user.selectOptions(combo('Face frame joint'), 'Loose tenons')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ cases: { ff_joint: 'loose' } }))
+    expect(api.putHowIBuild).toHaveBeenCalledTimes(5)
+  })
+
+  it('the door style, the hinge and the slide are the shelf entries each can be, and the built-in one', async () => {
+    // A cabinet saved on the Doors shelf isn't a door a cabinet can hang.
+    const { user, api } = renderScreen(cabinet('wall_pair'), { path: '/settings', species: HARNESS_SHOP_SPECIES })
+    await screen.findByRole('heading', { level: 1, name: 'Settings' })
+    await api.saveToLibrary({ shelf: 'doors', name: 'Wall cabinet, saved', model_id: cabinet('wall_pair').id })
+    await user.click(pick('How I build'))
+    await screen.findByRole('heading', { level: 1, name: 'How I build' })
+    await waitFor(() => expect(combo('Cabinet door style').disabled).toBe(false))
+    await waitFor(() => expect(combo('Slide').disabled).toBe(false))
+
+    const doors = (await api.listLibrary('doors')).map((d) => d.name).filter((n) => n !== 'Wall cabinet, saved')
+    expect(options('Cabinet door style')).toEqual(['Shaker cabinet door (built in)', ...doors])
+    expect(options('Hinge')).toEqual(['Concealed hinge for the fit (built in)', 'Concealed hinge, face frame, 1/2″ overlay', 'Concealed hinge, inset'])
+    expect(options('Slide')).toEqual(['Side-mount slide, full extension (built in)', 'Wooden runners', 'Side-mount slide, full extension', 'Undermount slide, full extension'])
+
+    await user.selectOptions(combo('Cabinet door style'), 'Slab door')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ doors: { cabinet_door: 'lib_slab_door' } }))
+    await user.selectOptions(combo('Hinge'), 'Concealed hinge, inset')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ doors: { hinge: 'lib_hw_hinge_inset' } }))
+    await user.selectOptions(combo('Slide'), 'Wooden runners')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ drawers: { slide: 'runners' } }))
+    await waitFor(() => expect(combo('Slide').selectedOptions[0].textContent).toBe('Wooden runners'))
+    await user.selectOptions(combo('Cabinet door style'), 'Shaker cabinet door (built in)')
+    await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ doors: { cabinet_door: null } }))
+    expect(api.putHowIBuild).toHaveBeenCalledTimes(4)
+  })
+
+  it('a choice the server refuses keeps the old one and says why', async () => {
+    const { user, api } = await openShop()
+    api.putHowIBuild.mockRejectedValueOnce(new Error("That isn't a slide on the Hardware shelf."))
+
+    await user.selectOptions(combo('Slide'), 'Undermount slide, full extension')
+
+    expect((await screen.findByRole('alert')).textContent).toBe("Not saved: That isn't a slide on the Hardware shelf.")
+    expect(combo('Slide').selectedOptions[0].textContent).toBe('Side-mount slide, full extension (built in)')
+  })
+})
+
 describe('How I build: the links to it', () => {
   it('the nav has How I build', async () => {
     const { user, router } = renderScreen(makeEmptyModel('mdl_empty', 'Empty'), { path: '/settings' })
@@ -345,7 +493,7 @@ describe('How I build: the links to it', () => {
 
     const nav = pick('How I build')
     expect(nav.previousElementSibling?.textContent).toBe('Models')
-    expect(nav.nextElementSibling?.textContent).toBe('Settings')
+    expect(nav.nextElementSibling?.textContent).toBe('Hardware')
 
     await user.click(nav)
 

@@ -1,6 +1,7 @@
 // The designer screen for component tests: the app's own routes, stores and engine, on a fake
-// server. Only the network is replaced. `fetch` answers from models, a job, a library, species,
-// settings and the shop's How I build defaults held here, the way packages/server answers, and
+// server. Only the network is replaced. `fetch` answers from models, a job, a library (its hardware
+// entries edited and copied as the Hardware page does), species, settings and the shop's How I build
+// defaults held here, the way packages/server answers, and
 // `EventSource` is a stand-in that
 // `api.emit` pushes server events through. Not a test file.
 //
@@ -23,6 +24,7 @@ import {
   applyOps,
   buildStarterPieces,
   evaluateRules,
+  HardwareTypeSchema,
   makeEmptyModel,
   makeLibraryId,
   makeModelId,
@@ -40,6 +42,7 @@ import type { ModelRow } from '../../lib/modelApi.js'
 import type { Hardware, JobDetail, ModelMeta } from '../../lib/jobsApi.js'
 import type { LibraryItem, LibrarySummary } from '../../lib/libraryApi.js'
 import type { Species } from '../../lib/speciesApi.js'
+import { resetSpecies } from '../../lib/speciesApi.js'
 import { resetCabinetSources } from '../../lib/useCabinetSources.js'
 import { resetHowIBuild } from '../../lib/useHowIBuild.js'
 import type { Settings } from '../../lib/api.js'
@@ -51,6 +54,21 @@ export const HARNESS_SPECIES: Species[] = [
   { id: 'spc_white_oak', common_name: 'White Oak', shrink_tan_pct: 10.5, shrink_rad_pct: 5.6 },
   { id: 'spc_black_cherry', common_name: 'Black Cherry', shrink_tan_pct: 7.1, shrink_rad_pct: 3.7 },
 ].map((w) => ({ ...w, botanical: null, kind: 'solid' as const, cost_bf: 6.5, thicknesses: [] }))
+
+// Those two, the drawer wood and the sheet goods How I build's defaults name (server migrations 001
+// and 008), for a test of How I build's stock that hands them in (renderScreen's `species`). The
+// designer's own tests keep to the two woods, so their cut lists are as they were.
+const sheet = (id: string, common_name: string, cost_bf: number, thickness: string): Species => ({
+  id, common_name, botanical: null, kind: 'sheet', cost_bf, thicknesses: [thickness], shrink_tan_pct: null, shrink_rad_pct: null,
+})
+export const HARNESS_SHOP_SPECIES: Species[] = [
+  ...HARNESS_SPECIES,
+  { id: 'spc_hard_maple', common_name: 'Hard Maple', botanical: null, kind: 'solid', cost_bf: 6, thicknesses: [], shrink_tan_pct: 9.9, shrink_rad_pct: 4.8 },
+  sheet('spc_bb_ply_12', 'Baltic Birch Ply 1/2"', 55, '1/2'),
+  sheet('spc_bb_ply_34', 'Baltic Birch Ply 3/4"', 70, '3/4'),
+  sheet('spc_mdf_34', 'MDF 3/4"', 45, '3/4'),
+  sheet('spc_ply_14', 'Plywood 1/4"', 35, '1/4'),
+]
 
 // The settings table's defaults (seasonal_mc_swing 4), as GET /api/settings returns them.
 export const HARNESS_SETTINGS: Settings = {
@@ -93,6 +111,10 @@ export interface MockedApis {
   listLibrary: Mock<(shelf?: string) => Promise<LibrarySummary[]>>
   getLibraryItem: Mock<(id: string) => Promise<LibraryItem>>
   saveToLibrary: Mock<(body: { shelf: string; name: string; model_id: string; replace_id?: string; block_id?: string }) => Promise<LibraryItem>>
+  // PUT /api/library/:id/hardware and POST /api/library/:id/copy: a hardware entry's fields changed
+  // (merged one level: a slide or a hinge figure by figure; key refused) and a copy of one, named.
+  updateHardwareEntry: Mock<(id: string, patch: Record<string, unknown>) => Promise<LibraryItem>>
+  copyHardwareEntry: Mock<(id: string, name: string) => Promise<LibraryItem>>
   // speciesApi (cached for the test file after its first answer) and api
   getSpecies: Mock<() => Promise<Species[]>>
   getSettings: Mock<() => Promise<Settings>>
@@ -108,6 +130,7 @@ export interface MockedApis {
 }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const notFound = () => new HttpError(404, 'not found')
 
 // ── The event stream ─────────────────────────────────────────────────────────
@@ -163,7 +186,7 @@ const summaryOf = ({ doc, ...item }: LibraryItem): LibrarySummary =>
 type Reply = { ok: boolean; status: number; json: () => Promise<unknown> }
 const reply = (status: number, body?: unknown): Reply => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
-function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySummary[]; shop?: ShopDefaults; shopWait?: Promise<unknown> }): MockedApis {
+function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySummary[]; shop?: ShopDefaults; shopWait?: Promise<unknown>; species?: Species[] }): MockedApis {
   const docs = new Map<string, Model>([[model.id, clone(model)]])
   // Each piece's row's job_id: the job's pieces are in it (put their docs in `api.docs` to open them).
   const jobOf = new Map<string, string | null>([[model.id, opts.job?.id ?? null]])
@@ -185,6 +208,26 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
     const doc = docs.get(id)
     if (!doc) throw notFound()
     return doc
+  }
+
+  // A hardware entry, and one kept: in the items and in the listing, in place or at its end.
+  const hardwareItem = (id: string): LibraryItem => {
+    const item = items.get(id)
+    if (!item) throw notFound()
+    if (item.shelf !== 'hardware') throw new Error('Only a hardware entry can be changed this way.')
+    return item
+  }
+  const hardwareType = (input: unknown) => {
+    const parsed = HardwareTypeSchema.safeParse(input)
+    if (!parsed.success) throw new Error(`hardware_type is not a hardware type — ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
+    return parsed.data
+  }
+  const keep = (item: LibraryItem): LibraryItem => {
+    items.set(item.id, item)
+    const at = listing.findIndex((i) => i.id === item.id)
+    if (at >= 0) listing[at] = summaryOf(item)
+    else listing.push(summaryOf(item))
+    return clone(item)
   }
 
   const api: MockedApis = {
@@ -261,7 +304,27 @@ function makeApis(model: Model, opts: { job?: HarnessJob; library?: LibrarySumma
       else listing.push(summaryOf(item))
       return item
     }),
-    getSpecies: vi.fn(async () => HARNESS_SPECIES),
+    // As the server's updateHardwareEntry and copyHardwareEntry (lib/library.ts): only a hardware entry;
+    // the whole checked as a hardware type, nothing kept when it isn't.
+    updateHardwareEntry: vi.fn(async (id: string, patch: Record<string, unknown>) => {
+      const item = hardwareItem(id)
+      if ('key' in patch) throw new Error("An entry's key is the app's own: it tells a starter entry from one of yours, so it isn't yours to set. Leave key out.")
+      const stored = item.doc as Record<string, unknown>
+      const merged: Record<string, unknown> = { ...stored }
+      for (const [field, value] of Object.entries(patch)) {
+        const there = stored[field]
+        merged[field] = isObject(value) && isObject(there) ? { ...there, ...value } : value
+      }
+      const doc = hardwareType({ ...merged, key: item.starter_key ?? null })
+      return keep({ ...item, name: 'name' in patch ? doc.name : item.name, doc })
+    }),
+    copyHardwareEntry: vi.fn(async (id: string, name: string) => {
+      const item = hardwareItem(id)
+      if (typeof name !== 'string' || !name.trim()) throw new Error('name is required: say what to call this on the shelf.')
+      const doc = hardwareType({ ...(item.doc as Record<string, unknown>), name: name.trim(), key: null })
+      return keep({ ...item, id: makeLibraryId(), name: name.trim(), doc, starter_key: null })
+    }),
+    getSpecies: vi.fn(async () => opts.species ?? HARNESS_SPECIES),
     getSettings: vi.fn(async () => HARNESS_SETTINGS),
     getHowIBuild: vi.fn(async () => {
       await opts.shopWait // a test that holds the first read (or fails it) hands in a promise
@@ -323,6 +386,8 @@ async function route(api: MockedApis, url: string, init?: RequestInit): Promise<
     if (path === '/api/library' && method === 'GET') return reply(200, await api.listLibrary(searchParams.get('shelf') ?? undefined))
     if (path === '/api/library' && method === 'POST') return reply(201, await api.saveToLibrary(body))
     if ((hit = m(/^\/api\/library\/([^/]+)$/)) && method === 'GET') return reply(200, await api.getLibraryItem(hit[1]))
+    if ((hit = m(/^\/api\/library\/([^/]+)\/hardware$/)) && method === 'PUT') return reply(200, await api.updateHardwareEntry(hit[1], body.hardware_type))
+    if ((hit = m(/^\/api\/library\/([^/]+)\/copy$/)) && method === 'POST') return reply(201, await api.copyHardwareEntry(hit[1], body.name))
     if (path === '/api/species' && method === 'GET') return reply(200, await api.getSpecies())
     if (path === '/api/settings' && method === 'GET') return reply(200, await api.getSettings())
     if (path === '/api/how-i-build' && method === 'GET') return reply(200, await api.getHowIBuild())
@@ -340,6 +405,7 @@ async function route(api: MockedApis, url: string, init?: RequestInit): Promise<
 const initialModelStore = useModelStore.getState()
 const initialScreen = useScreenStore.getState()
 let router: ReturnType<typeof createMemoryRouter> | null = null
+let ownSpecies = false // the last screen's species were a test's own
 
 afterEach(() => {
   router?.dispose()
@@ -352,15 +418,18 @@ afterEach(() => {
 // around it. `job` holds the piece (its row's job_id) and lists the job's pieces; `library` is the
 // shelf listing (default: the starters and starter hardware the server seeds); `shop` is the saved
 // How I build set (default: the standard defaults); `shopWait` holds every read of it until it settles
-// (a rejection fails them).
+// (a rejection fails them); `species` is GET /api/species (default: the two woods).
 export function renderScreen(
   model: Model,
-  opts: { job?: HarnessJob; library?: LibrarySummary[]; path?: string; shop?: ShopDefaults; shopWait?: Promise<unknown> } = {},
+  opts: { job?: HarnessJob; library?: LibrarySummary[]; path?: string; shop?: ShopDefaults; shopWait?: Promise<unknown>; species?: Species[] } = {},
 ): { user: UserEvent; api: MockedApis; router: ReturnType<typeof createMemoryRouter> } {
   useModelStore.setState(initialModelStore, true)
   useScreenStore.setState(initialScreen, true)
   resetHowIBuild()
   resetCabinetSources()
+  // The app reads the species once; a test that hands in its own, and the one after it, read them afresh.
+  if (opts.species || ownSpecies) resetSpecies()
+  ownSpecies = opts.species !== undefined
   localStorage.clear()
 
   const api = makeApis(model, opts)

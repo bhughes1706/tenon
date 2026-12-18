@@ -13,21 +13,30 @@ export interface Species {
 
 let cache: Species[] | null = null
 let inflight: Promise<Species[]> | null = null
+let generation = 0 // bumped by resetSpecies, so a read still on its way from before it is not kept
+
+// Forgets the list, for a test whose server lists other species.
+export function resetSpecies(): void {
+  generation++
+  cache = null
+  inflight = null
+}
 
 export function getSpecies(): Promise<Species[]> {
   if (cache) return Promise.resolve(cache)
   if (!inflight) {
+    const mine = generation
     inflight = fetch('/api/species')
       .then((res) => {
         if (!res.ok) throw new Error(`species: ${res.status}`)
         return res.json() as Promise<Species[]>
       })
       .then((rows) => {
-        cache = rows
+        if (mine === generation) cache = rows
         return rows
       })
       .finally(() => {
-        inflight = null
+        if (mine === generation) inflight = null
       })
   }
   return inflight

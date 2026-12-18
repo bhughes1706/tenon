@@ -11,6 +11,7 @@ import { JobDetail } from './pages/JobDetail.js'
 import { ModelsPage } from './pages/ModelsPage.js'
 import { SettingsPage } from './pages/SettingsPage.js'
 import { HowIBuildPage } from './pages/HowIBuildPage.js'
+import { HardwarePage } from './pages/HardwarePage.js'
 import { PhoneTabBar } from './ui/PhoneTabBar.js'
 
 // The designer pulls in three.js / R3F (~1 MB). Lazy-load it so the jobs/photos
@@ -30,6 +31,7 @@ function AppTopbar() {
     { to: '/jobs',        label: 'Jobs' },
     { to: '/models',      label: 'Models' },
     { to: '/how-i-build', label: 'How I build' },
+    { to: '/hardware',    label: 'Hardware' },
     { to: '/settings',    label: 'Settings' },
   ]
 
@@ -152,6 +154,7 @@ export const routes: RouteObject[] = [
           { path: '/jobs/:id',          element: <JobDetail /> },
           { path: '/models',            element: <ModelsPage /> },
           { path: '/how-i-build',       element: <HowIBuildPage /> },
+          { path: '/hardware',          element: <HardwarePage /> },
           { path: '/settings',          element: <SettingsPage /> },
           { path: '/designer/:modelId',         element: designer(false) },
           { path: '/designer/:modelId/classic', element: designer(true) },

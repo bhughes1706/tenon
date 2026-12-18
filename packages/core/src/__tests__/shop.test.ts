@@ -304,4 +304,13 @@ describe('built-in sources', () => {
     const loose = woodenRunners(ShopDefaultsSchema.parse({ drawers: { runner_side: 0.0625, runner_top: 0.125 } }))
     expect(loose.slide).toEqual({ side_clear: 0.0625, top_clear: 0.125, bottom_clear: 0, back_clear: 0, lengths: [], bottom_recess: null })
   })
+
+  it("How I build's slide set to wooden runners gives the runners, from its clearances", () => {
+    const shop = ShopDefaultsSchema.parse({ drawers: { slide: 'runners', runner_side: 0.0625 } })
+    expect(shop.drawers.slide).toBe('runners')
+    expect(builtInSources(shop).slide).toEqual(woodenRunners(shop))
+    expect(builtInSources(shop).slide.slide?.side_clear).toBe(0.0625)
+    // Only the one word: anything else that isn't a library id is refused.
+    expect(ShopDefaultsSchema.safeParse({ drawers: { slide: 'rails' } }).success).toBe(false)
+  })
 })

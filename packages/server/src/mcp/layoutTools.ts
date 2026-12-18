@@ -278,7 +278,8 @@ export function registerLayoutTools(server: McpServer, auditLog: pino.Logger): v
       'panel is cut, so how much of its seasonal movement the blank leaves out, all, half or none). The cabinet ' +
       'settings (doors\' cabinet_fit, overlay, inset_gap, pair_gap, cabinet_door and hinge; cases; drawers) say how a ' +
       'new cabinet\'s case, face frame, doors and drawers are made; a library id (cabinet_door, hinge, slide) names a ' +
-      'Doors or Hardware shelf entry, null the built-in one. Every figure is in inches.',
+      'Doors or Hardware shelf entry, null the built-in one; slide "runners" is wooden runners, with drawers\' ' +
+      'runner_side and runner_top clearances. Every figure is in inches.',
     inputSchema: {},
   }, async () => ({ content: [text(getHowIBuild())] }))
 

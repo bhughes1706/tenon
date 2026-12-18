@@ -71,6 +71,7 @@ const navCmd = (id: string, label: string, path: string, icon: string, group = '
 
 navCmd('nav_jobs',     'Jobs',      '/jobs',     'Briefcase')
 navCmd('nav_models',   'Models',    '/models',   'Box')
+navCmd('nav_hardware', 'Hardware',  '/hardware', 'Wrench')
 navCmd('nav_settings', 'Settings',  '/settings', 'Settings')
 
 registry.register({
