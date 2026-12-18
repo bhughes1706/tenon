@@ -105,8 +105,11 @@ export function DoorsSelect({ label, first, extra = [], onDoor, onOther }: { lab
 }
 
 // An opening's height in a row of rails, or its width in a row of mullions: a field that types in
-// place. The same size changes nothing; another is setOpeningSize, refused in the engine's words when
-// the row has no room for it.
+// place. The same size, to within a millionth of an inch (the engine lays a typed 5.1 out as
+// 5.100000000000001), changes nothing and says nothing; another is setOpeningSize, refused in the
+// engine's words when the row has no room for it.
+const SAME = 1e-6 // inches: a typed size this close to the opening's is the size it has
+
 function OpeningSize({ opening, dir }: { opening: CabinetOpening; dir: 'rails' | 'mullions' }) {
   const edit = useCabinetEdit()
   const editing = useScreenStore((s) => s.editing)
@@ -118,6 +121,7 @@ function OpeningSize({ opening, dir }: { opening: CabinetOpening; dir: 'rails' |
   const screen = () => useScreenStore.getState()
   const commit = (v: number) => {
     screen().set({ editing: null })
+    if (Math.abs(v - value) < SAME) return
     edit(
       (m, shop, ids) => setOpeningSize(m, opening.block, opening.section, v, shop, ids),
       `The opening can't be made ${inT(v)} ${dir === 'rails' ? 'tall' : 'wide'}.`,

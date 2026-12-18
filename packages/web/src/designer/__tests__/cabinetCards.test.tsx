@@ -218,6 +218,30 @@ describe('the opening card', () => {
     expect(api.applyModelOps).not.toHaveBeenCalled()
   })
 
+  it('typing the height the opening has, to within a millionth, changes nothing and says nothing (final review M7)', async () => {
+    const { m, ff, upper } = b18()
+    const { api, user } = await open(m)
+    await picked({ opening: { block: ff, section: upper.section } })
+    const typeHeight = async (text: string) => {
+      await user.click(within(card()).getByRole('button', { name: /^Opening height, / }))
+      const input = within(card()).getByRole('textbox', { name: 'Opening height' })
+      await user.clear(input)
+      await user.paste(text)
+      await user.keyboard('{Enter}')
+    }
+    await typeHeight('5.1')
+    await settled()
+    expect(api.applyModelOps).toHaveBeenCalledTimes(1)
+    // The engine lays it out a hair off what was typed (5.100000000000001), so the field holds that.
+    const height = (o: { rect: { min: number[]; max: number[] } }) => o.rect.max[1] - o.rect.min[1]
+    expect(height(must(now().openings.find((o) => o.section === upper.section)))).not.toBe(5.1)
+
+    await typeHeight('5.1')
+    expect(alert()).toBeNull()
+    expect(api.applyModelOps).toHaveBeenCalledTimes(1)
+    expect(within(card()).getByRole('button', { name: /^Opening height, / })).toBeTruthy() // the field is closed
+  })
+
   it("a door style that isn't one door is refused in its own words", async () => {
     const { m, ff, lower } = b18()
     const { api } = await open(m)

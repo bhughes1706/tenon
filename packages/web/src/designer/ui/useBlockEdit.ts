@@ -99,9 +99,10 @@ export function useBlockEdit(): BlockEdit {
 
 // A cabinet edit that has words for when it gives nothing (build 2a): `build` gives the batch, or a
 // refusal in shop words. A core edit gives [] both for a choice the cabinet already has and for one it
-// can't make; the caller knows which (`same`), and a choice it can't make is never silent: `why` says
-// so on screen, as a refusal ("Not changed." and the words), and nothing is sent. `key`: the number
-// the refusal is about, if any.
+// can't make, and this can't tell them apart: every [] is said, `why` on screen as a refusal ("Not
+// changed." and the words), and nothing is sent. So a caller doesn't call it for a choice the cabinet
+// already has (a pressed button, the size the opening has). `key`: the number the refusal is about,
+// if any.
 export type CabinetBuild = (model: Model, shop: ShopDefaults, ids: IdMaker, sources: Sources) => Op[] | { refusal: string }
 
 export function useCabinetEdit(): (build: CabinetBuild, why: string | ((model: Model) => string), opts?: DoorEditOpts) => boolean {
