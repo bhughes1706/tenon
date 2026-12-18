@@ -391,9 +391,11 @@ export function registerCabinetTools(server: McpServer, auditLog: pino.Logger): 
       'Change the cabinet\'s wood: species_id is a solid wood\'s id (spc_…). The face frame, the doors and the drawer and ' +
       'fixed fronts take it, and so do the slide supports, spacers and wooden runners. Glass keeps its own, and the ' +
       'case\'s sheet goods and the drawer boxes keep their own stock. A locked part keeps its wood, and the answer\'s ' +
-      'note names it. Doors and fronts made later take the new wood. One step (one undo). Does nothing if it is that ' +
-      'wood already. get_cabinet\'s wood is the wood it is now. Refused, in words, for an id that isn\'t a solid wood ' +
-      '(the refusal lists them), or a piece with no face frame.',
+      'note names it. The cabinet\'s wood is its face frame\'s left stile\'s: get_cabinet\'s wood reads it, and doors ' +
+      'and fronts made later take it. So a locked left stile freezes the cabinet\'s wood: the other parts change, but ' +
+      'get_cabinet\'s wood and the doors and fronts made later stay the stile\'s wood until it is unlocked. One step ' +
+      '(one undo). Does nothing if every part that takes it is that wood already or locked. Refused, in words, for an ' +
+      'id that isn\'t a solid wood (the refusal lists them), or a piece with no face frame.',
     inputSchema: { ...model, species_id: z.string().describe('A solid wood\'s species id, like "spc_white_oak"') },
   }, async (args) => run('set_cabinet_wood', args, (m, _shop, ids) => {
     if (cabinetWoodOf(m) === null) return refuse(NO_FACE_FRAME)

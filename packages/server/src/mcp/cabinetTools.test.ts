@@ -761,6 +761,34 @@ describe("the cabinet's wood through the connector", () => {
     expect(boardOf(after, ff.parts.rail_top).species).toBe('spc_black_cherry')
     expect(boardOf(after, ff.parts.rail_bottom).species).toBe(OAK)
   })
+
+  it("a locked left stile of the face frame keeps the cabinet's wood: the rest change, but its wood and later fronts stay the stile's (final review M18)", async () => {
+    const id = b18()
+    const m = loadModel(id)!
+    const ff = m.blocks.find((b) => b.type === 'frame' && isFaceFrame(b))!
+    if (ff.type !== 'frame') throw new Error('expected a face frame')
+    const lock = await tool('apply_model_ops', { model_id: id, expected_rev: 0, ops: [{ op: 'update_board', id: ff.parts.stile_l, patch: { locked: true } }] })
+    expect(lock.body.ok).toBe(true)
+
+    const set = await edit(id, 'set_cabinet_wood', { species_id: OAK })
+    expect(set.body).toMatchObject({ ok: true, rev: 2 })
+    expect(set.body.note).toMatch(/^Locked, so it keeps its own wood: .*Face frame\.$/)
+    const after = loadModel(id)!
+    expect(boardOf(after, ff.parts.stile_l).species).toBe('spc_black_cherry')
+    expect(boardOf(after, ff.parts.rail_bottom).species).toBe(OAK)
+    // The cabinet's wood is its left stile's, so it is still black cherry ...
+    expect((await cabinetOf(id)).wood).toBe('spc_black_cherry')
+    // ... and a front made later is black cherry, not oak.
+    const upper = opening(await cabinetOf(id), 'upper section')
+    const fixed = await edit(id, 'fill_opening', { section_id: upper.section_id, holds: 'fixed' })
+    expect(fixed.body.ok).toBe(true)
+    const [front] = opening(await cabinetOf(id), 'upper section').blocks ?? []
+    const made = loadModel(id)!
+    const ids = new Set(blockBoards(made.blocks.find((b) => b.id === front)!))
+    const species = made.boards.filter((b) => ids.has(b.id)).map((b) => b.species)
+    expect(species.length).toBeGreaterThan(0)
+    expect(new Set(species)).toEqual(new Set(['spc_black_cherry']))
+  })
 })
 
 describe('a raw batch through apply_model_ops', () => {
