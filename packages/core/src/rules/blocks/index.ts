@@ -25,6 +25,7 @@ export {
 export { blockRefusals } from './validate.js'
 export {
   blockBoards,
+  blockParts,
   blockOfBoard,
   blockById,
   childBlocks,

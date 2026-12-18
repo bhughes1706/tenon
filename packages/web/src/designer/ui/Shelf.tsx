@@ -24,7 +24,7 @@ import { getLibraryItem, listLibrary } from '../../lib/libraryApi.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { useCabinetSources } from '../../lib/useCabinetSources.js'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
-import { drawCabinet, layOutlines } from '../drawing/cabinetScene.js'
+import { drawCabinet } from '../drawing/cabinetScene.js'
 import { drawDoor } from '../drawing/doorScene.js'
 import type { DoorDrawOpts } from '../drawing/doorScene.js'
 import { drawGeneric } from '../drawing/genericScene.js'
@@ -130,12 +130,13 @@ interface Picture {
 }
 
 // The piece seen from the front, standing on the shelf's ledge: its left at 0, its top at 0. A cabinet
-// with its fronts on.
+// with its fronts on, and without the outlines of its open openings: a picture picks nothing.
 function pictureOf(data: DesignerData): Picture | null {
   const { model, cabinet } = data
   if (!model) return null
   const door = pieceDoor(data)
-  const drawing = cabinet ? drawCabinet(model, cabinet, { ...PLAIN, fronts: true }) : door ? drawDoor(model, door, PLAIN) : drawGeneric(model, PLAIN)
+  const drawn = cabinet ? drawCabinet(model, cabinet, { ...PLAIN, fronts: true }) : door ? drawDoor(model, door, PLAIN) : drawGeneric(model, PLAIN)
+  const drawing = { ...drawn, shapes: drawn.shapes.filter((s) => s.kind !== 'opening') }
   const lo = [Infinity, Infinity]
   const hi = [-Infinity, -Infinity]
   for (const shape of drawing.shapes) {
@@ -150,7 +151,7 @@ function pictureOf(data: DesignerData): Picture | null {
   return {
     w: Math.round((hi[0] - lo[0]) * SCALE),
     h: Math.round((hi[1] - lo[1]) * SCALE),
-    paths: stagePaths(cabinet ? layOutlines(sortShapes(drawing.shapes, FRONT), cabinet) : sortShapes(drawing.shapes, FRONT), drawing.decals, FRONT, pr),
+    paths: stagePaths(sortShapes(drawing.shapes, FRONT), drawing.decals, FRONT, pr),
   }
 }
 

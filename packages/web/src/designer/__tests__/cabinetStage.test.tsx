@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { buildStarter, buildStarterPieces, builtInSources, evaluateRules, makeEmptyModel, seqIds, setOpeningFill, SHOP_DEFAULTS } from '@tenon/core'
+import { blockParts, buildStarter, buildStarterPieces, builtInSources, evaluateRules, makeEmptyModel, seqIds, setOpeningFill, SHOP_DEFAULTS } from '@tenon/core'
 import type { Model, ShopDefaults } from '@tenon/core'
 import * as evaluate from '../../../../core/dist/rules/evaluate.js'
 import { useModelStore } from '../../lib/modelStore.js'
@@ -70,12 +70,39 @@ const chips = () => within(stage()).queryAllByRole('button', { name: /\. Click t
 const shelf = (name: string) => screen.getByRole('dialog', { name })
 const itemOf = (dialog: HTMLElement, name: string): HTMLElement => must(within(dialog).getByRole('img', { name: `${name}, front view` }).closest<HTMLElement>('.item'))
 const noNaN = () => expect(document.body.innerHTML).not.toMatch(/NaN|Infinity/)
+// Every path that says what it is, in the order the stage paints them (back to front).
+const painted = () => [...stage().querySelectorAll<SVGPathElement>('path[data-part], path[data-opening]')]
+// A part's last path: the one on top where it shows.
+const topOf = (part: string): SVGPathElement => must(faces(part).at(-1))
 const settled = () => waitFor(() => expect(store().saving).toBe(false))
 
 // The block a cabinet names with these words (the engine's: core's blockWords), and the boards in it.
 const named = (cab: Cabinet, words: string): string => must(cab.blocks.find((b) => b.words === words)).id
 const boardsIn = (cab: Cabinet, block: string): string[] => [...cab.blockOfPart].filter(([, b]) => b === block).map(([id]) => id)
 const opening = (cab: Cabinet, block: string, words: string) => must(cab.openings.find((o) => o.block === block && o.words === words))
+// The case's carcass, from its record: its parts but the slide supports, which stand in its inside.
+function carcass(m: Model, cab: Cabinet): string[] {
+  const record = must((m.blocks ?? []).find((b) => b.id === cab.caseId))
+  if (record.type !== 'case') throw new Error('not a case')
+  const supports = new Set(record.parts.supports.map((s) => s.board))
+  return boardsIn(cab, cab.caseId).filter((id) => blockParts(record).includes(id) && !supports.has(id))
+}
+// The outline of an opening is under what sits in it and over what bounds it: every carcass board's
+// paths are painted before it; a board in it has a path painted after it, inside the outline's own
+// group (clipped to the opening), and a click on that path picks the board.
+async function inFrontOf(user: Awaited<ReturnType<typeof open>>['user'], key: string, under: string[], inIt: string[]) {
+  const line = must(outlines().find((p) => p.getAttribute('data-opening') === key))
+  const at = painted().indexOf(line)
+  expect(at).toBeGreaterThan(0)
+  for (const id of under) for (const f of faces(id)) expect(painted().indexOf(f), `${id} under ${key}`).toBeLessThan(at)
+  for (const id of inIt) {
+    const top = topOf(id)
+    expect(painted().indexOf(top), `${id} over ${key}`).toBeGreaterThan(at)
+    expect(top.closest(`g[data-over="${key}"]`), `${id} in ${key}'s group`).toBeTruthy()
+    await user.click(top)
+    expect(screenState().pick, id).toEqual({ part: id })
+  }
+}
 
 // B18 as the engine has it, and the blocks and openings the tests use (each read when it is asked for:
 // with its lower opening left open, B18 has no door).
@@ -157,6 +184,77 @@ describe('drawing a cabinet', () => {
     noNaN()
   })
 
+  it('the wall cabinet’s shelves are picked through the inside’s outline, from the corner and from the front', async () => {
+    const m = cabinet('wall_pair')
+    const cab = must(readCabinet(m))
+    const shelved = must(cab.openings.find((o) => o.block === cab.caseId && o.fill.kind === 'shelves'))
+    const shelves = shelved.fill.kind === 'shelves' ? shelved.fill.boards : []
+    expect(shelves.length).toBe(2)
+    const key = `${cab.caseId}:${shelved.section}`
+    const { user } = await open(m)
+    await waitFor(() => expect(faces().length).toBeGreaterThan(0))
+    await user.click(must(bar('Hide the fronts')))
+
+    for (const view of ['Corner', 'Front']) {
+      await user.click(within(stage()).getByRole('button', { name: view }))
+      expect(outlines().map((p) => p.getAttribute('data-opening')), view).toEqual([key])
+      // Seen through the case's front: one rectangle.
+      expect(stage().querySelectorAll(`g[data-over="${key}"] > clipPath`)).toHaveLength(1)
+      await inFrontOf(user, key, carcass(m, cab), shelves)
+      // Where the inside is empty, a click picks the inside.
+      await user.click(outline(cab.caseId, shelved.section)[0])
+      expect(screenState().pick, view).toEqual({ opening: { block: cab.caseId, section: shelved.section } })
+      expect(title()).toBe('Inside')
+    }
+    noNaN()
+  })
+
+  it('on B36 with its fronts hidden, a slide support and a drawer box are picked through the inside’s outline', async () => {
+    const m = cabinet('base_drawers_pair')
+    const cab = must(readCabinet(m))
+    const record = must((m.blocks ?? []).find((b) => b.id === cab.caseId))
+    const supports = record.type === 'case' ? record.parts.supports.map((s) => s.board) : []
+    expect(supports.length).toBeGreaterThan(0)
+    const box = must(cab.blocks.find((b) => b.type === 'drawer_box')).id
+    const inside = must(cab.openings.find((o) => o.block === cab.caseId))
+    const key = `${cab.caseId}:${inside.section}`
+    const { user } = await open(m)
+    await waitFor(() => expect(faces().length).toBeGreaterThan(0))
+    await user.click(must(bar('Hide the fronts')))
+    for (const view of ['Corner', 'Front']) {
+      await user.click(within(stage()).getByRole('button', { name: view }))
+      await inFrontOf(user, key, carcass(m, cab), [supports[0], ...boardsIn(cab, box)])
+    }
+    // The face frame stands in front of the case: its parts are picked over the inside's outline too.
+    await inFrontOf(user, key, [], boardsIn(cab, cab.faceFrameId).slice(0, 2))
+  })
+
+  it('a shelf behind an open opening of the face frame is picked through its outline, with the fronts shown', async () => {
+    const wall = cabinet('wall_pair')
+    const before = must(readCabinet(wall))
+    const pair = must(before.openings.find((o) => o.block === before.faceFrameId && o.fill.kind === 'pair'))
+    const ops = setOpeningFill(wall, before.faceFrameId, pair.section, { kind: 'open' }, builtInSources(SHOP_DEFAULTS), SHOP_DEFAULTS, seqIds('t'))
+    const { model: m, errors } = evaluateRules(change(wall, ops))
+    expect(errors).toEqual([])
+    const cab = must(readCabinet(m))
+    const shelved = must(cab.openings.find((o) => o.block === cab.caseId && o.fill.kind === 'shelves'))
+    const shelves = shelved.fill.kind === 'shelves' ? shelved.fill.boards : []
+    const key = `${cab.faceFrameId}:${pair.section}`
+    const { user } = await open(m)
+    await waitFor(() => expect(faces().length).toBeGreaterThan(0))
+    expect(screenState().fronts).toBe(true)
+    for (const view of ['Corner', 'Front']) {
+      await user.click(within(stage()).getByRole('button', { name: view }))
+      expect(outlines().map((p) => p.getAttribute('data-opening')), view).toEqual([key])
+      // Seen through the face frame's depth: its rectangle in the frame's front plane and in its back plane.
+      expect(stage().querySelectorAll(`g[data-over="${key}"] > clipPath`)).toHaveLength(2)
+      // Over the case and the face frame round it; under the shelves.
+      await inFrontOf(user, key, [...carcass(m, cab), ...boardsIn(cab, cab.faceFrameId)], shelves)
+      await user.click(outline(cab.faceFrameId, pair.section)[0])
+      expect(screenState().pick, view).toEqual({ opening: { block: cab.faceFrameId, section: pair.section } })
+    }
+  })
+
   it('draws each door through the door’s own drawing, so its panel is a panel', () => {
     const { m, cab, door } = b18()
     const data = designerData(m, CUT_OPTS)
@@ -201,17 +299,10 @@ describe('drawing a cabinet', () => {
     expect(drawnHardware()).toEqual(new Set(m.hardware.filter((h) => !fronts.has(h.on)).map((h) => hwPart(h.id))))
     expect(drawnHardware().size).toBe(0) // B18's two hinges are on its door
     for (const id of boardsIn(cab, box)) expect(faces(id).length, id).toBeGreaterThan(0)
-    // The case's inside is an outline that picks it. It is painted over the case (its back, at least) and
-    // under the face frame and what the case holds, so the drawer box is picked through it.
+    // The case's inside is an outline that picks it. It is painted over the case and under the face frame
+    // and what the case holds, so the drawer box is picked through it.
     expect(outlines().map((p) => p.getAttribute('data-opening'))).toEqual([`${caseId}:${inside.section}`])
-    const painted = [...stage().querySelectorAll<SVGPathElement>('path[data-part], path[data-opening]')]
-    const at = painted.indexOf(outline(caseId, inside.section)[0])
-    expect(painted.slice(0, at).some((p) => boardsIn(cab, caseId).includes(p.getAttribute('data-part') ?? ''))).toBe(true)
-    for (const id of [...boardsIn(cab, box), ...boardsIn(cab, ff)]) {
-      for (const f of faces(id)) expect(painted.indexOf(f), id).toBeGreaterThan(at)
-    }
-    await user.click(faces(boardsIn(cab, box)[0])[0])
-    expect(screenState().pick).toEqual({ part: boardsIn(cab, box)[0] })
+    await inFrontOf(user, `${caseId}:${inside.section}`, carcass(m, cab), [...boardsIn(cab, box), ...boardsIn(cab, ff)])
     await user.click(outline(caseId, inside.section)[0])
     expect(screenState().pick).toEqual({ opening: { block: caseId, section: inside.section } })
     expect(title()).toBe('Inside')

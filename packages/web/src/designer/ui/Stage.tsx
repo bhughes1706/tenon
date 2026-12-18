@@ -20,7 +20,7 @@
 // A piece with no boards shows what to do instead: start from a shelf. The stage has no Escape of its
 // own: an input on it cancels itself, and DesignerScreen has the screen's one Escape.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { Model, ShopDefaults } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
@@ -264,12 +264,14 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const target = jointFrame ?? doorFrame
   const e = anim ? easeOut((now - anim.t0) / TWEEN_MS) : 1
   const frame = target && anim && e < 1 ? tweenFrame(anim.from, target, e) : target
+  const ordered = useMemo(() => (frame ? sortShapes(frame.shapes, c) : []), [frame, c])
+  // A cabinet's outlines laid over what bounds them and under what sits in them (cabinetScene).
   const cabinet = which ? null : data.cabinet
-  const ordered = useMemo(() => {
-    if (!frame) return []
-    const sorted = sortShapes(frame.shapes, c)
-    return cabinet ? layOutlines(sorted, cabinet) : sorted
-  }, [frame, c, cabinet])
+  const layers = useMemo(
+    () => (cabinet && model ? layOutlines(model, cabinet, ordered) : [{ shapes: ordered, clips: [] }]),
+    [model, cabinet, ordered],
+  )
+  const clipId = `stage-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const pr = useFit(ordered, c, stage, `${refits}|${stage.w}x${stage.h}|${which ?? ''}|${jointMode}`, which ? JOINT_PAD : DOOR_PAD)
   useLayoutEffect(() => {
     drawn.current = frame ? { frame, kind: kindOf(data, joint) } : null
@@ -391,21 +393,38 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
             onPointerCancel={onCancel}
           >
             <rect x={0} y={0} width={stage.w} height={stage.h} fill={BG} data-bg="1" />
-            {stagePaths(ordered, frame.decals, c, pr).map((p, i) => (
-              <path
-                key={i}
-                d={p.d}
-                fill={p.fill}
-                fillOpacity={p.fillOpacity}
-                stroke={p.stroke}
-                strokeWidth={p.sw}
-                strokeLinejoin="round"
-                data-part={p.part || undefined}
-                data-axis={p.axis}
-                data-sign={p.sign}
-                data-opening={p.opening}
-              />
-            ))}
+            {layers.map((layer, l) => {
+              const paths = stagePaths(layer.shapes, frame.decals, c, pr).map((p, i) => (
+                <path
+                  key={i}
+                  d={p.d}
+                  fill={p.fill}
+                  fillOpacity={p.fillOpacity}
+                  stroke={p.stroke}
+                  strokeWidth={p.sw}
+                  strokeLinejoin="round"
+                  data-part={p.part || undefined}
+                  data-axis={p.axis}
+                  data-sign={p.sign}
+                  data-opening={p.opening}
+                />
+              ))
+              if (layer.clips.length === 0) return <Fragment key={l}>{paths}</Fragment>
+              // What sits in an opening, again, clipped to the opening (each of its rectangles): over the
+              // outline.
+              const ids = layer.clips.map((_, k) => `${clipId}-${l}-${k}`)
+              const clipped = ids.reduceRight((inner, id) => <g clipPath={`url(#${id})`}>{inner}</g>, <>{paths}</>)
+              return (
+                <g key={l} data-over={layer.clips[0].faces[0]?.opening}>
+                  {layer.clips.map((clip, k) => (
+                    <clipPath key={k} id={ids[k]}>
+                      <path d={stagePaths([clip], [], c, pr)[0]?.d} />
+                    </clipPath>
+                  ))}
+                  {clipped}
+                </g>
+              )
+            })}
             {frame.hidden.length > 0 && (
               <path
                 d={segPath(frame.hidden, c, pr)}

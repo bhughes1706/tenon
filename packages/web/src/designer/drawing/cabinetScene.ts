@@ -17,14 +17,27 @@
 //     which a click on it picks. A picked opening's outline is marked as a picked part is.
 // The screen works out no size or place: every box, rectangle and plane is the engine's.
 //
-// An outline lies in the front plane of its block, in front of what the opening holds (a drawer box, the
-// shelves of the case's inside), so the stage paints it just over the case and its own block, under
-// everything else (layOutlines): what is in the opening stays on top, and a click on it picks it; a click
-// where the opening is empty picks the opening.
+// An outline lies in the front plane of its block, in front of what sits in the opening, yet what sits in
+// it must stay on top, to be seen and picked through it (layOutlines). Which boards bound an opening and
+// which sit in it is read from the engine's records, never from the order the camera paints them in:
+//   - bounding it: the case's carcass (its parts but the slide supports), and for a section of the face
+//     frame the face frame's stiles and rails, and the dividers of the splits round the section;
+//   - in it: everything else (the shelves and the partitions a section holds, the slide supports, the
+//     drawer boxes with their spacers and runners, the face frame in front of the case's inside, the
+//     fronts and the hardware).
+// The stage paints the drawing in its order, then each outline over it, then, clipped to the opening,
+// everything in it once more in the same order: in the opening the outline is over what bounds it and
+// under what sits in it, whichever way the drawing is turned, and outside it nothing changes. A click
+// where the opening is empty picks the opening; a click on what sits in it picks that. The opening is
+// what is seen through it: the case's inside through its front (what is in it is in front of its
+// carcass, which closes round it); a face frame's opening through the face frame's thickness, its
+// rectangle in the frame's front plane and in its back plane both (the engine's box), so the frame's
+// own edges, which are in front of what is behind it, stay on top.
 //
 // A cabinet is never pulled apart: its doors stay hung, as its sizes on the drawing are (dims.ts).
 
-import type { Model, Vec3 } from '@tenon/core'
+import { blockById, blockParts, sectionPlaces } from '@tenon/core'
+import type { Model, Section, Vec3 } from '@tenon/core'
 import type { Cabinet, CabinetBlock, CabinetOpening } from '../model/cabinet.js'
 import { readDoor } from '../model/door.js'
 import { drawDoorParts, hardwareShapes } from './doorScene.js'
@@ -111,23 +124,53 @@ export function drawCabinet(model: Model, cabinet: Cabinet, o: CabinetDrawOpts):
   return out
 }
 
-// The stage's painting order (sortShapes', back to front) with each outline moved to just under the first
-// shape that is neither a board of the case nor of the outline's own block: over the case's back, under
-// the face frame, the fronts, what the opening holds and the hardware. A drawing with no outline is
-// returned as it is.
-export function layOutlines(ordered: Shape[], cabinet: Cabinet): Shape[] {
-  const outlines = ordered.filter((s) => s.kind === 'opening')
-  if (outlines.length === 0) return ordered
-  const laid = ordered.filter((s) => s.kind !== 'opening')
-  for (const outline of outlines) {
-    const opening = outline.faces[0]?.opening ?? ''
-    const block = opening.slice(0, opening.indexOf(':'))
-    const under = (s: Shape): boolean => {
-      const of = s.kind === 'part' ? cabinet.blockOfPart.get(s.id) : undefined
-      return of !== undefined && (of === cabinet.caseId || of === block)
-    }
-    const at = laid.findIndex((s) => s.kind !== 'opening' && !under(s))
-    laid.splice(at < 0 ? laid.length : at, 0, outline)
+// The boards that bound the opening `<block>:<section>`, from the engine's records (see above): the case's
+// carcass, and for a section of another block (the face frame) that block's own parts; then the dividers
+// of every split the section is in. Read as the screen reads a stored record: a list it lacks is none.
+export function boundingBoards(model: Model, cabinet: Cabinet, block: string, section: string): Set<string> {
+  const out = new Set<string>()
+  const caseRecord = blockById(model, cabinet.caseId)
+  if (caseRecord?.type === 'case') {
+    const supports = new Set((caseRecord.parts.supports ?? []).map((s) => s.board))
+    for (const id of blockParts(caseRecord)) if (!supports.has(id)) out.add(id)
   }
-  return laid
+  const own = blockById(model, block)
+  if (own?.type !== 'frame' && own?.type !== 'case') return out
+  if (own.type === 'frame') for (const id of blockParts(own)) out.add(id)
+  const parentOf = new Map<string, Section | null>(sectionPlaces(own).map((p) => [p.section.id, p.parent]))
+  for (let up = parentOf.get(section) ?? null; up; up = parentOf.get(up.id) ?? null) for (const id of up.split?.dividers ?? []) out.add(id)
+  return out
+}
+
+// What the stage paints, in order: the drawing, then for each outline (the case's first: its plane is
+// behind the face frame's) the outline, and clipped to its opening (`clips`, each a shape whose face the
+// layer is clipped to, all of them at once) every shape that doesn't bound it, in the drawing's order.
+// `ordered` is sortShapes' (back to front). A drawing with no outline is one layer.
+export interface Layer {
+  shapes: Shape[]
+  clips: Shape[]
+}
+
+export function layOutlines(model: Model, cabinet: Cabinet, ordered: Shape[]): Layer[] {
+  const drawing = ordered.filter((s) => s.kind !== 'opening')
+  const outlines = ordered.filter((s) => s.kind === 'opening')
+  if (outlines.length === 0) return [{ shapes: ordered, clips: [] }]
+  const keyOf = (s: Shape): string => s.faces[0]?.opening ?? ''
+  const blockOf = (s: Shape): string => keyOf(s).slice(0, keyOf(s).indexOf(':'))
+  const inCase = (s: Shape): boolean => blockOf(s) === cabinet.caseId
+  // The outline's rectangle in the back plane of its block's box: the far end of a face frame's opening.
+  const atBack = (outline: Shape): Shape[] => {
+    const box = cabinet.blocks.find((b) => b.id === blockOf(outline))?.box
+    if (!box || inCase(outline)) return []
+    const z = box.min[2]
+    return [{ ...outline, faces: outline.faces.map((f) => ({ ...f, pts: f.pts.map(([x, y]): Vec3 => [x, y, z]) })) }]
+  }
+  const layers: Layer[] = [{ shapes: drawing, clips: [] }]
+  for (const outline of [...outlines.filter(inCase), ...outlines.filter((s) => !inCase(s))]) {
+    const key = keyOf(outline)
+    const bounding = boundingBoards(model, cabinet, blockOf(outline), key.slice(key.indexOf(':') + 1))
+    layers.push({ shapes: [outline], clips: [] })
+    layers.push({ shapes: drawing.filter((s) => !(s.kind === 'part' && bounding.has(s.id))), clips: [outline, ...atBack(outline)] })
+  }
+  return layers
 }
