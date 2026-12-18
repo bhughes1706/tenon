@@ -100,7 +100,7 @@ describe('useCabinetSources', () => {
 
   it('a reader that skips reads nothing', async () => {
     const { result } = renderHook(() => useCabinetSources({ revalidate: true, skip: true }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0))) // How I build's read lands
     expect(result.current.failed).toBe(false)
     expect(hardwareReads()).toBe(0)
   })
