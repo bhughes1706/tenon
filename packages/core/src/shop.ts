@@ -48,7 +48,7 @@ export const ShopDefaultsSchema = z
         inset_gap: z.number().nonnegative().default(0.0625), // an inset door's gap to the opening, each side
         pair_gap: z.number().nonnegative().default(0.125), // between the two doors of a pair
         cabinet_door: idSchema('lib_').nullable().default(null), // null: the built-in Shaker cabinet door
-        hinge: idSchema('lib_').nullable().default(null), // null: the built-in hinge for the fit
+        hinge: idSchema('lib_').nullable().default(null), // null: the Hardware shelf's starter hinge for the fit (built in when gone)
       })
       .strict()
       .default({}),
@@ -91,7 +91,7 @@ export const ShopDefaultsSchema = z
         front_joint: DrawerFrontJointSchema.default('half_blind'),
         back_joint: DrawerBackJointSchema.default('dado'),
         front: z.enum(['applied', 'integral']).default('applied'),
-        // null: the built-in side-mount slide; 'runners': wooden runners, from the two clearances below.
+        // null: the Hardware shelf's starter side-mount slide (built in when gone); 'runners': wooden runners, from the two clearances below.
         slide: z.union([idSchema('lib_'), z.literal('runners')]).nullable().default(null),
         runner_side: z.number().nonnegative().default(0.03125), // wooden runners' room beside the box
         runner_top: z.number().nonnegative().default(0.0625), // and above it

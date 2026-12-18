@@ -16,7 +16,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ModelSchema, doorEntryRefusal, whatOf } from '@tenon/core'
+import { ModelSchema, STARTER_SLIDE_KEY, doorEntryRefusal, starterHingeKey, whatOf } from '@tenon/core'
 import type { HardwareType, ShopDefaults } from '@tenon/core'
 import { CUT_AT } from '../designer/model/cutAt.js'
 import { inT, parseIn, r32 } from '../designer/model/inches.js'
@@ -88,11 +88,13 @@ const FRONT_ATTACHED: Opt<Drawers['front']>[] = [
   { value: 'integral', label: 'Integral' },
 ]
 
-// The library settings' built-in choice (null), and the slide's wooden runners ('runners').
+// The library settings' default choice (null), and the slide's wooden runners ('runners'). The door's
+// default is the built-in Shaker door; the hinge's and the slide's are the Hardware shelf's starter
+// entries (starterLabel).
 const BUILT_IN = ''
 const SHAKER = 'Shaker cabinet door (built in)'
-const FIT_HINGE = 'Concealed hinge for the fit (built in)'
-const SIDE_SLIDE = 'Side-mount slide, full extension (built in)'
+const FIT_HINGE = 'Concealed hinge for the fit'
+const SIDE_SLIDE = 'Side-mount slide, full extension'
 const RUNNERS: Opt = { value: 'runners', label: 'Wooden runners' }
 
 const COMMON = 'Common practice: check against your own. A change reaches new parts only.'
@@ -439,9 +441,13 @@ export function Topic({ title, note, children }: { title: string; note: string; 
 // ── The shelves and species the cabinet settings choose from ─────────────────
 
 type Named = { id: string; name: string }
-// A shelf as read for a select: the entries a setting can name (`usable`), and every entry, to name
-// one stored that can't be used.
-type Shelf = { state: 'reading' } | { state: 'read'; usable: Named[]; all: Named[] } | { state: 'failed'; why: string }
+// A shelf as read for a select: the entries a setting can name (`usable`), those a new cabinet takes
+// when one is named (`taken`: the sources' test, which `usable`'s is stricter than), every entry, to
+// name one stored, and the starter entry a setting of null takes for each starter key (`starters`).
+type Shelf =
+  | { state: 'reading' }
+  | { state: 'read'; usable: Named[]; taken: Named[]; all: Named[]; starters: Map<string, Named> }
+  | { state: 'failed'; why: string }
 type Listing = { state: 'reading' } | { state: 'read'; items: LibrarySummary[] } | { state: 'failed'; why: string }
 const READING = { state: 'reading' } as const
 const named = ({ id, name }: Named): Named => ({ id, name })
@@ -456,8 +462,12 @@ async function isDoor(id: string): Promise<boolean> {
   }
 }
 
-const isHinge = (t: HardwareType): boolean => whatOf(t) === 'hinge' && (t.hinge ?? null) !== null
-const isSlide = (t: HardwareType): boolean => ['slide', 'runners'].includes(whatOf(t) ?? '') && (t.slide ?? null) !== null
+// What a new cabinet takes as a hinge or a slide (server lib/sources.ts, useCabinetSources), and what
+// the page offers: one with its figures.
+const takesHinge = (t: HardwareType): boolean => whatOf(t) === 'hinge'
+const takesSlide = (t: HardwareType): boolean => ['slide', 'runners'].includes(whatOf(t) ?? '')
+const isHinge = (t: HardwareType): boolean => takesHinge(t) && (t.hinge ?? null) !== null
+const isSlide = (t: HardwareType): boolean => takesSlide(t) && (t.slide ?? null) !== null
 
 // The Doors shelf (each entry read, to ask whether it is one door) and the Hardware shelf, read as the
 // page opens: they may have changed since it was last open.
@@ -473,21 +483,46 @@ function useShelves(): { doors: Shelf; hinges: Shelf; slides: Shelf } {
     listLibrary('doors')
       .then(async (listed) => {
         const doors = await Promise.all(listed.map(async (d) => ((await isDoor(d.id)) ? named(d) : null)))
-        if (live) setDoors({ state: 'read', usable: doors.filter((d): d is Named => d !== null), all: listed.map(named) })
+        const usable = doors.filter((d): d is Named => d !== null)
+        if (live) setDoors({ state: 'read', usable, taken: usable, all: listed.map(named), starters: new Map() })
       })
       .catch((e: unknown) => live && setDoors({ state: 'failed', why: say(e) }))
     return () => {
       live = false
     }
   }, [])
-  const of = (keep: (t: HardwareType) => boolean): Shelf =>
-    hardware.state !== 'read'
-      ? hardware
-      : { state: 'read', usable: hardware.items.filter((i) => i.hardware_type && keep(i.hardware_type)).map(named), all: hardware.items.map(named) }
-  return { doors, hinges: of(isHinge), slides: of(isSlide) }
+  const of = (keep: (t: HardwareType) => boolean, take: (t: HardwareType) => boolean): Shelf => {
+    if (hardware.state !== 'read') return hardware
+    const taken = hardware.items.filter((i) => i.hardware_type && take(i.hardware_type))
+    // The first listed that is each starter (the listing is in the order the server keeps), when it can be taken.
+    const starters = new Map<string, Named>()
+    const seen = new Set<string>()
+    for (const i of hardware.items) {
+      if (!i.starter_key || seen.has(i.starter_key)) continue
+      seen.add(i.starter_key)
+      if (taken.includes(i)) starters.set(i.starter_key, named(i))
+    }
+    return {
+      state: 'read',
+      usable: hardware.items.filter((i) => i.hardware_type && keep(i.hardware_type)).map(named),
+      taken: taken.map(named),
+      all: hardware.items.map(named),
+      starters,
+    }
+  }
+  return { doors, hinges: of(isHinge, takesHinge), slides: of(isSlide, takesSlide) }
 }
 
-// A library setting's choices: the built-in one, any others (wooden runners), the usable entries, and
+// What a hinge or slide setting of null is: the Hardware shelf's starter entry for the role, by its
+// name (spec §5.5–5.6, final review I2 and M12), and the copy in code, "(built in)", only when the shelf
+// has none a cabinet can take. `role` says which, and `extra` what follows the name.
+function starterLabel(shelf: Shelf, key: string, role: string, extra = ''): string {
+  if (shelf.state !== 'read') return `${role}, from the Hardware shelf`
+  const entry = shelf.starters.get(key)
+  return entry ? `${entry.name} (from the Hardware shelf${extra})` : `${role} (built in)`
+}
+
+// A library setting's choices: the default one, any others (wooden runners), the usable entries, and
 // the stored one where it is none of them.
 function entryOptions(shelf: Shelf, value: string, first: Opt[]): Opt[] {
   const opts = [...first, ...(shelf.state === 'read' ? shelf.usable.map((n) => ({ value: n.id, label: n.name })) : [])]
@@ -499,7 +534,9 @@ function entryOptions(shelf: Shelf, value: string, first: Opt[]): Opt[] {
       : shelf.state === 'failed'
         ? "The entry it names (the shelf couldn't be read)"
         : stored
-          ? `${stored.name}: can't be used, so the built-in one is`
+          ? shelf.taken.some((n) => n.id === value)
+            ? stored.name // a new cabinet takes it, though the page doesn't offer it (it has no figures)
+            : `${stored.name}: can't be used, so the built-in one is`
           : 'An entry no longer on the shelf'
   return [...opts, { value, label }]
 }
@@ -740,11 +777,11 @@ export function HowIBuildPage() {
         )}
         {entry(
           'Hinge',
-          'New cabinet doors hang on this hinge from the Hardware shelf. The built-in one is the concealed hinge for the fit.',
+          'New cabinet doors hang on this hinge from the Hardware shelf. Left as it is, they hang on its concealed hinge for the fit.',
           shelves.hinges,
           'Hardware',
           doors.hinge,
-          [{ value: BUILT_IN, label: FIT_HINGE }],
+          [{ value: BUILT_IN, label: starterLabel(shelves.hinges, starterHingeKey(shop), FIT_HINGE, ', for the fit') }],
           (v) => ({ doors: { hinge: v } }),
         )}
       </Topic>
@@ -840,7 +877,7 @@ export function HowIBuildPage() {
           shelves.slides,
           'Hardware',
           drawers.slide,
-          [{ value: BUILT_IN, label: SIDE_SLIDE }, RUNNERS],
+          [{ value: BUILT_IN, label: starterLabel(shelves.slides, STARTER_SLIDE_KEY, SIDE_SLIDE) }, RUNNERS],
           (v) => ({ drawers: { slide: v } }),
         )}
         {inch('drawers', 'runner_side', 'Runner side clearance', 'A drawer on wooden runners has this much room each side of its box.', 'from')}

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act, screen, waitFor, within } from '@testing-library/react'
 import { makeEmptyModel, SHOP_DEFAULTS } from '@tenon/core'
-import type { ShopDefaults } from '@tenon/core'
+import type { HardwareType, ShopDefaults } from '@tenon/core'
 import { cabinet, starter } from '../../designer/__tests__/fixtures.js'
 import { readDoor } from '../../designer/model/door.js'
 import { useScreenStore } from '../../designer/screenStore.js'
@@ -448,7 +448,7 @@ describe('How I build: cases and drawers', () => {
     expect(api.putHowIBuild).toHaveBeenCalledTimes(5)
   })
 
-  it('the door style, the hinge and the slide are the shelf entries each can be, and the built-in one', async () => {
+  it('the door style, the hinge and the slide are the shelf entries each can be, and the default one', async () => {
     // A cabinet saved on the Doors shelf isn't a door a cabinet can hang.
     const { user, api } = renderScreen(cabinet('wall_pair'), { path: '/settings', species: HARNESS_SHOP_SPECIES })
     await screen.findByRole('heading', { level: 1, name: 'Settings' })
@@ -460,8 +460,8 @@ describe('How I build: cases and drawers', () => {
 
     const doors = (await api.listLibrary('doors')).map((d) => d.name).filter((n) => n !== 'Wall cabinet, saved')
     expect(options('Cabinet door style')).toEqual(['Shaker cabinet door (built in)', ...doors])
-    expect(options('Hinge')).toEqual(['Concealed hinge for the fit (built in)', 'Concealed hinge, face frame, 1/2″ overlay', 'Concealed hinge, inset'])
-    expect(options('Slide')).toEqual(['Side-mount slide, full extension (built in)', 'Wooden runners', 'Side-mount slide, full extension', 'Undermount slide, full extension'])
+    expect(options('Hinge')).toEqual(['Concealed hinge, face frame, 1/2″ overlay (from the Hardware shelf, for the fit)', 'Concealed hinge, face frame, 1/2″ overlay', 'Concealed hinge, inset'])
+    expect(options('Slide')).toEqual(['Side-mount slide, full extension (from the Hardware shelf)', 'Wooden runners', 'Side-mount slide, full extension', 'Undermount slide, full extension'])
 
     await user.selectOptions(combo('Cabinet door style'), 'Slab door')
     await waitFor(() => expect(api.putHowIBuild).toHaveBeenLastCalledWith({ doors: { cabinet_door: 'lib_slab_door' } }))
@@ -475,6 +475,35 @@ describe('How I build: cases and drawers', () => {
     expect(api.putHowIBuild).toHaveBeenCalledTimes(4)
   })
 
+  // Left as it is, the hinge and the slide are the Hardware shelf's starters (final review I2 and M12):
+  // the label names the entry, and says "(built in)" only when the shelf has none it can use. An entry
+  // the sources take is never called one that can't be used.
+  it('the default hinge and slide name the shelf entry, the built-in one only when it is gone, and none is falsely unusable', async () => {
+    const { user, api } = renderScreen(makeEmptyModel('mdl_empty', 'Empty'), {
+      path: '/settings',
+      species: HARNESS_SHOP_SPECIES,
+      shop: { ...SHOP_DEFAULTS, doors: { ...SHOP_DEFAULTS.doors, cabinet_fit: 'inset', hinge: 'lib_OLDBUTT0001' } },
+    })
+    await screen.findByRole('heading', { level: 1, name: 'Settings' })
+    // The side-mount starter deleted from the shelf; a butt hinge stored by build 1 (no hinge figures:
+    // the page doesn't offer it, but a cabinet's door takes it, as the server does).
+    const butt = {
+      id: 'lib_OLDBUTT0001', shelf: 'hardware', name: 'Old butt hinge', thumbnail: null, created_at: null, updated_at: null, starter_key: null,
+      hardware_type: { name: 'Old butt hinge', kind: 'butt_hinge', size: [3, 1, 0.125], unit_cost: null, supplier: null } as unknown as HardwareType,
+    }
+    const listed = [...(await api.listLibrary()).filter((i) => i.id !== 'lib_hw_slide_side_full'), butt]
+    api.listLibrary.mockImplementation(async (shelf?: string) => listed.filter((i) => !shelf || i.shelf === shelf))
+    await user.click(pick('How I build'))
+    await screen.findByRole('heading', { level: 1, name: 'How I build' })
+    await waitFor(() => expect(combo('Slide').disabled).toBe(false))
+    await waitFor(() => expect(combo('Hinge').disabled).toBe(false))
+
+    expect(options('Slide')[0]).toBe('Side-mount slide, full extension (built in)')
+    expect(options('Hinge')[0]).toBe('Concealed hinge, inset (from the Hardware shelf, for the fit)')
+    expect(combo('Hinge').selectedOptions[0].textContent).toBe('Old butt hinge')
+    expect(document.body.textContent).not.toContain("can't be used")
+  })
+
   it('a choice the server refuses keeps the old one and says why', async () => {
     const { user, api } = await openShop()
     api.putHowIBuild.mockRejectedValueOnce(new Error("That isn't a slide on the Hardware shelf."))
@@ -482,7 +511,7 @@ describe('How I build: cases and drawers', () => {
     await user.selectOptions(combo('Slide'), 'Undermount slide, full extension')
 
     expect((await screen.findByRole('alert')).textContent).toBe("Not saved: That isn't a slide on the Hardware shelf.")
-    expect(combo('Slide').selectedOptions[0].textContent).toBe('Side-mount slide, full extension (built in)')
+    expect(combo('Slide').selectedOptions[0].textContent).toBe('Side-mount slide, full extension (from the Hardware shelf)')
   })
 })
 

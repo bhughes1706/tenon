@@ -23,6 +23,7 @@ import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { useIsMobile } from '../../lib/useIsMobile.js'
 import { CommandPalette } from '../../ui/CommandPalette.js'
 import { boardDimKey } from '../drawing/dims.js'
+import { isCabinet } from '../model/cabinet.js'
 import type { HitAt } from '../model/hardwarePlace.js'
 import { useScreenStore } from '../screenStore.js'
 import { Card } from './Card.js'
@@ -50,7 +51,8 @@ export function DesignerScreen() {
   usePieceChanges()
   useRemoteRefusals()
   useHowIBuild({ revalidate: true }) // new parts start from How I build, which may have been changed in another tab
-  useCabinetSources({ revalidate: true }) // and a new door, hinge and slide from the library entries it names, read again too
+  const cabinet = useModelStore((s) => s.model !== null && isCabinet(s.model))
+  useCabinetSources({ revalidate: true, skip: !cabinet }) // and a cabinet's new door, hinge and slide from the library, read again too
 
   // A piece opened (or another tab): nothing on screen points into it yet.
   useEffect(() => {
@@ -81,6 +83,7 @@ export function DesignerScreen() {
         {!readOnly && <NumbersColumn />}
         <Stage hitAt={hitAt} readOnly={readOnly} />
         <aside className="side" aria-label="The picked part and the cut list">
+          {!readOnly && cabinet && <LibraryUnread />}
           <Card readOnly={readOnly} />
           <CutPanel readOnly={readOnly} />
           <ChangeStrip />
@@ -92,6 +95,23 @@ export function DesignerScreen() {
       <Toast />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} ctx={ctx} />
     </div>
+  )
+}
+
+// The library couldn't be read on a cabinet (final review M8): said over the card, with Try again, so
+// the controls never wait with no words. An edit that takes a door, a hinge or a slide from it is
+// refused in words until it answers, and the others go ahead (useBlockEdit); the window taking the
+// focus reads again too (useCabinetSources).
+function LibraryUnread() {
+  const { failed, retry } = useCabinetSources()
+  if (!failed) return null
+  return (
+    <p className="warn unread" role="status">
+      {"The library couldn't be read, so changes that take a door, a hinge or a slide from it are waiting. "}
+      <button className="lnk" onClick={retry}>
+        Try again
+      </button>
+    </p>
   )
 }
 

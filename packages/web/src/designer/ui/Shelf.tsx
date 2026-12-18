@@ -232,10 +232,12 @@ export function Shelf({ shelf }: { shelf: ShelfName }) {
   // What a starter is built fresh from, read again as the shelf opens (the server reads them on every
   // copy it makes). Every hook read every render.
   const { shop, loading: shopLoading } = useHowIBuild({ revalidate: true })
-  const { sources, loading: sourcesLoading } = useCabinetSources({ revalidate: true })
-  // A built-in starter waits for How I build, and a cabinet for the entries it names too (a door is built
-  // from How I build alone); what Brian saved is copied as it is, and waits for nothing.
-  const waits = (item: ShelfItem): boolean => item.starter_key !== null && (shopLoading || (item.shelf === 'cases' && sourcesLoading))
+  const { sources, loading: sourcesLoading, failed: sourcesFailed, retry } = useCabinetSources({ revalidate: true, skip: shelf !== 'cases' })
+  // A built-in starter waits for How I build, and a cabinet for the library entries it takes too (a door
+  // is built from How I build alone), and says so when they couldn't be read; what Brian saved is copied
+  // as it is, and waits for nothing.
+  const waits = (item: ShelfItem): boolean =>
+    item.starter_key !== null && (shopLoading || (item.shelf === 'cases' && (sourcesLoading || sourcesFailed)))
   const [refusal, setRefusal] = useState<string | null>(null)
   const starting = useRef(false)
   const words = WORDS[shelf]
@@ -329,6 +331,14 @@ export function Shelf({ shelf }: { shelf: ShelfName }) {
         {refusal && (
           <p className="warn" role="alert">
             {refusal}
+          </p>
+        )}
+        {empty && shelf === 'cases' && sourcesFailed && (
+          <p className="warn" role="status">
+            {"The library couldn't be read, so these wait for the hinge and slide they take from it. "}
+            <button className="lnk" onClick={retry}>
+              Try again
+            </button>
           </p>
         )}
         <div className="ledge">

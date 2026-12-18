@@ -471,7 +471,10 @@ describe('hardware on a part of no door', () => {
 })
 
 describe('the library entries How I build names', () => {
-  it("a slide that can't be read yet holds the edits that need it, and is never the built-in one", async () => {
+  // A library read that fails (final review M8): the screen says so, with Try again; an edit that takes
+  // a door, hinge or slide from the library is refused in words, never made with the built-in one; an
+  // edit that takes none goes ahead.
+  it("a slide that can't be read says so, refuses the edits that need it in words, and is never the built-in one", async () => {
     const { m, ff, lower } = b18()
     const shop = { ...SHOP_DEFAULTS, drawers: { ...SHOP_DEFAULTS.drawers, slide: 'lib_hw_slide_under' } }
     // How I build is held until the Hardware shelf is made to fail, so the first read of the slide fails.
@@ -479,16 +482,43 @@ describe('the library entries How I build names', () => {
     const shopWait = new Promise<void>((resolve) => (release = resolve))
     const { api } = await open(m, { shop, shopWait })
     const listed = must(api.listLibrary.getMockImplementation())
-    api.listLibrary.mockImplementation(async (shelf) => (shelf === 'hardware' ? Promise.reject(new Error('The library is not answering.')) : listed(shelf)))
+    let answers = false
+    api.listLibrary.mockImplementation(async (shelf) =>
+      shelf === 'hardware' && !answers ? Promise.reject(new Error('The library is not answering.')) : listed(shelf),
+    )
     release()
     await waitFor(() => expect(api.listLibrary).toHaveBeenCalledWith('hardware'))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0))) // the failed read lands
+    const line = await within(side()).findByRole('status')
+    expect(line.textContent).toBe("The library couldn't be read, so changes that take a door, a hinge or a slide from it are waiting. Try again")
+
     await picked({ opening: { block: ff, section: lower.section } })
     const drawer = choice('Holds', 'Drawer') as HTMLButtonElement
-    expect(drawer.disabled).toBe(true)
+    expect(drawer.disabled).toBe(false) // never disabled with no words
     fireEvent.click(drawer)
+    expect(alert()?.textContent).toContain("The library couldn't be read, and this takes a door, a hinge or a slide from it.")
     await settled()
     expect(api.applyModelOps).not.toHaveBeenCalled()
+    expect(now().openings.find((o) => o.section === lower.section)?.fill.kind).toBe('door')
+
+    // Adding a rail takes nothing from the library: it goes ahead.
+    fireEvent.click(within(card()).getByRole('button', { name: 'Add a rail' }))
+    await settled()
+    expect(api.applyModelOps).toHaveBeenCalledTimes(1)
+    await act(() => store().undo())
+    await settled()
+
+    // The library answers: Try again reads it, the line goes, and the drawer rides on the undermount slide.
+    answers = true
+    fireEvent.click(within(line).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(within(side()).queryByRole('status')).toBeNull())
+    await picked({ opening: { block: ff, section: lower.section } })
+    fireEvent.click(choice('Holds', 'Drawer'))
+    await settled()
+    expect(now().openings.find((o) => o.section === lower.section)?.fill.kind).toBe('drawer')
+    // Its box is the opening's 15 less the undermount slide's 5/16″ each side (the side-mount's 1/2″ would make it 14).
+    const widths = now().blocks.filter((b) => b.type === 'drawer_box').map((b) => must(b.box).max[0] - must(b.box).min[0])
+    expect(widths.sort((a, b) => a - b)).toEqual([14, 14.375])
+    noNaN()
   })
 })
 

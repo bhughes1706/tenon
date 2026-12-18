@@ -5,7 +5,7 @@ import path from 'path'
 import { SHOP_DEFAULTS, builtInSources, woodenRunners } from '@tenon/core'
 import type { Model, ShopDefaults, Sources } from '@tenon/core'
 import { openDb, getDb } from '../db.js'
-import { listLibrary, seedStarterLibrary } from './library.js'
+import { listLibrary, seedStarterLibrary, updateHardwareEntry } from './library.js'
 import { resolveSources } from './sources.js'
 
 // Where a new cabinet's door, hinge and slide come from (build 2a, Task 15): the library entries How
@@ -33,7 +33,7 @@ const idOf = (shelf: string, pick: (i: ReturnType<typeof listLibrary>[number]) =
 const hardware = (key: string) => idOf('hardware', (i) => i.starter_key === key)
 
 describe('resolveSources', () => {
-  it('is the built-in sources when How I build names nothing', () => {
+  it('is the built-in sources when How I build names nothing and the shelf\'s starters are as seeded', () => {
     same(resolveSources(SHOP_DEFAULTS), builtInSources(SHOP_DEFAULTS))
     expect(say).not.toHaveBeenCalled()
   })
@@ -105,5 +105,82 @@ describe('resolveSources', () => {
     expect(resolveSources(runners).slide).toEqual(woodenRunners(runners))
     expect(resolveSources(runners).slide.slide).toMatchObject({ side_clear: 0.0625, top_clear: 0.125 })
     expect(say).not.toHaveBeenCalled()
+  })
+})
+
+describe('the default hinge and slide: the Hardware shelf entries (final review I2)', () => {
+  // With How I build naming no hinge or slide, a new cabinet takes the Hardware shelf's starter entry for
+  // the role (spec §5.5–5.6), as he has edited it; the copy in code only when that entry is gone or can't
+  // be used. Each test puts the shelf back as it found it.
+  type Row = { id: string; shelf: string; name: string; doc: string; created_at: string; updated_at: string; starter_key: string }
+  const rowOf = (id: string) => getDb().prepare('SELECT id, shelf, name, doc, created_at, updated_at, starter_key FROM library_items WHERE id = ?').get(id) as Row
+  const putBack = (row: Row) => {
+    getDb().prepare('DELETE FROM library_items WHERE id = ?').run(row.id)
+    getDb().prepare('INSERT INTO library_items (id, shelf, name, doc, created_at, updated_at, starter_key) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(row.id, row.shelf, row.name, row.doc, row.created_at, row.updated_at, row.starter_key)
+  }
+  const gone = (id: string) => getDb().prepare('DELETE FROM library_items WHERE id = ?').run(id)
+  const builtIn = (s: ShopDefaults) => builtInSources(s)
+
+  it('the slide is the shelf\'s side-mount starter, as he edited it', () => {
+    const was = rowOf(hardware('slide_side_full'))
+    try {
+      updateHardwareEntry(was.id, { slide: { side_clear: 0.4375 }, unit_cost: 21 })
+      const got = resolveSources(SHOP_DEFAULTS).slide
+      expect(got).toMatchObject({ key: 'slide_side_full', unit_cost: 21 })
+      expect(got.slide?.side_clear).toBe(0.4375)
+      expect(say).not.toHaveBeenCalled()
+    } finally {
+      putBack(was)
+    }
+  })
+
+  it('with the side-mount starter gone from the shelf, the slide is the built-in one, with a line in the log', () => {
+    const was = rowOf(hardware('slide_side_full'))
+    try {
+      gone(was.id)
+      expect(resolveSources(SHOP_DEFAULTS).slide).toEqual(builtIn(SHOP_DEFAULTS).slide)
+      expect(say).toHaveBeenCalledTimes(1)
+      expect(String(say.mock.calls[0][0])).toContain('how_i_build')
+      expect(String(say.mock.calls[0][0])).toContain('slide_side_full')
+    } finally {
+      putBack(was)
+    }
+  })
+
+  it('the hinge is the shelf\'s starter for the fit, as he edited it', () => {
+    for (const [fit, key] of [['overlay', 'hinge_ff_half'], ['inset', 'hinge_inset']] as const) {
+      const was = rowOf(hardware(key))
+      try {
+        updateHardwareEntry(was.id, { unit_cost: 7.5, hinge: { from_ends: 2.5 } })
+        const got = resolveSources(shop({ cabinet_fit: fit })).hinge
+        expect(got, fit).toMatchObject({ key, unit_cost: 7.5 })
+        expect(got.hinge?.from_ends, fit).toBe(2.5)
+        expect(say, fit).not.toHaveBeenCalled()
+      } finally {
+        putBack(was)
+      }
+    }
+  })
+
+  it('with the starter hinge for the fit gone, or not a hinge, the hinge is the built-in one, with a line in the log', () => {
+    for (const [fit, key] of [['overlay', 'hinge_ff_half'], ['inset', 'hinge_inset']] as const) {
+      const s = shop({ cabinet_fit: fit })
+      const was = rowOf(hardware(key))
+      try {
+        gone(was.id)
+        expect(resolveSources(s).hinge, fit).toEqual(builtIn(s).hinge)
+        expect(say, fit).toHaveBeenCalledTimes(1)
+        expect(String(say.mock.calls[0][0]), fit).toContain(key)
+        say.mockClear()
+        // Stored as something that isn't a hinge (a pull, under the starter's key): it can't be used.
+        putBack({ ...was, doc: JSON.stringify({ ...JSON.parse(was.doc), kind: 'bar_pull', what: 'pull', hinge: null }) })
+        expect(resolveSources(s).hinge, fit).toEqual(builtIn(s).hinge)
+        expect(say, fit).toHaveBeenCalledTimes(1)
+        say.mockClear()
+      } finally {
+        putBack(was)
+      }
+    }
   })
 })

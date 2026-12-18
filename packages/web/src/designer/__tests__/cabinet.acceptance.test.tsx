@@ -644,4 +644,39 @@ describe('cabinets design §10: done when', () => {
     expect(rightBox.min[0] - s.max[0]).toBe(0.5)
     fine('B36 with his door')
   }, 120_000)
+
+  // Spec §5.5–5.6 (final review I2): with How I build left at its defaults, a new drawer rides on the
+  // Hardware shelf's side-mount slide as he has it, so a clearance changed on the Hardware page reaches
+  // a new drawer bank: its 15″ openings less 7/16″ each side, 14 1/8″.
+  it('7c. the side-mount slide’s clearance changed on the Hardware page reaches a new drawer bank, How I build at its defaults', async () => {
+    const { user, api, router } = openJob([
+      { id: 'mdl_hall', name: 'Hall base' },
+      { id: 'mdl_bench', name: 'Bench drawers' },
+    ])
+    await opened('Hall base')
+    await user.click(within(banner()).getByRole('button', { name: 'Hall base', expanded: false }))
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Hardware' }))
+    await screen.findByRole('heading', { level: 1, name: 'Hardware' })
+    const entry = await screen.findByRole('region', { name: SIDE })
+    await user.click(within(entry).getByRole('button', { name: SIDE, expanded: false }))
+    const clearance = within(entry).getByRole('textbox', { name: 'Side clearance' }) as HTMLInputElement
+    await user.clear(clearance)
+    await user.type(clearance, '7/16{Enter}')
+    await waitFor(() => expect(api.updateHardwareEntry).toHaveBeenCalledWith('lib_hw_slide_side_full', { slide: { side_clear: 0.4375 } }))
+    await waitFor(() => expect(clearance.value).toBe('7/16″'))
+    fine('the side-mount slide’s side clearance 7/16″')
+
+    await act(async () => {
+      await router.navigate('/designer/mdl_bench')
+    })
+    await opened('Bench drawers')
+    await startCabinet(user, BANK)
+    const boxes = now().blocks.filter((b) => b.type === 'drawer_box')
+    expect(boxes).toHaveLength(4)
+    for (const b of boxes) expect(sizeOf(must(b.box, `${b.words}'s box`))[0]).toBe(14.125)
+    for (const n of [1, 2, 3, 4]) expect(rowNamed(`Drawer, row ${n} from the top`, 'Box front').slice(1, 3)).toEqual(['1', '14 1/8'])
+    expect(hwRows().map((r) => r.slice(0, 4))).toEqual([[SIDE, '4', '$18.00', '$72.00']])
+    expect(api.putHowIBuild).not.toHaveBeenCalled()
+    fine('a new drawer bank on the edited slide')
+  }, 120_000)
 })

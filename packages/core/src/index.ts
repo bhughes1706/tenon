@@ -24,6 +24,6 @@ export * from './shop.js'
 // The starter doors and hardware (rules/starters): last, as they build with validators + apply.
 export * from './rules/starters/index.js'
 // The built-in door, hinge and slide a new cabinet uses when How I build names no library entry (build 2a).
-export { builtInSources, woodenRunners, type Sources } from './rules/starters/sources.js'
+export { STARTER_SLIDE_KEY, builtInSources, starterHingeKey, woodenRunners, type Sources } from './rules/starters/sources.js'
 // The three starters the first seeding made, for the server to tell them from a door Brian saved (Task 12).
 export { oldStarters, type OldStarter } from './rules/blocks/legacy/oldStarters.js'
