@@ -9,6 +9,7 @@ import { SHOP_DEFAULTS } from '@tenon/core'
 import type { ShopDefaults } from '@tenon/core'
 import { openDb, getDb } from '../db.js'
 import { getHowIBuild } from '../lib/howIBuild.js'
+import { listLibrary, seedStarterLibrary } from '../lib/library.js'
 import howIBuildRouter from './howIBuild.js'
 
 // The REST face of "How I build" (build 1, Task 12): the shop's defaults, stored as the settings
@@ -20,6 +21,7 @@ let base: string
 
 beforeAll(async () => {
   openDb(fs.mkdtempSync(path.join(os.tmpdir(), 'tenon-how-i-build-')))
+  seedStarterLibrary() // the library entries a setting may name
   const app = express()
   app.use(express.json())
   app.use('/api/how-i-build', howIBuildRouter)
@@ -78,6 +80,33 @@ describe('/api/how-i-build', () => {
 
     // A whole one replaces them all.
     expect((await call('PUT', SHOP_DEFAULTS)).body).toEqual(SHOP_DEFAULTS)
+  })
+
+  it('PUT takes cases and drawers, and refuses an id on the wrong shelf', async () => {
+    const hardware = (key: string) => listLibrary('hardware').find((i) => i.starter_key === key)!.id
+    const door = listLibrary('doors').find((i) => i.name === 'Slab door')!.id
+    const bank = listLibrary('cases')[0].id
+
+    const saved = await call('PUT', { cases: { base_h: 5 }, drawers: { slide: hardware('slide_under'), bottom_up: 0.375 } })
+    expect(saved.status).toBe(200)
+    expect(saved.body.cases).toEqual({ ...SHOP_DEFAULTS.cases, base_h: 5 })
+    expect(saved.body.drawers).toEqual({ ...SHOP_DEFAULTS.drawers, slide: hardware('slide_under'), bottom_up: 0.375 })
+    expect((await call('GET')).body).toEqual(saved.body)
+    expect(JSON.parse(stored()!).cases.base_h).toBe(5)
+
+    for (const [body, words] of [
+      [{ doors: { cabinet_door: bank } }, "That door isn't on the Doors shelf."],
+      [{ doors: { hinge: door } }, "That isn't a hinge on the Hardware shelf."],
+      [{ drawers: { slide: hardware('hinge_ff_half') } }, "That isn't a slide on the Hardware shelf."],
+    ] as const) {
+      const r = await call('PUT', body)
+      expect(r.status).toBe(400)
+      expect(r.body.error).toBe(words)
+    }
+    expect((await call('GET')).body).toEqual(saved.body) // the refused ones saved nothing
+    const unknown = await call('PUT', { cases: { colour: 'red' } })
+    expect(unknown.status).toBe(400)
+    expect(unknown.body.error).toContain('The settings in cases are stock')
   })
 
   it('PUT an unknown key is 400 with a message', async () => {

@@ -22,6 +22,7 @@ export const REQUIRED_MIGRATIONS = [
   '005_hardware_from_drawing.sql',
   '006_library.sql',
   '007_starters_and_glass.sql',
+  '008_cabinets.sql',
 ] as const
 
 // In the production bundle (dist/), migrations are copied alongside index.js.

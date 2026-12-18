@@ -39,12 +39,12 @@ const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(os.homedir(), '.t
 openDb(dataDir)
 log.info({ dataDir }, 'database ready')
 
-// Put the nine starter doors and the hardware on the library's shelves (once: version 2 of the
+// Put the starter doors, cabinets and hardware on the library's shelves (once: version 3 of the
 // starters), replacing the three untouched old ones. openDb has already converted the stored
 // documents. A failure here must not keep the server from starting: the shelves are just as they were.
 try {
   const seeded = seedStarterLibrary()
-  if (seeded > 0) log.info({ items: seeded }, 'starter doors and hardware put on the library shelves')
+  if (seeded > 0) log.info({ items: seeded }, 'starter doors, cabinets and hardware put on the library shelves')
 } catch (err) {
   log.error({ err }, 'could not seed the starter library')
 }

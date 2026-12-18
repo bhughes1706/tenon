@@ -7,18 +7,21 @@
 // createModel, through pieceFromLibraryItem below) COPIES the doc, so a model never reads the
 // library again: saving over an item, renaming it or deleting it cannot reach a model made from
 // it. The model keeps the item's name in `piece.from`, so "Your copy of ... from the Doors shelf"
-// still reads after the item is gone.
+// still reads after the item is gone. The exception is a built-in starter (an item with a
+// starter_key): it is built fresh from How I build when a model is started from it, so the
+// settings the shop has now reach the new piece (never one that exists).
 //
 // This file must not import modelService.ts (which imports it); it reads the models table itself.
 import { getDb } from '../db.js'
 import {
-  ModelSchema, HardwareTypeSchema, evaluateRules, buildStarterPieces, makeLibraryId, oldStarters, upgradeDoc,
-  STARTER_HARDWARE,
+  ModelSchema, HardwareTypeSchema, evaluateRules, buildStarter, buildStarterPieces, blockById, extractDoor, isDoorBlock,
+  makeLibraryId, makeModelId, oldStarters, upgradeDoc, STARTER_HARDWARE,
 } from '@tenon/core'
 import type { Model, HardwareType } from '@tenon/core'
 import { getHowIBuild } from './howIBuild.js'
 import { LibraryError } from './libraryError.js'
 import { issuesOf, shelvedDoc } from './shelvedDoc.js'
+import { resolveSources } from './sources.js'
 
 // The error and the shelved form live in files of their own, which don't touch the database, so
 // convertDocs.ts (run by openDb) can use them without importing db.js back. The error is
@@ -40,6 +43,9 @@ export interface LibraryItem {
   thumbnail: string | null
   created_at: string | null
   updated_at: string | null
+  // The key of the built-in starter this item is (core's buildStarterPieces and STARTER_HARDWARE give
+  // them), or null for anything he saved, and for a starter he has saved over.
+  starter_key: string | null
 }
 
 // What a shelf listing carries: no piece docs (fetch one with getLibraryItem), but the hardware
@@ -54,6 +60,7 @@ type Row = {
   thumbnail: string | null
   created_at: string | null
   updated_at: string | null
+  starter_key: string | null
 }
 
 const toItem = (r: Row): LibraryItem => ({
@@ -64,6 +71,7 @@ const toItem = (r: Row): LibraryItem => ({
   thumbnail: r.thumbnail,
   created_at: r.created_at,
   updated_at: r.updated_at,
+  starter_key: r.starter_key,
 })
 
 function checkShelf(shelf: unknown): LibraryShelf {
@@ -82,21 +90,34 @@ function checkName(name: unknown, what = 'name'): string {
 
 // ── Reading ──────────────────────────────────────────────────────────────────
 
+// A hardware item's document read as a hardware type: one stored by build 1 has no what, mount or
+// key, and the schema fills them in (from its kind), so what the listing and resolveSources read
+// is whole. Undefined, and said once in the log, for a document that is not a hardware type.
+function hardwareTypeOf(id: string, json: string): HardwareType | undefined {
+  try {
+    const parsed = HardwareTypeSchema.safeParse(JSON.parse(json))
+    if (parsed.success) return parsed.data
+    console.error(`library: the hardware item ${id} is not a hardware type (${issuesOf(parsed.error, 'doc')}), so its type is left out of the listing.`)
+  } catch {
+    console.error(`library: the hardware item ${id} is not valid JSON, so its type is left out of the listing.`)
+  }
+  return undefined
+}
+
 export function listLibrary(shelf?: string): LibrarySummary[] {
   if (shelf !== undefined) checkShelf(shelf)
   const where = shelf === undefined ? '' : ' WHERE shelf = ?'
   const rows = getDb()
     .prepare(
-      `SELECT id, shelf, name, thumbnail, created_at, updated_at,
+      `SELECT id, shelf, name, thumbnail, created_at, updated_at, starter_key,
               CASE WHEN shelf = 'hardware' THEN doc END AS hardware_doc
        FROM library_items${where} ORDER BY created_at, rowid`,
     )
     .all(...(shelf === undefined ? [] : [shelf])) as Array<Omit<Row, 'doc'> & { hardware_doc: string | null }>
-  return rows.map(({ hardware_doc, ...r }) => ({
-    ...r,
-    shelf: r.shelf as LibraryShelf,
-    ...(hardware_doc ? { hardware_type: JSON.parse(hardware_doc) as HardwareType } : {}),
-  }))
+  return rows.map(({ hardware_doc, ...r }) => {
+    const type = hardware_doc ? hardwareTypeOf(r.id, hardware_doc) : undefined
+    return { ...r, shelf: r.shelf as LibraryShelf, ...(type ? { hardware_type: type } : {}) }
+  })
 }
 
 export function getLibraryItem(id: string): LibraryItem | null {
@@ -152,6 +173,22 @@ export interface SaveToLibraryInput {
   modelId?: string | null // a piece, from a job's model ...
   hardwareType?: unknown // ... or a hardware type: exactly one of the two
   replaceId?: string | null // overwrite this item instead of adding one
+  blockId?: string | null // with modelId: save just this door of the piece, as a door on its own
+}
+
+const CABINET_ON_DOORS = 'That piece is a cabinet: save it to the Cases shelf, or save one of its doors.'
+const NOT_A_CABINET = 'Only a cabinet goes on the Cases shelf.'
+
+// Door `blockId` of `model` as a door on its own (core's extractDoor), named `name`; or the refusal, in shop
+// words: the piece has no such door, or a part of it is set against something that isn't the door's.
+function doorOut(model: Model, blockId: string, name: string): Model {
+  const block = blockById(model, blockId)
+  if (!block || !isDoorBlock(block)) throw new LibraryError(`That piece has no door ${blockId}.`)
+  try {
+    return extractDoor(model, blockId, makeModelId(), name)
+  } catch (e) {
+    throw new LibraryError((e as Error).message)
+  }
 }
 
 export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
@@ -161,12 +198,15 @@ export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
 
   const hasModel = input.modelId != null && input.modelId !== ''
   const hasHardware = input.hardwareType != null
+  const hasBlock = input.blockId != null && input.blockId !== ''
   if (hasModel === hasHardware) {
     throw new LibraryError(
       `Give exactly one of model_id or hardware_type: model_id saves a piece from a job, hardware_type saves a ` +
         `hardware type. You gave ${hasModel ? 'both' : 'neither'}.`,
     )
   }
+  if (hasBlock && !hasModel) throw new LibraryError('block_id names a door of a piece: send model_id with it.')
+  if (hasBlock && shelf !== 'doors') throw new LibraryError('A door taken out of a piece goes on the Doors shelf.')
   if (hasModel && shelf === 'hardware') {
     throw new LibraryError(
       'The hardware shelf holds hardware types, not pieces: send hardware_type, or pick the doors, cases, ' +
@@ -193,12 +233,28 @@ export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
   }
 
   const now = new Date().toISOString()
-  const doc = hasHardware ? checkHardwareType(input.hardwareType) : shelvedDoc(modelForShelf(input.modelId as string), now)
+  let doc: Model | HardwareType
+  if (hasHardware) {
+    // Whatever he saves is his own: it is no built-in starter, whatever a drawing's copy of one carries.
+    doc = { ...checkHardwareType(input.hardwareType), key: null }
+  } else {
+    const model = modelForShelf(input.modelId as string)
+    if (hasBlock) {
+      doc = shelvedDoc(doorOut(model, input.blockId as string, name), now)
+    } else {
+      // A cabinet is not a door, and only a cabinet is a case (a piece with a case block).
+      const cabinet = model.blocks.some((b) => b.type === 'case')
+      if (shelf === 'doors' && cabinet) throw new LibraryError(CABINET_ON_DOORS)
+      if (shelf === 'cases' && !cabinet) throw new LibraryError(NOT_A_CABINET)
+      doc = shelvedDoc(model, now)
+    }
+  }
   const json = JSON.stringify(doc)
 
   if (replacing) {
-    // The item keeps its id and its created_at; a thumbnail of the old doc would mislead.
-    db.prepare('UPDATE library_items SET shelf = ?, name = ?, doc = ?, thumbnail = NULL, updated_at = ? WHERE id = ?')
+    // The item keeps its id and its created_at; a thumbnail of the old doc would mislead. It is no
+    // longer the built-in starter it may have been: a model started from it copies what is saved.
+    db.prepare('UPDATE library_items SET shelf = ?, name = ?, doc = ?, thumbnail = NULL, starter_key = NULL, updated_at = ? WHERE id = ?')
       .run(shelf, name, json, now, replacing.id)
     return getLibraryItem(replacing.id) as LibraryItem
   }
@@ -208,13 +264,65 @@ export function saveToLibrary(input: SaveToLibraryInput): LibraryItem {
   return getLibraryItem(id) as LibraryItem
 }
 
+// ── Hardware entries ────────────────────────────────────────────────────────
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+// The hardware item `id`; null when there is no such item, and a refusal when it is on another shelf.
+function hardwareItem(id: string, doing: string): LibraryItem | null {
+  const item = getLibraryItem(id)
+  if (item && item.shelf !== 'hardware') throw new LibraryError(`Only a hardware entry can be ${doing}.`)
+  return item
+}
+
+// The fields of hardware entry `id` changed to `patch` (a part of a hardware type: what is sent
+// replaces what is there, field by field, a slide or a hinge whole). The result must still be a
+// hardware type, in the schema's own words when it isn't, and nothing is written. The entry keeps its
+// key (a starter is still the starter, whatever the patch says), and its name on the shelf follows a
+// name the patch gives. Returns the item, or null when there is none. A model keeps its own copy of
+// the entry, so no model changes.
+export function updateHardwareEntry(id: string, patch: unknown): LibraryItem | null {
+  const item = hardwareItem(id, 'changed this way')
+  if (!item) return null
+  if (!isObject(patch)) {
+    throw new LibraryError('hardware_type must be an object: the fields to change, like { "unit_cost": 6 }.')
+  }
+  const type = checkHardwareType({ ...(item.doc as Record<string, unknown>), ...patch, key: item.starter_key })
+  const name = 'name' in patch ? checkName(type.name) : item.name
+  getDb()
+    .prepare('UPDATE library_items SET name = ?, doc = ?, updated_at = ? WHERE id = ?')
+    .run(name, JSON.stringify(type), new Date().toISOString(), id)
+  return getLibraryItem(id)
+}
+
+// A new hardware entry that is a copy of `id`, called `name`, with no key: it is his own, and the
+// starter it came from is left as it is. Null when there is no such item.
+export function copyHardwareEntry(id: string, name: unknown): LibraryItem | null {
+  const item = hardwareItem(id, 'copied')
+  if (!item) return null
+  const called = checkName(name)
+  const type = checkHardwareType({ ...(item.doc as Record<string, unknown>), name: called, key: null })
+  const copy = makeLibraryId()
+  const now = new Date().toISOString()
+  getDb()
+    .prepare('INSERT INTO library_items (id, shelf, name, doc, thumbnail, created_at, updated_at, starter_key) VALUES (?, ?, ?, ?, NULL, ?, ?, NULL)')
+    .run(copy, 'hardware', called, JSON.stringify(type), now, now)
+  return getLibraryItem(copy)
+}
+
 // ── Seeding ──────────────────────────────────────────────────────────────────
 
-// The starters this build puts on the shelves: the nine doors (core's buildStarterPieces, from How
-// I build) and the hardware types. The settings row `library_starters_version` records that the
-// shelves have had them: 2 is the nine doors. No row, or a lower number, means the library is empty
-// or still as the first seeding left it (three doors with no starter_key, and the hardware).
-const STARTERS_VERSION = 2
+// The starters this build puts on the shelves: the nine doors and the five cabinets (core's
+// buildStarterPieces, from How I build) and the hardware types. The settings row
+// `library_starters_version` records that the shelves have had them: 2 is the nine doors (and the first
+// six hardware types), 3 adds the five cabinets and four more hardware types. No row, or a lower number,
+// means the library is empty or still as the first seeding left it (three doors with no starter_key,
+// and the hardware).
+const STARTERS_VERSION = 3
+
+// The hardware starters version 2 put on the shelf. He may have deleted any since, and a start from
+// version 2 does not bring them back.
+const HARDWARE_OF_VERSION_2 = ['pocket_hanger', 'flush_pull', 'edge_pull', 'butt_hinge', 'knob', 'bar_pull']
 
 export type SeedLog = { info(message: string): void }
 const consoleLog: SeedLog = { info: (m) => console.log(m) }
@@ -279,22 +387,27 @@ function startersVersion(): number {
 }
 
 // Puts the starters on the shelves (server start, after the documents are converted). Stored the
-// way saving stores them. Below version 2 it:
-//   1. deletes the untouched old starters: Doors items with no starter_key, one of the three old
-//      names, created_at = updated_at (the first seeding made them in one moment, and saving over
-//      or renaming one moves updated_at), AND the whole document of the old starter of that name
-//      (fingerprint above), so a door saved under the same name and changed in any way, or one
-//      that can't be read, is never deleted on its name (Task 12, R33 and R33b). What doesn't
-//      match stays, with no starter_key. Each one deleted, and each old-named row kept and why, is
-//      logged with its id and name once the transaction has committed;
-//   2. adds each of the nine whose key isn't on a shelf yet, with its starter_key;
-//   3. adds the hardware types only when the hardware shelf is empty;
-//   4. records version 2.
-// All in one transaction. At version 2 or above it does nothing, so a starter Brian deleted stays
+// way saving stores them. Below version 3 it:
+//   1. (below version 2 only) deletes the untouched old starters: Doors items with no starter_key,
+//      one of the three old names, created_at = updated_at (the first seeding made them in one
+//      moment, and saving over or renaming one moves updated_at), AND the whole document of the old
+//      starter of that name (fingerprint above), so a door saved under the same name and changed in
+//      any way, or one that can't be read, is never deleted on its name (Task 12, R33 and R33b).
+//      What doesn't match stays, with no starter_key. Each one deleted, and each old-named row kept
+//      and why, is logged with its id and name once the transaction has committed;
+//   2. adds each of the nine doors (below version 2 only) and each of the five cabinets whose key
+//      isn't on its shelf yet, with its starter_key;
+//   3. gives each hardware item with the name of a starter and no key that starter's key (in the
+//      starter_key column and in its document), which is how the six of version 2 are told from his own;
+//   4. adds each hardware starter whose key isn't on the shelf (from version 2: only the four it
+//      didn't have, so one he deleted is not brought back);
+//   5. records version 3.
+// All in one transaction. At version 3 or above it does nothing, so a starter Brian deleted stays
 // deleted. Returns how many items it added.
 export function seedStarterLibrary(log: SeedLog = consoleLog): number {
   const db = getDb()
-  if (startersVersion() >= STARTERS_VERSION) return 0
+  const from = startersVersion()
+  if (from >= STARTERS_VERSION) return 0
 
   const now = new Date().toISOString()
   const insert = db.prepare(
@@ -303,40 +416,54 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
   let added = 0
   const said: string[] = []
   db.transaction(() => {
-    const prints = oldStarterPrints()
-    const candidates = db
-      .prepare(
-        `SELECT id, name, doc, created_at, updated_at FROM library_items
-           WHERE shelf = 'doors' AND starter_key IS NULL AND name IN (${[...prints.keys()].map(() => '?').join(', ')})
-           ORDER BY created_at, rowid`,
-      )
-      .all(...prints.keys()) as { id: string; name: string; doc: string; created_at: string | null; updated_at: string | null }[]
-    for (const c of candidates) {
-      const why = whyKept(c, prints)
-      if (why === null) {
-        db.prepare('DELETE FROM library_items WHERE id = ?').run(c.id)
-        said.push(`starter library: replaced the untouched old starter "${c.name}" (${c.id})`)
-      } else {
-        said.push(`starter library: kept "${c.name}" (${c.id}): ${why}`)
+    if (from < 2) {
+      const prints = oldStarterPrints()
+      const candidates = db
+        .prepare(
+          `SELECT id, name, doc, created_at, updated_at FROM library_items
+             WHERE shelf = 'doors' AND starter_key IS NULL AND name IN (${[...prints.keys()].map(() => '?').join(', ')})
+             ORDER BY created_at, rowid`,
+        )
+        .all(...prints.keys()) as { id: string; name: string; doc: string; created_at: string | null; updated_at: string | null }[]
+      for (const c of candidates) {
+        const why = whyKept(c, prints)
+        if (why === null) {
+          db.prepare('DELETE FROM library_items WHERE id = ?').run(c.id)
+          said.push(`starter library: replaced the untouched old starter "${c.name}" (${c.id})`)
+        } else {
+          said.push(`starter library: kept "${c.name}" (${c.id}): ${why}`)
+        }
       }
     }
 
+    // The starters on the shelves already, as shelf/key (a key is only unique on its shelf).
     const have = new Set(
-      (db.prepare('SELECT starter_key FROM library_items WHERE starter_key IS NOT NULL').all() as { starter_key: string }[]).map((r) => r.starter_key),
+      (db.prepare('SELECT shelf, starter_key FROM library_items WHERE starter_key IS NOT NULL').all() as { shelf: string; starter_key: string }[])
+        .map((r) => `${r.shelf}/${r.starter_key}`),
     )
-    // The doors only: the Cases shelf is seeded when it has its own page (build 2a, Task 15).
-    for (const { key, shelf, name, doc } of buildStarterPieces(getHowIBuild()).filter((p) => p.shelf === 'doors')) {
-      if (have.has(key)) continue
+    // The doors, below version 2 (a door he deleted since is not brought back), and the cabinets.
+    for (const { key, shelf, name, doc } of buildStarterPieces(getHowIBuild())) {
+      if (have.has(`${shelf}/${key}`) || (shelf === 'doors' && from >= 2)) continue
       insert.run(makeLibraryId(), shelf, name, JSON.stringify(shelvedDoc(doc, now)), now, now, key)
       added++
     }
 
-    const { n } = db.prepare("SELECT COUNT(*) AS n FROM library_items WHERE shelf = 'hardware'").get() as { n: number }
-    if (n === 0) {
-      for (const type of STARTER_HARDWARE) {
-        insert.run(makeLibraryId(), 'hardware', type.name, JSON.stringify(checkHardwareType(type)), now, now, null)
-        added++
-      }
+    // The hardware: a stored entry with a starter's name and no key is that starter (the six of version 2,
+    // which were stored with none), and gets its key; each starter not on the shelf is then added.
+    const unkeyed = db
+      .prepare("SELECT id, name, doc FROM library_items WHERE shelf = 'hardware' AND starter_key IS NULL ORDER BY created_at, rowid")
+      .all() as { id: string; name: string; doc: string }[]
+    for (const row of unkeyed) {
+      const starter = STARTER_HARDWARE.find((h) => h.name === row.name && !have.has(`hardware/${h.key}`))
+      const type = starter && hardwareTypeOf(row.id, row.doc)
+      if (!starter || !type) continue
+      db.prepare('UPDATE library_items SET doc = ?, starter_key = ? WHERE id = ?').run(JSON.stringify({ ...type, key: starter.key }), starter.key, row.id)
+      have.add(`hardware/${starter.key}`)
+    }
+    for (const type of STARTER_HARDWARE) {
+      if (have.has(`hardware/${type.key}`) || (from >= 2 && HARDWARE_OF_VERSION_2.includes(type.key as string))) continue
+      insert.run(makeLibraryId(), 'hardware', type.name, JSON.stringify(checkHardwareType(type)), now, now, type.key)
+      added++
     }
 
     db.prepare("INSERT INTO settings (key, value) VALUES ('library_starters_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -348,11 +475,28 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
 
 // ── Making a model from an item ──────────────────────────────────────────────
 
+// A built-in starter (an item with a starter_key on the Doors or Cases shelf) as it is built now, from How
+// I build and the door, hinge and slide it names (resolveSources), in the form a shelf keeps it. Null for
+// any other item, and, with a line in the log, for a starter that How I build as it is now makes
+// impossible to build (a shop's figure no cabinet can be made with): then the item's own copy, built
+// when it was seeded, is what a model starts from.
+function freshStarter(item: LibraryItem, now: string): Model | null {
+  if (item.starter_key === null || (item.shelf !== 'doors' && item.shelf !== 'cases')) return null
+  const shop = getHowIBuild()
+  try {
+    return shelvedDoc(buildStarter(item.starter_key, shop, resolveSources(shop)).doc, now)
+  } catch (e) {
+    console.error(`library: the starter "${item.starter_key}" can't be built from How I build as it is (${(e as Error).message}), so a copy of the shelf's own is used.`)
+    return null
+  }
+}
+
 // The document of a new model made from a library item (modelService's createModel stores it):
-// a deep copy of the item's doc with the ids of its boards, joints, openings and hardware kept, a
-// new model id, rev 0, a fresh meta, the name asked for and `piece.from` pointing back at the
-// item; then evaluated, so its generated copies are there. Nothing in the result is shared with
-// the item. A hardware item is refused: it goes on a part, not into a job as a model.
+// a deep copy of the item's doc (a built-in starter: the starter built fresh from How I build) with
+// the ids of its boards, joints, openings and hardware kept, a new model id, rev 0, a fresh meta,
+// the name asked for and `piece.from` pointing back at the item; then evaluated, so its generated
+// copies are there. Nothing in the result is shared with the item. A hardware item is refused: it
+// goes on a part, not into a job as a model.
 export function pieceFromLibraryItem(item: LibraryItem, name: string, modelId: string, now: string): Model {
   if (item.shelf === 'hardware') {
     throw new LibraryError(
@@ -360,7 +504,7 @@ export function pieceFromLibraryItem(item: LibraryItem, name: string, modelId: s
         `Pick an item from the doors, cases, drawers or parts shelf to start a model.`,
     )
   }
-  const parsed = ModelSchema.safeParse(item.doc) // a fresh copy
+  const parsed = ModelSchema.safeParse(freshStarter(item, now) ?? item.doc) // a fresh copy
   if (!parsed.success) {
     throw new LibraryError(
       `library item ${item.id} ("${item.name}") can't be read as a piece — ${issuesOf(parsed.error, 'doc')}. ` +

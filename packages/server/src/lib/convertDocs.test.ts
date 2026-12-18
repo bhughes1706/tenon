@@ -3,11 +3,16 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import Database from 'better-sqlite3'
-import { ModelSchema, ShopDefaultsSchema, applyOps, buildStarterPieces, oldStarters, validateOps } from '@tenon/core'
+import {
+  ModelSchema, STARTER_HARDWARE, ShopDefaultsSchema, applyOps, buildStarterPieces, evaluateRules, generateCutlist, oldStarters,
+  upgradeDoc, validateOps,
+} from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { openDb, getDb, REQUIRED_MIGRATIONS } from '../db.js'
 import { convertDocs } from './convertDocs.js'
 import { deleteLibraryItem, listLibrary, seedStarterLibrary } from './library.js'
+import { getCutlist, loadCutlistOpts } from './modelService.js'
+import { shelvedDoc } from './shelvedDoc.js'
 import { oldShelvedDoor, oldThreePanelDoor } from './testFixtures/oldThreePanelDoor.js'
 
 // The conversion of stored documents at server start (build 1, Task 12). Brian's real database
@@ -32,6 +37,31 @@ function databaseAtSix(fill: (db: Database.Database) => void): string {
   fill(db)
   db.close()
   return data
+}
+
+// A database as the server left it with build 1 (migrations 001-007 run, starters at version 2), then `fill`.
+function databaseAtSeven(fill: (db: Database.Database) => void): string {
+  const data = tmp()
+  const db = new Database(path.join(data, 'tenon.db'))
+  for (const f of REQUIRED_MIGRATIONS.slice(0, 7)) db.exec(fs.readFileSync(path.join(SOURCE, f), 'utf8'))
+  db.pragma('user_version = 7')
+  fill(db)
+  db.close()
+  return data
+}
+
+// A model as build 1 stored it (doc_version 3): without the fields build 2a added with a parse-time default (the same
+// as core's tests make them: a block's use, parent and shares, a mirror's about, a placement's placed_by, a hardware
+// type's what, mount, slide, hinge, holes and key).
+function storedByBuild1(m: Model): Model {
+  const raw = JSON.parse(JSON.stringify(m)) as Record<string, any>
+  for (const b of raw.blocks ?? []) for (const k of ['use', 'parent', 'shares']) delete b[k]
+  for (const b of raw.boards) if (b.place?.kind === 'mirror') delete b.place.about
+  for (const h of raw.hardware ?? []) {
+    delete h.placed_by
+    for (const k of ['what', 'mount', 'slide', 'hinge', 'holes', 'key']) delete h.type[k]
+  }
+  return raw as Model
 }
 
 const text = (doc: unknown): string => (typeof doc === 'string' ? doc : JSON.stringify(doc))
@@ -416,6 +446,7 @@ describe('the starter library across a start', () => {
     return { lines, log: { info: (m: string) => lines.push(m) } }
   }
   const KEYS = ['three_panel', 'shaker', 'two_side', 'four_panel', 'five_panel', 'six_panel', 'two_over_one', 'glass_over_panel', 'slab']
+  const CASE_KEYS = ['base_drawer_door', 'base_drawers_pair', 'drawer_bank', 'sink_base', 'wall_pair']
   const doors = () =>
     getDb().prepare("SELECT id, name, starter_key FROM library_items WHERE shelf = 'doors' ORDER BY created_at, rowid").all() as
       { id: string; name: string; starter_key: string | null }[]
@@ -441,10 +472,11 @@ describe('the starter library across a start', () => {
     })
     const db = openDb(data)
 
-    // Seeding adds the nine doors; the hardware shelf was not empty, so it is left alone. Of the
-    // old starters it replaces only the three that are still exactly what the first seeding made.
+    // Seeding adds the nine doors, the five cabinets and the ten hardware entries (his own old knob is not
+    // one of them, so it stays beside them). Of the old starters it replaces only the three that are
+    // still exactly what the first seeding made.
     const { lines, log } = sayings()
-    expect(seedStarterLibrary(log)).toBe(9)
+    expect(seedStarterLibrary(log)).toBe(24)
     // It says what it removed and which old-named rows it kept, by id and name, for the journal.
     expect(lines.filter((l) => l.includes('replaced'))).toEqual([
       'starter library: replaced the untouched old starter "Three-panel door" (lib_OLDSTART000)',
@@ -466,8 +498,9 @@ describe('the starter library across a start', () => {
     expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.name)).toEqual(
       buildStarterPieces().filter((p) => p.shelf === 'doors').map((p) => p.name),
     )
-    expect(listLibrary('hardware').map((i) => i.id)).toEqual(['lib_OLDHARDWARE'])
-    expect(version()).toBe(2)
+    expect(listLibrary('hardware').map((i) => i.id)[0]).toBe('lib_OLDHARDWARE')
+    expect(listLibrary('hardware').map((i) => i.starter_key)).toEqual([null, ...STARTER_HARDWARE.map((h) => h.key)])
+    expect(version()).toBe(3)
 
     // His doors are converted, with their ids and their dates.
     for (const id of ['lib_MYPOCKET001', 'lib_MYSLAB00001']) {
@@ -482,8 +515,8 @@ describe('the starter library across a start', () => {
     expect(docOf(resized).boards.find((b) => b.id === 'brd_stile_l')?.dims.w).toBe(4)
     expect(docOf(resized).blocks).toHaveLength(1)
     expect(row(db, "SELECT doc FROM library_items WHERE id = 'lib_UNREADABLE1'").doc).toBe('not json at all')
-    // The starters are stored as saving stores them.
-    for (const r of db.prepare("SELECT doc FROM library_items WHERE starter_key IS NOT NULL").all() as AnyRow[]) {
+    // The starter doors are stored as saving stores them.
+    for (const r of db.prepare("SELECT doc FROM library_items WHERE shelf = 'doors' AND starter_key IS NOT NULL").all() as AnyRow[]) {
       const d = docOf(r)
       expect(d).toMatchObject({ doc_version: 3, rev: 0 })
       expect(d.blocks).toHaveLength(1)
@@ -521,7 +554,7 @@ describe('the starter library across a start', () => {
     const db = openDb(data)
 
     const { lines, log } = sayings()
-    expect(seedStarterLibrary(log)).toBe(19) // the nine doors, and the hardware shelf was empty
+    expect(seedStarterLibrary(log)).toBe(24) // the nine doors, the five cabinets, and the hardware shelf was empty
     const shelf = doors()
     expect(shelf.filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(variants.map((v) => v.id))
     for (let i = 0; i < 3; i++) expect(shelf.map((s) => s.id)).not.toContain(`lib_OLDSTART00${i}`) // the real ones are replaced
@@ -539,12 +572,13 @@ describe('the starter library across a start', () => {
     db.close()
   })
 
-  it('a fresh database gets the nine doors and the ten hardware types', () => {
+  it('a fresh database gets the nine doors, the five cases and the ten hardware types', () => {
     const db = openDb(tmp())
-    expect(seedStarterLibrary()).toBe(19)
+    expect(seedStarterLibrary()).toBe(24)
     expect(doors().map((i) => i.starter_key)).toEqual(KEYS)
+    expect(listLibrary('cases').map((i) => i.starter_key)).toEqual(CASE_KEYS)
     expect(listLibrary('hardware')).toHaveLength(10)
-    expect(version()).toBe(2)
+    expect(version()).toBe(3)
     db.close()
   })
 
@@ -573,8 +607,159 @@ describe('the starter library across a start', () => {
 
     expect(seedStarterLibrary()).toBe(1)
     expect(doors().map((i) => i.starter_key).sort()).toEqual([...KEYS].sort()) // each once
-    expect(listLibrary('hardware')).toHaveLength(10) // the hardware shelf was not empty
+    expect(listLibrary('cases')).toHaveLength(5) // the cabinets, and the hardware, were all there
+    expect(listLibrary('hardware')).toHaveLength(10)
+    expect(version()).toBe(3)
+    db.close()
+  })
+
+  it('a deleted cabinet starter stays deleted', () => {
+    const data = tmp()
+    const first = openDb(data)
+    seedStarterLibrary()
+    const bank = listLibrary('cases').find((i) => i.starter_key === 'drawer_bank')!
+    expect(deleteLibraryItem(bank.id)).toBe(true)
+    first.close()
+
+    const second = openDb(data)
+    expect(seedStarterLibrary()).toBe(0)
+    expect(listLibrary('cases').map((i) => i.starter_key)).toEqual(CASE_KEYS.filter((k) => k !== 'drawer_bank'))
+    second.close()
+  })
+
+  // The library as build 1 left it (starters version 2): the nine doors, with their keys, and the first six hardware
+  // types as build 1 stored them, with no key and no what or mount. `without` are left off, as if he had deleted them.
+  const build1Hardware = (h: (typeof STARTER_HARDWARE)[number]) => ({ name: h.name, kind: h.kind, size: h.size, unit_cost: null, supplier: null })
+  const OLD_SIX = STARTER_HARDWARE.slice(0, 6)
+  const libraryOfBuild1 = (without: { door?: string; hardware?: string } = {}) => (db: Database.Database) => {
+    for (const [i, p] of buildStarterPieces().filter((x) => x.shelf === 'doors' && x.key !== without.door).entries()) {
+      db.prepare('INSERT INTO library_items (id, shelf, name, doc, thumbnail, created_at, updated_at, starter_key) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)')
+        .run(`lib_DOOR00000${i}`, 'doors', p.name, text(storedByBuild1(shelvedDoc(p.doc, T0))), T0, T0, p.key)
+    }
+    for (const [i, h] of OLD_SIX.filter((x) => x.key !== without.hardware).entries()) putItem(db, `lib_HARDWARE00${i}`, 'hardware', h.name, build1Hardware(h), T0, T0)
+    db.prepare("INSERT INTO settings (key, value) VALUES ('library_starters_version', '2')").run()
+  }
+
+  it('a version 2 database gains the five cases and four hardware entries, once, and its six get keys', () => {
+    const data = databaseAtSeven((db) => {
+      libraryOfBuild1()(db)
+      // One of the six he has edited (the cost), and renamed in the doc's own fields only: it still has its name.
+      db.prepare("UPDATE library_items SET doc = ? WHERE name = 'Knob, 1¼″'").run(text({ ...build1Hardware(STARTER_HARDWARE[4]), unit_cost: 3.5 }))
+      putItem(db, 'lib_MYOWNPULL01', 'hardware', 'My own pull', { name: 'My own pull', kind: 'bar_pull', size: [4, 0.5, 1] }, T0, T0)
+    })
+    const db = openDb(data)
+    const doorsBefore = db.prepare("SELECT id, doc, updated_at FROM library_items WHERE shelf = 'doors' ORDER BY id").all()
     expect(version()).toBe(2)
+
+    expect(seedStarterLibrary()).toBe(9) // the five cases and the four new hardware entries
+    expect(listLibrary('cases').map((i) => i.starter_key)).toEqual(CASE_KEYS)
+    const hardware = listLibrary('hardware')
+    expect(hardware).toHaveLength(11) // his own pull among them
+    expect(hardware.filter((i) => i.starter_key !== null).map((i) => i.starter_key).sort()).toEqual(STARTER_HARDWARE.map((h) => h.key).sort())
+    expect(hardware.find((i) => i.id === 'lib_MYOWNPULL01')!.starter_key).toBeNull()
+    // The six now carry their key in the column and in the entry; each is as it was otherwise, now read in full.
+    for (const [i, h] of OLD_SIX.entries()) {
+      const item = hardware.find((x) => x.id === `lib_HARDWARE00${i}`)!
+      expect(item.starter_key, h.name).toBe(h.key)
+      expect(item.hardware_type, h.name).toMatchObject({ key: h.key, kind: h.kind, what: h.what, mount: h.mount, size: h.size })
+      expect(JSON.parse(row(db, 'SELECT doc FROM library_items WHERE id = ?', item.id).doc as string).key, h.name).toBe(h.key)
+      expect(row(db, 'SELECT updated_at FROM library_items WHERE id = ?', item.id).updated_at, h.name).toBe(T0) // a key is not an edit
+    }
+    expect(hardware.find((i) => i.id === 'lib_HARDWARE004')!.hardware_type!.unit_cost).toBe(3.5) // his edit is kept
+    // The new four, whole.
+    for (const key of ['slide_side_full', 'slide_under', 'hinge_ff_half', 'hinge_inset']) {
+      expect(hardware.find((i) => i.starter_key === key)!.hardware_type).toEqual(STARTER_HARDWARE.find((h) => h.key === key))
+    }
+    // The nine doors are as they were, byte for byte.
+    expect(db.prepare("SELECT id, doc, updated_at FROM library_items WHERE shelf = 'doors' ORDER BY id").all()).toEqual(doorsBefore)
+    expect(version()).toBe(3)
+
+    // Once: a second start adds nothing and changes nothing.
+    const afterFirst = everything(db)
+    db.close()
+    const again = openDb(data)
+    expect(seedStarterLibrary()).toBe(0)
+    expect(everything(again)).toEqual(afterFirst)
+    again.close()
+  })
+
+  it('a version 2 database does not bring back a starter he deleted', () => {
+    const data = databaseAtSeven(libraryOfBuild1({ door: 'slab', hardware: 'knob' }))
+    const db = openDb(data)
+    expect(seedStarterLibrary()).toBe(9) // the five cases and the four new hardware entries, and not the slab door or the knob
+    expect(doors().map((i) => i.starter_key)).toEqual(KEYS.filter((k) => k !== 'slab'))
+    const keys = listLibrary('hardware').map((i) => i.starter_key)
+    expect(keys).not.toContain('knob')
+    expect(keys.sort()).toEqual(STARTER_HARDWARE.map((h) => h.key).filter((k) => k !== 'knob').sort())
+    expect(listLibrary('cases')).toHaveLength(5)
+    db.close()
+  })
+
+  it('a version 2 database leaves a door he saved under a starter’s name alone', () => {
+    // Saved from a model, so it has no key; and the three old starters are not looked for at version 2.
+    const data = databaseAtSeven((db) => {
+      libraryOfBuild1()(db)
+      putItem(db, 'lib_MYSLAB00001', 'doors', 'Slab door', oldShelvedDoor('mdl_MYSLAB00001'), T0, T0)
+    })
+    const db = openDb(data)
+    const { lines, log } = sayings()
+    expect(seedStarterLibrary(log)).toBe(9)
+    expect(lines).toEqual([]) // no old starter was looked for, so none was replaced or kept
+    expect(doors().filter((i) => i.starter_key === null).map((i) => i.id)).toEqual(['lib_MYSLAB00001'])
+    db.close()
+  })
+
+  it('a version 7 database starts with every stored door’s cut list unchanged', () => {
+    // The nine doors as build 1 stored them, and three that carry what a hand makes: a board of his own, a pull on
+    // the middle rail's former copy (a board once made by a rule), and a number Claude made with no block.
+    const stored = (m: Model, id: string, rev: number): Model => storedByBuild1({ ...m, id, rev })
+    const edited = (m: Model, ops: unknown[]): Model => {
+      const checked = validateOps(ops, m)
+      if (!checked.ok) throw new Error(checked.errors.join(' | '))
+      return applyOps(m, checked.ops).model
+    }
+    const shaker = buildStarterPieces().find((p) => p.key === 'shaker')!.doc
+    const former = upgradeDoc(oldThreePanelDoor('mdl_FORMER00001', 4)).doc // the old door's copies are ordinary boards now
+    const docs: Model[] = [
+      ...buildStarterPieces().filter((p) => p.shelf === 'doors').map((p, i) => stored(p.doc, `mdl_DOOR000000${i}`, 3)),
+      stored(
+        edited(shaker, [{
+          op: 'add_board',
+          board: { id: 'brd_free_one', name: 'Free board', dims: { l: 20, w: 3, t: 0.75 }, species: 'spc_white_oak', transform: { pos: [0, 0, 0], rot: [0, 0, 0] } },
+        }]),
+        'mdl_FREEBOARD01', 6,
+      ),
+      stored(
+        edited(former, [{
+          op: 'add_hardware',
+          placement: {
+            id: 'hwp_pull_mid', type: { name: 'Bar pull, 5″', kind: 'bar_pull', size: [5.5, 0.5, 1.25] }, on: 'brd_rail_mid__1',
+            face: 'front', u: { from: 'min', dist: 3 }, v: { from: 'min', dist: 1 },
+          },
+        }]),
+        'mdl_PULLEDRAIL1', 9,
+      ),
+      stored(edited(shaker, [{ op: 'set_number', name: 'finger_gap', value: 0.25, label: 'Finger gap' }]), 'mdl_CLAUDENUMB1', 2),
+    ]
+    expect(docs[docs.length - 2].boards.some((b) => b.id === 'brd_rail_mid__1')).toBe(true)
+    const data = databaseAtSeven((db) => {
+      for (const d of docs) putModel(db, d.id, d.rev, d)
+      libraryOfBuild1()(db)
+    })
+    const rowsBefore = Object.fromEntries(docs.map((d) => [d.id, text(d)]))
+
+    const db = openDb(data)
+    seedStarterLibrary()
+    const opts = loadCutlistOpts()
+    for (const d of docs) {
+      // Not one stored document is touched by the migration, the conversion or the seeding.
+      expect(row(db, 'SELECT doc, rev FROM models WHERE id = ?', d.id), d.id).toEqual({ doc: rowsBefore[d.id], rev: d.rev })
+      // So the cut list the server gives is the one the document gave before.
+      const now = getCutlist(d.id)!
+      expect(now.rows.length, d.id).toBeGreaterThan(0)
+      expect(now, d.id).toEqual(generateCutlist(evaluateRules(ModelSchema.parse(JSON.parse(rowsBefore[d.id]))).model, opts))
+    }
+    expect(backups(data)).toEqual([])
     db.close()
   })
 

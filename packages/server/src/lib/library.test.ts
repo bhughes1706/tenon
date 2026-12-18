@@ -1,14 +1,17 @@
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { buildStarterPieces, evaluateRules } from '@tenon/core'
+import {
+  HardwareTypeSchema, ModelSchema, STARTER_HARDWARE, blockBoards, buildStarterPieces, evaluateRules, isDoorBlock, topBlocks,
+} from '@tenon/core'
 import type { Model } from '@tenon/core'
 import { openDb, getDb } from '../db.js'
 import { createModel, getCutlist, listModels, loadModel, applyOpsCommit } from './modelService.js'
+import { setHowIBuild } from './howIBuild.js'
 import {
-  LibraryError, deleteLibraryItem, getLibraryItem, listLibrary, renameLibraryItem, saveToLibrary,
-  seedStarterLibrary,
+  LibraryError, copyHardwareEntry, deleteLibraryItem, getLibraryItem, listLibrary, renameLibraryItem, saveToLibrary,
+  seedStarterLibrary, updateHardwareEntry,
 } from './library.js'
 
 // Integration tests over a real temp-dir SQLite (migrations included): the library of starter
@@ -33,27 +36,45 @@ const rawModel = (id: string) => getDb().prepare('SELECT * FROM models WHERE id 
 const docOf = (itemId: string) => getLibraryItem(itemId)!.doc as Model
 
 describe('seedStarterLibrary', () => {
-  it('seeds nine doors and ten hardware types once', () => {
-    expect(seedStarterLibrary()).toBe(19)
+  it('a new database has nine doors, five cases and ten hardware entries', () => {
+    expect(seedStarterLibrary()).toBe(24)
     expect(listLibrary('doors').map((i) => i.name)).toEqual([
       'Three-panel door', 'Shaker cabinet door', 'Two panels side by side', 'Four-panel door', 'Five-panel door',
       'Six-panel door', 'Two over one', 'Glass over panel', 'Slab door',
     ])
+    expect(listLibrary('cases').map((i) => i.name)).toEqual([
+      'Base cabinet, drawer over door', 'Base cabinet, two drawers over a pair', 'Drawer bank, four drawers',
+      'Sink base, fixed front over a pair', 'Wall cabinet, a pair and two shelves',
+    ])
     expect(listLibrary('hardware')).toHaveLength(10)
-    expect(listLibrary()).toHaveLength(19)
+    expect(listLibrary()).toHaveLength(24)
 
-    // Each door is kept with the key core gives its starter; the hardware has none.
+    // Each door and cabinet is kept with the key core gives its starter, and each hardware entry with its own,
+    // on the row (the listing carries it) and in the entry's document.
     const keys = getDb().prepare('SELECT shelf, starter_key FROM library_items ORDER BY created_at, rowid').all() as
       { shelf: string; starter_key: string | null }[]
-    expect(keys.filter((k) => k.shelf === 'doors').map((k) => k.starter_key)).toEqual(
-      buildStarterPieces().filter((p) => p.shelf === 'doors').map((p) => p.key), // the cabinets wait for Task 15
-    )
-    expect(keys.filter((k) => k.shelf === 'cases')).toEqual([])
-    expect(keys.filter((k) => k.shelf === 'hardware').every((k) => k.starter_key === null)).toBe(true)
+    const keysOn = (shelf: string) => keys.filter((k) => k.shelf === shelf).map((k) => k.starter_key)
+    expect(keysOn('doors')).toEqual(buildStarterPieces().filter((p) => p.shelf === 'doors').map((p) => p.key))
+    expect(keysOn('cases')).toEqual(buildStarterPieces().filter((p) => p.shelf === 'cases').map((p) => p.key))
+    expect(keysOn('hardware')).toEqual(STARTER_HARDWARE.map((h) => h.key))
+    expect(listLibrary('cases').map((i) => i.starter_key)).toEqual(keysOn('cases'))
+    expect(listLibrary('hardware').map((i) => i.hardware_type?.key)).toEqual(STARTER_HARDWARE.map((h) => h.key))
+    expect(listLibrary().every((i) => i.starter_key !== undefined)).toBe(true)
 
     // A second call finds them seeded and inserts nothing.
     expect(seedStarterLibrary()).toBe(0)
-    expect(listLibrary()).toHaveLength(19)
+    expect(listLibrary()).toHaveLength(24)
+  })
+
+  it('stores each cabinet as saving would: no copies, rev 0, no origin, and nothing the rules refuse', () => {
+    for (const { id } of listLibrary('cases')) {
+      const doc = docOf(id)
+      expect(doc.rev).toBe(0)
+      expect(doc.boards.some((b) => b.generated)).toBe(false)
+      expect(doc.piece?.from).toBeNull()
+      expect(doc.blocks.some((b) => b.type === 'case')).toBe(true)
+      expect(evaluateRules(doc).errors).toEqual([])
+    }
   })
 
   it('stores each starter the way saving would: no copies, rev 0, no job, no origin', () => {
@@ -69,7 +90,7 @@ describe('seedStarterLibrary', () => {
 
   it('lists the hardware shelf with each type, so the tray needs no second request', () => {
     const flush = listLibrary('hardware').find((i) => i.name === 'Flush cup pull, 2″ round')!
-    expect(flush.hardware_type).toMatchObject({ kind: 'flush_pull', size: [2, 2, 0.125] })
+    expect(flush.hardware_type).toMatchObject({ kind: 'flush_pull', what: 'pull', mount: 'face', size: [2, 2, 0.125], key: 'flush_pull' })
     expect(listLibrary('doors')[0].hardware_type).toBeUndefined()
   })
 })
@@ -373,5 +394,276 @@ describe('a resized door through the library', () => {
     expect(cut).toEqual(getCutlist(first.id))
     expect(cut.rows.some((r) => Math.abs(r.finished.l - 13.125) < 1e-9)).toBe(true)
     expect(cut.rows.some((r) => Math.abs(r.finished.l - 38) < 1e-9)).toBe(false) // not the 42″ door's rails
+  })
+})
+
+// ── The Cases shelf and the new hardware (build 2a, Task 15) ─────────────────
+
+const caseId = (name: string): string => {
+  seedStarterLibrary()
+  const item = listLibrary('cases').find((i) => i.name === name)
+  if (!item) throw new Error(`the starter "${name}" is not on the Cases shelf`)
+  return item.id
+}
+const hardwareId = (key: string): string => {
+  seedStarterLibrary()
+  const item = listLibrary('hardware').find((i) => i.starter_key === key)
+  if (!item) throw new Error(`the hardware starter "${key}" is not on the Hardware shelf`)
+  return item.id
+}
+const forgetHowIBuild = () => getDb().prepare("DELETE FROM settings WHERE key = 'how_i_build'").run()
+
+// The first drawer box's front board: its length is the box's width.
+const boxWidth = (m: Model): number => {
+  const box = m.blocks.find((b) => b.type === 'drawer_box')!
+  const front = blockBoards(box).map((id) => m.boards.find((b) => b.id === id)!).find((b) => b.name === 'Box front')!
+  return front.dims.l
+}
+
+describe('starting a built-in starter', () => {
+  afterEach(forgetHowIBuild)
+
+  it('starting a built-in starter builds it fresh from How I build', () => {
+    const bank = caseId('Drawer bank, four drawers')
+    const before = createModel('Bank as it was', JOB, bank).row
+    const beforeRow = rawModel(before.id)
+    expect(boxWidth(loadModel(before.id)!)).toBe(14) // the side-mount slide: 1/2" each side of the 15" opening
+
+    // How I build now names the undermount slide, which leaves 5/16" each side.
+    setHowIBuild({ drawers: { slide: hardwareId('slide_under') } })
+    const after = createModel('Bank on undermounts', JOB, bank).row
+    expect(boxWidth(loadModel(after.id)!)).toBe(14.375)
+    expect(loadModel(after.id)?.piece?.from).toEqual({ library_id: bank, name: 'Drawer bank, four drawers' })
+    expect(loadModel(after.id)?.rev).toBe(0)
+    expect(loadModel(after.id)?.id).toBe(after.id)
+    expect(getCutlist(after.id)!.rows.length).toBeGreaterThan(0)
+
+    // The one started before is not touched, and neither is the shelf's own copy.
+    expect(rawModel(before.id)).toEqual(beforeRow)
+    expect(boxWidth(docOf(bank))).toBe(14)
+
+    // A door starter is built fresh from How I build too.
+    setHowIBuild({ joints: { tenon_t_fraction: 0.25 } })
+    const door = createModel('Door at a quarter', null, starterId('Five-panel door')).row
+    const tenonT = (m: Model) => m.piece!.numbers.find((n) => n.name === 'tenon_t')!.value
+    expect(tenonT(loadModel(door.id)!)).not.toBe(tenonT(docOf(starterId('Five-panel door'))))
+  })
+
+  it("Brian's own saved cabinet is copied as it was", () => {
+    const { row: src } = createModel('Cabinet to keep', null, caseId('Drawer bank, four drawers'))
+    const mine = saveToLibrary({ shelf: 'cases', name: "Brian's bank", modelId: src.id })
+    expect(getDb().prepare('SELECT starter_key FROM library_items WHERE id = ?').get(mine.id)).toEqual({ starter_key: null })
+
+    setHowIBuild({ drawers: { slide: hardwareId('slide_under') } })
+    const { row } = createModel('From his cabinet', null, mine.id)
+    expect(boxWidth(loadModel(row.id)!)).toBe(14) // as he saved it, not as How I build would start it now
+    expect(loadModel(row.id)?.piece?.from).toEqual({ library_id: mine.id, name: "Brian's bank" })
+
+    // A starter he saves over stops being a starter: its key is gone, and it is copied as it is. (An item of
+    // his own, given a starter's key for the test, so the shelf's real starter is left alone.)
+    getDb().prepare("UPDATE library_items SET starter_key = 'drawer_bank' WHERE id = ?").run(mine.id)
+    const asStarter = createModel('Started fresh', null, mine.id).row
+    expect(boxWidth(loadModel(asStarter.id)!)).toBe(14.375) // with its key it is built fresh
+    const replaced = saveToLibrary({ shelf: 'cases', name: "Brian's bank", modelId: src.id, replaceId: mine.id })
+    expect(replaced.id).toBe(mine.id)
+    expect(getLibraryItem(mine.id)!.starter_key).toBeNull()
+    expect(listLibrary('cases').find((i) => i.id === mine.id)!.starter_key).toBeNull()
+    expect(boxWidth(loadModel(createModel('From the saved-over one', null, mine.id).row.id)!)).toBe(14)
+  })
+
+  it('falls back to the shelf’s own copy, and says so, when How I build makes the starter impossible', () => {
+    const say = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      // A back as thick as the case is wide: no cabinet can be built from it.
+      getDb().prepare("INSERT INTO settings (key, value) VALUES ('how_i_build', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(JSON.stringify({ cases: { stock_t: 9 } }))
+      const { row } = createModel('Impossible', null, caseId('Base cabinet, drawer over door'))
+      expect(loadModel(row.id)!.blocks.some((b) => b.type === 'case')).toBe(true)
+      expect(say).toHaveBeenCalledTimes(1)
+      expect(String(say.mock.calls[0][0])).toContain('base_drawer_door')
+    } finally {
+      say.mockRestore()
+    }
+  })
+})
+
+describe('saving out of a cabinet', () => {
+  it('saving a door out of a cabinet puts it on the Doors shelf, on its own', () => {
+    const { row: cabinet } = createModel('Kitchen base', JOB, caseId('Base cabinet, drawer over door'))
+    const made = loadModel(cabinet.id)!
+    const door = made.blocks.find((b) => b.type === 'frame' && b.use === 'door')!
+    expect(door).toBeDefined()
+    const inCabinet = getCutlist(cabinet.id)!.groups.find((g) => g.blocks.includes(door.id))!
+
+    const item = saveToLibrary({ shelf: 'doors', name: 'Kitchen door', modelId: cabinet.id, blockId: door.id })
+    expect(item.shelf).toBe('doors')
+    expect(item.starter_key).toBeNull()
+    const parsed = ModelSchema.safeParse(item.doc)
+    expect(parsed.success).toBe(true)
+    const stored = parsed.data!
+    expect(topBlocks(stored)).toHaveLength(1)
+    expect(stored.blocks.some((b) => b.type === 'case')).toBe(false)
+    expect(stored.name).toBe('Kitchen door')
+    expect(stored.rev).toBe(0)
+    expect(stored.piece?.from).toBeNull()
+    expect(stored.boards.some((b) => b.generated)).toBe(false)
+    expect(isDoorBlock(stored.blocks[0])).toBe(true)
+
+    // Made into a piece of its own, its cut list is the door's rows in the cabinet.
+    const { row: alone } = createModel('Kitchen door alone', null, item.id)
+    expect(getCutlist(alone.id)!.rows).toEqual(inCabinet.rows)
+    expect(loadModel(cabinet.id)).toEqual(made) // the cabinet is as it was
+  })
+
+  it('refuses a block that is not a door of the piece, in shop words', () => {
+    const { row: cabinet } = createModel('Kitchen base 2', JOB, caseId('Base cabinet, drawer over door'))
+    const made = loadModel(cabinet.id)!
+    const faceFrame = made.blocks.find((b) => b.type === 'frame' && b.use === 'face_frame')!
+    const door = made.blocks.find((b) => b.type === 'frame' && b.use === 'door')!
+    for (const blockId of [faceFrame.id, made.blocks.find((b) => b.type === 'case')!.id, 'blk_ZZZZZZZZZZ']) {
+      expect(() => saveToLibrary({ shelf: 'doors', name: 'Nope', modelId: cabinet.id, blockId })).toThrowError(
+        `That piece has no door ${blockId}.`,
+      )
+    }
+    expect(() => saveToLibrary({ shelf: 'cases', name: 'Nope', modelId: cabinet.id, blockId: door.id })).toThrowError(
+      'A door taken out of a piece goes on the Doors shelf.',
+    )
+    expect(() => saveToLibrary({ shelf: 'hardware', name: 'Nope', blockId: door.id, hardwareType: { name: 'k', kind: 'knob', size: [1, 1, 1] } })).toThrowError(
+      'block_id names a door of a piece: send model_id with it.',
+    )
+    expect(listLibrary('doors').some((i) => i.name === 'Nope')).toBe(false)
+  })
+
+  it('a cabinet saves to Cases and not to Doors', () => {
+    const { row: cabinet } = createModel('Kitchen base 3', JOB, caseId('Base cabinet, drawer over door'))
+    const before = listLibrary().length
+    expect(() => saveToLibrary({ shelf: 'doors', name: 'My cabinet', modelId: cabinet.id })).toThrowError(
+      new LibraryError('That piece is a cabinet: save it to the Cases shelf, or save one of its doors.'),
+    )
+    expect(listLibrary()).toHaveLength(before)
+
+    const item = saveToLibrary({ shelf: 'cases', name: 'My cabinet', modelId: cabinet.id })
+    expect(item.shelf).toBe('cases')
+    expect(item.starter_key).toBeNull()
+    expect((item.doc as Model).blocks.some((b) => b.type === 'case')).toBe(true)
+
+    // And a door, or a piece with no case, does not go there.
+    const { row: door } = createModel('Plain door', JOB, starterId('Slab door'))
+    expect(() => saveToLibrary({ shelf: 'cases', name: 'Not a cabinet', modelId: door.id })).toThrowError(
+      new LibraryError('Only a cabinet goes on the Cases shelf.'),
+    )
+    const { row: empty } = createModel('Nothing yet', JOB)
+    expect(() => saveToLibrary({ shelf: 'cases', name: 'Not a cabinet', modelId: empty.id })).toThrowError(
+      'Only a cabinet goes on the Cases shelf.',
+    )
+    // The other shelves do not care.
+    expect(saveToLibrary({ shelf: 'parts', name: 'A cabinet as a part', modelId: cabinet.id }).shelf).toBe('parts')
+    expect(saveToLibrary({ shelf: 'doors', name: 'A door as a door', modelId: door.id }).shelf).toBe('doors')
+  })
+})
+
+describe('hardware entries', () => {
+  it('lists a hardware entry stored by build 1 as the type it was, with what and mount from its kind', () => {
+    const build1 = { name: 'Old butt hinge', kind: 'butt_hinge', size: [3, 1, 0.125], unit_cost: null, supplier: null }
+    getDb().prepare("INSERT INTO library_items (id, shelf, name, doc, created_at, updated_at) VALUES ('lib_BUILD1HINGE', 'hardware', 'Old butt hinge', ?, 't', 't')")
+      .run(JSON.stringify(build1))
+    const listed = listLibrary('hardware').find((i) => i.id === 'lib_BUILD1HINGE')!
+    expect(listed.hardware_type).toEqual({
+      ...build1, what: 'hinge', mount: 'edge', slide: null, hinge: null, holes: [], key: null,
+    })
+    expect(listed.starter_key).toBeNull()
+    // What the library holds is left as it was stored: only the listing reads it as a type.
+    expect(getLibraryItem('lib_BUILD1HINGE')!.doc).toEqual(build1)
+  })
+
+  it('leaves a hardware row that is not a hardware type out of the listing, and says so', () => {
+    const say = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      getDb().prepare("INSERT INTO library_items (id, shelf, name, doc, created_at, updated_at) VALUES ('lib_BADHARDWARE', 'hardware', 'Bad', ?, 't', 't')")
+        .run(JSON.stringify({ name: 'Bad', kind: 'Sprocket', size: [1, 1, 1] }))
+      const listed = listLibrary('hardware').find((i) => i.id === 'lib_BADHARDWARE')!
+      expect(listed.name).toBe('Bad')
+      expect(listed.hardware_type).toBeUndefined()
+      expect(say).toHaveBeenCalledTimes(1)
+      expect(String(say.mock.calls[0][0])).toContain('lib_BADHARDWARE')
+    } finally {
+      say.mockRestore()
+      getDb().prepare("DELETE FROM library_items WHERE id = 'lib_BADHARDWARE'").run()
+    }
+  })
+
+  it('editing a hardware entry changes it, and no model', () => {
+    const sideMount = hardwareId('slide_side_full')
+    const { row } = createModel('A drawer bank with the entry copied in', JOB, caseId('Drawer bank, four drawers'))
+    const modelBefore = rawModel(row.id)
+    expect((modelBefore as { doc: string }).doc).toContain('"side_clear":0.5')
+    const stored = getLibraryItem(sideMount)!
+    const slide = (stored.doc as { slide: Record<string, unknown> }).slide
+
+    const edited = updateHardwareEntry(sideMount, { slide: { ...slide, side_clear: 0.4375 } })!
+    expect(edited.id).toBe(sideMount)
+    expect(edited.shelf).toBe('hardware')
+    expect((edited.doc as { slide: { side_clear: number } }).slide.side_clear).toBe(0.4375)
+    expect(edited.doc).toMatchObject({ name: 'Side-mount slide, full extension', key: 'slide_side_full', what: 'slide' }) // the rest is as it was
+    expect(edited.starter_key).toBe('slide_side_full')
+    expect(edited.updated_at! >= stored.updated_at!).toBe(true)
+    expect(listLibrary('hardware').find((i) => i.id === sideMount)!.hardware_type!.slide!.side_clear).toBe(0.4375)
+
+    expect(rawModel(row.id)).toEqual(modelBefore) // the model holds its own copy of the entry
+    expect(updateHardwareEntry('lib_ZZZZZZZZZZ', { name: 'x' })).toBeNull()
+  })
+
+  it('an edit that makes the entry something the schema refuses is refused in its words, and changes nothing', () => {
+    const sideMount = hardwareId('slide_side_full')
+    const before = getLibraryItem(sideMount)!
+    expect(() => updateHardwareEntry(sideMount, { size: [1, 0, 1] })).toThrowError(LibraryError)
+    expect(() => updateHardwareEntry(sideMount, { size: [1, 0, 1] })).toThrowError(/hardware_type\.size/)
+    expect(() => updateHardwareEntry(sideMount, { colour: 'red' })).toThrowError(/hardware_type.*colour/)
+    expect(() => updateHardwareEntry(sideMount, 'nonsense')).toThrowError(/hardware_type must be an object/)
+    expect(() => updateHardwareEntry(sideMount, { name: '  ' })).toThrowError(/name is required/)
+    expect(getLibraryItem(sideMount)).toEqual(before)
+    // Only a hardware entry is edited this way.
+    expect(() => updateHardwareEntry(starterId('Slab door'), { name: 'x' })).toThrowError('Only a hardware entry can be changed this way.')
+  })
+
+  it('an edit keeps the entry’s key, and a name in it renames the entry', () => {
+    const hinge = hardwareId('hinge_inset')
+    const edited = updateHardwareEntry(hinge, { key: 'something_else', name: 'Concealed hinge, inset, from the other maker' })!
+    expect(edited.starter_key).toBe('hinge_inset')
+    expect(edited.doc).toMatchObject({ key: 'hinge_inset' })
+    expect(edited.name).toBe('Concealed hinge, inset, from the other maker')
+    expect(HardwareTypeSchema.parse(edited.doc).name).toBe('Concealed hinge, inset, from the other maker')
+  })
+
+  it('copying a hardware entry', () => {
+    const under = hardwareId('slide_under')
+    const copy = copyHardwareEntry(under, '  Undermount, the other maker  ')!
+    expect(copy.id).not.toBe(under)
+    expect(copy.shelf).toBe('hardware')
+    expect(copy.name).toBe('Undermount, the other maker')
+    expect(copy.starter_key).toBeNull()
+    const original = getLibraryItem(under)!
+    expect(copy.doc).toEqual({ ...(original.doc as object), name: 'Undermount, the other maker', key: null })
+    // Its own: changing the copy leaves the starter alone.
+    updateHardwareEntry(copy.id, { unit_cost: 99 })
+    expect(getLibraryItem(under)).toEqual(original)
+    expect(listLibrary('hardware').find((i) => i.id === copy.id)!.hardware_type!.unit_cost).toBe(99)
+
+    expect(copyHardwareEntry('lib_ZZZZZZZZZZ', 'x')).toBeNull()
+    expect(() => copyHardwareEntry(under, '  ')).toThrowError(/name is required/)
+    expect(() => copyHardwareEntry(starterId('Slab door'), 'x')).toThrowError('Only a hardware entry can be copied.')
+  })
+
+  it('a hardware type saved to the shelf is his own: no key, even when it came from a starter', () => {
+    const under = getLibraryItem(hardwareId('slide_under'))!.doc
+    const saved = saveToLibrary({ shelf: 'hardware', name: 'Undermount from a drawing', hardwareType: under })
+    expect(saved.starter_key).toBeNull()
+    expect(saved.doc).toMatchObject({ key: null })
+    const replaced = saveToLibrary({ shelf: 'hardware', name: 'Undermount, replaced', hardwareType: under, replaceId: saved.id })
+    expect(replaced.doc).toMatchObject({ key: null })
+    // An entry saved over is no longer a starter (this one is Brian's, given a starter's key for the test).
+    getDb().prepare("UPDATE library_items SET starter_key = 'pretend' WHERE id = ?").run(saved.id)
+    const over = saveToLibrary({ shelf: 'hardware', name: 'My knob', hardwareType: { name: 'My knob', kind: 'knob', size: [1, 1, 1] }, replaceId: saved.id })
+    expect(over.starter_key).toBeNull()
   })
 })

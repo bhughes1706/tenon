@@ -45,9 +45,11 @@ export interface ModelRow {
 }
 
 // A new model: empty, or — with `fromLibraryId` — the job's own copy of a library item (a door
-// from the Doors shelf). The copy keeps the item's ids, gets a new model id, rev 0 and a fresh
-// meta, remembers where it came from in piece.from, and is evaluated (library.ts,
-// pieceFromLibraryItem). It never reads the library again, so library edits can't reach it.
+// from the Doors shelf, a cabinet from the Cases shelf). The copy keeps the item's ids, gets a new
+// model id, rev 0 and a fresh meta, remembers where it came from in piece.from, and is evaluated
+// (library.ts, pieceFromLibraryItem). A built-in starter (an item with a starter_key) is built fresh
+// from How I build, with the door, hinge and slide it names, instead of copied; anything else is
+// copied as it is saved. It never reads the library again, so library edits can't reach it.
 // Throws a LibraryError (with the HTTP status for REST) for an unknown item, a hardware item,
 // or an item that can't be read; the callers turn it into their own refusal.
 export function createModel(
