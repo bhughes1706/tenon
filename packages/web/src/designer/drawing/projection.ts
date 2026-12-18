@@ -211,36 +211,95 @@ export function boundsOf(shape: Shape): { min: Vec3; max: Vec3 } {
 
 // ── Painter's order ─────────────────────────────────────────────────────────
 
-type Placed = { min: Vec3; max: Vec3; sb: [number, number, number, number]; depth: number }
+type P2 = [number, number]
+type Placed = { min: Vec3; max: Vec3; sb: [number, number, number, number]; hull: P2[]; depth: number }
 
-// 1 when A lies wholly behind B along an axis the viewer looks along, −1 when in front, 0 when
-// no axis separates them.
+// 1 when A lies wholly behind B along every axis the viewer looks along that separates them, −1 when
+// in front, 0 when no axis separates them or two axes disagree (then the boxes can't both be on one
+// line of sight, and neither covers the other).
 function orderPair(A: Placed, B: Placed, v: Vec3): number {
+  let verdict = 0
   for (let i = 0; i < 3; i++) {
     if (Math.abs(v[i]) < 1e-6) continue
-    if (A.max[i] <= B.min[i] + 1e-6) return v[i] > 0 ? 1 : -1
-    if (A.min[i] >= B.max[i] - 1e-6) return v[i] > 0 ? -1 : 1
+    let r = 0
+    if (A.max[i] <= B.min[i] + 1e-6) r = v[i] > 0 ? 1 : -1
+    else if (A.min[i] >= B.max[i] - 1e-6) r = v[i] > 0 ? -1 : 1
+    if (r === 0) continue
+    if (verdict !== 0 && verdict !== r) return 0
+    verdict = r
   }
-  return 0
+  return verdict
 }
 
-// Back to front: shapes whose screen boxes overlap are ordered by an axis that separates them,
-// the rest (and any cycle) by depth along v. A new array; the shapes are left as they were.
+// The convex hull of points on the screen (Andrew's monotone chain), anticlockwise; collinear points
+// are dropped, so a box seen edge on is a segment.
+function hullOf(pts: P2[]): P2[] {
+  const ps = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const cross = (o: P2, a: P2, b: P2): number => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const half = (list: P2[]): P2[] => {
+    const out: P2[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 1e-12) out.pop()
+      out.push(p)
+    }
+    out.pop()
+    return out
+  }
+  return [...half(ps), ...half([...ps].reverse())]
+}
+
+// Whether two convex outlines on the screen overlap (more than 1e-3 on every axis of their edges): the
+// separating-axis test.
+function hullsOverlap(a: P2[], b: P2[]): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]
+      const q = poly[(i + 1) % poly.length]
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+      if (len < 1e-9) continue
+      const nx = -(q[1] - p[1]) / len
+      const ny = (q[0] - p[0]) / len
+      let a0 = Infinity
+      let a1 = -Infinity
+      let b0 = Infinity
+      let b1 = -Infinity
+      for (const r of a) {
+        const d = r[0] * nx + r[1] * ny
+        a0 = Math.min(a0, d)
+        a1 = Math.max(a1, d)
+      }
+      for (const r of b) {
+        const d = r[0] * nx + r[1] * ny
+        b0 = Math.min(b0, d)
+        b1 = Math.max(b1, d)
+      }
+      if (a1 <= b0 + 1e-3 || b1 <= a0 + 1e-3) return false
+    }
+  }
+  return true
+}
+
+// Back to front: shapes whose outlines on the screen (the hull of their box's corners) overlap are
+// ordered by the axes that separate them, the rest by depth along v. A cycle is broken at the shape
+// waiting on the fewest others, the furthest back of those. A new array; the shapes are left as they
+// were.
 export function sortShapes(shapes: Shape[], c: Cam): Shape[] {
   const N = shapes.length
   const placed: Placed[] = shapes.map((sh) => {
     const { min, max } = boundsOf(sh)
     const sb: Placed['sb'] = [Infinity, Infinity, -Infinity, -Infinity]
+    const pts: P2[] = []
     for (const p of corners(min, max)) {
       const x = dot(p, c.r)
       const y = -dot(p, c.u)
+      pts.push([x, y])
       sb[0] = Math.min(sb[0], x)
       sb[1] = Math.min(sb[1], y)
       sb[2] = Math.max(sb[2], x)
       sb[3] = Math.max(sb[3], y)
     }
     const mid: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]
-    return { min, max, sb, depth: dot(mid, c.v) }
+    return { min, max, sb, hull: hullOf(pts), depth: dot(mid, c.v) }
   })
 
   const adj: number[][] = placed.map(() => [])
@@ -251,10 +310,11 @@ export function sortShapes(shapes: Shape[], c: Cam): Shape[] {
       const b = placed[j].sb
       if (a[2] <= b[0] + 1e-3 || b[2] <= a[0] + 1e-3 || a[3] <= b[1] + 1e-3 || b[3] <= a[1] + 1e-3) continue
       const r = orderPair(placed[i], placed[j], c.v)
+      if (r === 0 || !hullsOverlap(placed[i].hull, placed[j].hull)) continue
       if (r === 1) {
         adj[i].push(j)
         indeg[j]++
-      } else if (r === -1) {
+      } else {
         adj[j].push(i)
         indeg[i]++
       }
@@ -267,9 +327,12 @@ export function sortShapes(shapes: Shape[], c: Cam): Shape[] {
   for (let i = 0; i < N; i++) if (!indeg[i]) ready.push(i)
   while (out.length < N) {
     if (!ready.length) {
-      // A cycle: break it at the shape furthest back.
+      // A cycle: break it at the shape waiting on the fewest others, the furthest back of those.
       let best = -1
-      for (let i = 0; i < N; i++) if (!done[i] && (best < 0 || placed[i].depth < placed[best].depth)) best = i
+      for (let i = 0; i < N; i++) {
+        if (done[i]) continue
+        if (best < 0 || indeg[i] < indeg[best] || (indeg[i] === indeg[best] && placed[i].depth < placed[best].depth)) best = i
+      }
       indeg[best] = 0
       ready.push(best)
     }
