@@ -16,7 +16,7 @@ import { useScreenStore } from '../screenStore.js'
 import { Inches } from './Inches.js'
 import { StoryStick } from './StoryStick.js'
 import { pickHardware, pickPart, reducedMotion } from './transitions.js'
-import { useDesignerData } from './useDesignerData.js'
+import { pieceDoor, useDesignerData } from './useDesignerData.js'
 
 const COLUMNS = [
   ['Part', '43%', false],
@@ -171,7 +171,9 @@ function Swing({ line }: { line: string }) {
 // Read-only (a phone, which has no tray): no hardware, no Hardware heading, as the empty line says
 // to drag it from the tray.
 export function CutPanel({ readOnly }: { readOnly: boolean }) {
-  const { model, door, cutRows } = useDesignerData()
+  const data = useDesignerData()
+  const { model, cutRows } = data
+  const door = pieceDoor(data) // the cut list is the whole piece's: a cabinet's, whatever door is picked
   const pick = useScreenStore((s) => s.pick)
   if (!model || !cutRows) return null
 

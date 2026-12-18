@@ -14,7 +14,7 @@ import { saveToLibrary } from '../../lib/libraryApi.js'
 import { useModelStore } from '../../lib/modelStore.js'
 import { frac } from '../model/inches.js'
 import { useScreenStore } from '../screenStore.js'
-import { useDesignerData } from './useDesignerData.js'
+import { pieceDoor, useDesignerData } from './useDesignerData.js'
 
 // Resolves once no edit is waiting to be posted.
 function posted(): Promise<void> {
@@ -38,7 +38,9 @@ export function SaveStyle() {
 }
 
 function SaveForm({ modelId }: { modelId: string }) {
-  const { model, door } = useDesignerData()
+  const data = useDesignerData()
+  const { model } = data
+  const door = pieceDoor(data) // the piece saved is the whole piece: a cabinet's door picked is not it
   // "Pocket door, 42 × 80": the door's name and its width and height.
   const [name, setName] = useState(() => {
     const size = door?.size ?? model?.piece?.size

@@ -43,7 +43,9 @@ export const HIDDEN_LINE = { stroke: '#56606B', width: 1.4, dash: '5 4' } as con
 
 export interface DoorDrawOpts {
   apart: boolean
-  pick: { part?: string; hw?: string } | null
+  // what is picked (screenStore Pick): the drawing marks a picked part or piece of hardware; a block
+  // or an opening picked marks nothing
+  pick: { part?: string; hw?: string; block?: string; opening?: { block: string; section: string } } | null
   hoverPart: string | null // a face's part: a board id, or hwPart(id) for hardware
   lit: Set<string> // the parts a hovered number or cut row lights
   dropFace: { part: string; axis: number; sign: number } | null

@@ -9,7 +9,7 @@
 // door as it was. The screen says what the engine gives and works out none of it.
 
 import { useMemo } from 'react'
-import { findSection, frameBlock, removeSplit, sameInSiblings, setDividerPosition, setSplitCount, siblingsToMatch, spaceEvenly } from '@tenon/core'
+import { findNumber, findSection, frameBlock, removeSplit, sameInSiblings, setDividerPosition, setSplitCount, siblingsToMatch, spaceEvenly } from '@tenon/core'
 import type { FrameBlock, Model } from '@tenon/core'
 import { useHowIBuild } from '../../lib/useHowIBuild.js'
 import { countHeld, dividerCentre, OPENINGS_NOTE, splitsInside, splitsLost } from '../model/dividers.js'
@@ -33,10 +33,11 @@ const WORDS = {
 } as const
 
 // A number of the door as a violet chip that types in place on the card (digest §2.1): the width a
-// split's dividers share, the position of a divider set at one, or their tenon length.
+// split's dividers share, the position of a divider set at one, or their tenon length. The door's own:
+// the one its block reads (door.ts nums), never another block's of the same name.
 function NumberChip({ model, door, name, act }: { model: Model; door: Door; name: string; act: NumberActions }) {
   const editing = useScreenStore((s) => s.editing)
-  const label = model.piece?.numbers.find((n) => n.name === name)?.label
+  const label = findNumber(model, door.block.id, name)?.label
   const value = door.nums[name]
   if (label === undefined || !Number.isFinite(value)) return null
   if (editing && 'key' in editing && editing.src === 'card' && editing.key === name) {
@@ -89,7 +90,7 @@ export function DividerCard({ data, door, group }: { data: DesignerData; door: D
   const step = (dir: -1 | 1) =>
     edit(
       (m, shop, ids) => {
-        const b = frameBlock(m)
+        const b = frameBlock(m, door.block.id)
         const n = b ? findSection(b, group.key)?.section.split?.dividers.length : undefined
         return b && n ? setSplitCount(m, b.id, group.key, n + dir, shop, ids) : []
       },

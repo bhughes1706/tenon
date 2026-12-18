@@ -6,7 +6,7 @@
 // panel of the door. The slab door has strips too, so `Strips` is the slab card's as well. A panel
 // can hold glass instead ("Holds", GlassCard's).
 
-import { fitPanel, splitSection } from '@tenon/core'
+import { findNumber, fitPanel, splitSection } from '@tenon/core'
 import type { Board, FittedPanel } from '@tenon/core'
 import { CUT_AT } from '../model/cutAt.js'
 import { CUT_SAYS, shallowText } from '../model/cutView.js'
@@ -161,7 +161,8 @@ export function PanelCard({ data, part }: { data: DesignerData; part: DoorPart }
   const fitted = panel.panel_fit !== null && fit.crossGrainAxis !== null
   const cut: Cut = panel.panel_fit?.cut_at ?? 'dry'
   const grooveName = panel.links?.['panel_fit.groove_depth']
-  const grooveKey = grooveName && data.model?.piece?.numbers.some((n) => n.name === grooveName) ? grooveName : null
+  // the groove depth the panel follows, when its door's block reads that number
+  const grooveKey = grooveName && data.model && findNumber(data.model, data.door?.block.id ?? null, grooveName) ? grooveName : null
   const bearing = fitted ? bearingLine(fit) : null
   const choose = (patch: Parameters<typeof panelOps>[2]) => edit((m, d) => panelOps(m, d, patch))
 

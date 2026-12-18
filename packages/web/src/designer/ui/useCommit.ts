@@ -5,8 +5,9 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import { withNames } from '@tenon/core'
-import type { Model, Op } from '@tenon/core'
+import type { CutlistOpts, Model, Op } from '@tenon/core'
 import { EXTERNAL_TOAST, RECONNECTED_TOAST, useModelStore } from '../../lib/modelStore.js'
+import { pickAfter } from '../model/cabinet.js'
 import { describeChanges } from '../model/changes.js'
 import type { CutRowView } from '../model/cutView.js'
 import { closeUpRail } from '../model/door.js'
@@ -21,18 +22,16 @@ const STRIP_MS = 7000 // "What changed in the cut list"
 
 let marks = 0 // numbers each commit's flash and strip, so only its own timers clear them
 
-// After the model changed: drops the pick if its part or hardware is gone, and the close-up if
-// its rail is.
-function stillThere(s: ScreenState, model: Model | null, door: Door | null): Partial<ScreenState> {
+// After the model changed from `was` to `now` (the store's models): the pick falls back when what it
+// names is gone (cabinet.ts pickAfter: on a door, to nothing; on a cabinet, to the nearest block still
+// there), or goes with `unpick` (an undo or a redo); the note editor goes with a pick that moves; and
+// the close-up goes when its rail is gone from the door the pick is now in.
+function stillThere(s: ScreenState, was: Model | null, now: Model | null, opts: CutlistOpts, unpick = false): Partial<ScreenState> {
   const out: Partial<ScreenState> = {}
-  const { pick, joint } = s
-  if (pick) {
-    const there = 'part' in pick
-      ? model?.boards.some((b) => b.id === pick.part)
-      : model?.hardware.some((h) => h.id === pick.hw)
-    if (!there) Object.assign(out, { pick: null, noteEdit: false })
-  }
-  if (joint && !(door && closeUpRail(door, joint.key))) out.joint = null
+  const pick = unpick ? null : pickAfter(s.pick, designerData(was, opts).model, designerData(now, opts).model)
+  if (pick !== s.pick) Object.assign(out, { pick, noteEdit: false })
+  const { door } = designerData(now, opts, pick)
+  if (s.joint && !(door && closeUpRail(door, s.joint.key))) out.joint = null
   return out
 }
 
@@ -77,7 +76,7 @@ export function useCommit(): (ops: Op[], opts?: { key?: string; toast?: string }
         const items = describeChanges(oldRows, newRows)
         const mark = ++marks
         screen.set({
-          ...stillThere(screen, next.model, next.door),
+          ...stillThere(screen, was.model, now.model, cutOpts),
           why: null,
           editing: null,
           noteEdit: false,
@@ -132,14 +131,14 @@ export function useSendBatch(): (ops: Op[], opts?: DoorEditOpts) => boolean {
 }
 
 // A choice on the door as it is when it is made: `build` says what changes, from the latest model
-// and its door (one click after another each see the one before), and the batch goes out through
-// useSendBatch. False as well when there is no door.
+// and its door (one click after another each see the one before; in a cabinet, the door the pick is
+// in), and the batch goes out through useSendBatch. False as well when there is no door.
 export function useDoorEdit(): (build: (model: Model, door: Door) => Op[], opts?: DoorEditOpts) => boolean {
   const send = useSendBatch()
   const cutOpts = useCutlistOpts()
   return useCallback(
     (build, opts) => {
-      const now = designerData(useModelStore.getState().model, cutOpts)
+      const now = designerData(useModelStore.getState().model, cutOpts, useScreenStore.getState().pick)
       return now.model && now.door ? send(build(now.model, now.door), opts) : false
     },
     [send, cutOpts],
@@ -165,15 +164,14 @@ export function usePieceChanges(): void {
         const { kind } = s.commit
         if (kind !== 'undo' && kind !== 'redo' && kind !== 'remote') return
         const screen = useScreenStore.getState()
-        const data = designerData(s.model, optsRef.current)
-        const there = stillThere(screen, data.model, data.door)
         const swapped = { why: null, editing: null, changed: null, flash: null }
 
         if (kind !== 'remote') {
+          const there = stillThere(screen, prev.model, s.model, optsRef.current, true)
           screen.set({ ...swapped, ...there, pick: null, noteEdit: false, localRefusal: null, refusalKey: null })
           return
         }
-        screen.set({ ...swapped, ...there })
+        screen.set({ ...swapped, ...stillThere(screen, prev.model, s.model, optsRef.current) })
         const storeToast = s.toast !== null && s.toast !== prev.toast ? s.toast : null
         if (storeToast) s.dismissToast()
         const explained = (s.refusal !== null && s.refusal !== prev.refusal) || (s.error !== null && s.error !== prev.error)

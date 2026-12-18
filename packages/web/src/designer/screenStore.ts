@@ -9,8 +9,13 @@ import type { HardwareType } from '@tenon/core'
 import type { Why } from './model/why.js'
 import type { JointMode } from './drawing/jointScene.js'
 
+// What is picked (plan D7): a part (a board), a piece of hardware, a block (a door, a drawer's front or
+// box, the face frame, the case), or an opening (a section of the face frame or of the case's interior,
+// in its block). Null: nothing, the whole piece.
+export type Pick = { part: string } | { hw: string } | { block: string } | { opening: { block: string; section: string } } | null
+
 export interface ScreenState {
-  pick: { part: string } | { hw: string } | null
+  pick: Pick
   hoverNum: string | null
   hoverPart: string | null
   hoverRow: string | null

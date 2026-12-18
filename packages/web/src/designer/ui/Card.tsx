@@ -7,6 +7,10 @@
 // (HardwareCard). While a joint is up close its own card (JointCard) stands in place of all of
 // these. Read-only (a phone), each card says what the part is and where it sits, and offers no
 // choice, stepper or note editor, nor the hint that promises choices.
+//
+// On a cabinet the door is the one the pick is in (useDesignerData): a part of a door or a drawer front
+// in a face frame opening has its door's cards, which read that door's block and nothing else of the
+// piece. Anything else picked on a cabinet (the face frame, the case, an opening) gets the plain card.
 
 import type { Model } from '@tenon/core'
 import { Select } from '../../ui/kit.js'
@@ -25,7 +29,7 @@ import { NoteEditor } from './NoteEditor.js'
 import { PanelCard, Strips } from './PanelCard.js'
 import { RailCard } from './RailCard.js'
 import { RenamePart } from './RenamePart.js'
-import { unpick } from './transitions.js'
+import { pickBlock, unpick } from './transitions.js'
 import { useDoorEdit } from './useCommit.js'
 import { useDesignerData, woodOf } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
@@ -43,12 +47,12 @@ const PLACES = {
   slab: 'One glued-up board the size of the whole door.',
 } as const
 
-function Head({ title, link }: { title: string; link?: string }) {
+function Head({ title, link, onLink = unpick }: { title: string; link?: string; onLink?: () => void }) {
   return (
     <div className="cardhead">
       <h2>{title}</h2>
       {link && (
-        <button className="lnk" onClick={unpick}>
+        <button className="lnk" onClick={onLink}>
           {link}
         </button>
       )}
@@ -56,7 +60,11 @@ function Head({ title, link }: { title: string; link?: string }) {
   )
 }
 
-// The door's wood: a select of the solid woods.
+// Whether a door sits in another block (a cabinet's face frame): then it is not the whole piece.
+const inCabinet = (door: Door): boolean => (door.block.parent ?? null) !== null
+
+// The door's wood: a select of the solid woods. It changes the door's own boards (a cabinet door's
+// alone).
 function Wood({ data, door }: { data: DesignerData; door: Door }) {
   const species = useSpecies()
   const edit = useDoorEdit()
@@ -68,7 +76,7 @@ function Wood({ data, door }: { data: DesignerData; door: Door }) {
         aria-label="Wood"
         value={door.species}
         style={{ minWidth: 220, height: 34, background: 'var(--dz-white)', color: 'var(--dz-text)', border: '1px solid var(--dz-ring)', borderRadius: 8 }}
-        onChange={(e) => edit((m) => speciesOps(m, e.target.value))}
+        onChange={(e) => edit((m, d) => speciesOps(m, e.target.value, d))}
       >
         {!solid.some((s) => s.id === door.species) && <option value={door.species}>{woodOf(data, door.species)}</option>}
         {solid.map((s) => (
@@ -120,7 +128,8 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
   const group = groupOf(door, part.id)
   return (
     <section className="card">
-      <Head title={part.name} link={WHOLE_DOOR} />
+      {/* The whole door: on its own, the piece; in a cabinet, its block. */}
+      <Head title={part.name} link={WHOLE_DOOR} onLink={inCabinet(door) ? () => pickBlock(door.block.id) : unpick} />
       {!readOnly && <RenamePart key={part.id} part={part} />}
       <p className="sub">{sub}</p>
       {place && <p className="place">{place}</p>}
@@ -139,14 +148,15 @@ function PartCard({ data, model, door, part, readOnly }: { data: DesignerData; m
   )
 }
 
-// The whole door: its size and wood, where it started, and the wood to choose.
+// The whole door: its size and wood, where it started, and the wood to choose. A door in a cabinet is
+// named by its block's words, and started from nothing of its own.
 function DoorCard({ data, model, door, readOnly }: { data: DesignerData; model: Model; door: Door; readOnly: boolean }) {
   const [w, h, t] = door.size
-  const from = model.piece?.from?.name
+  const from = inCabinet(door) ? undefined : model.piece?.from?.name
   const sub = `${inT(w)} × ${inT(h)} × ${inT(t)}, ${lower(woodOf(data, door.species))}.`
   return (
     <section className="card">
-      <Head title={model.name} />
+      <Head title={door.name} />
       <p className="sub">{sub + (from ? ` Started from the ${from} on the Doors shelf.` : '')}</p>
       {!readOnly && (
         <>

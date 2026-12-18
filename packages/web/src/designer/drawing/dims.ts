@@ -50,7 +50,9 @@ export interface Dim {
   outside?: 'a' | 'b' // too short for its label: the label goes past this end
 }
 
-export type PickState = { part?: string; hw?: string } | null
+// What is picked (screenStore Pick): a part or a piece of hardware has its sizes shown; a block or an
+// opening picked shows the piece's own, as nothing picked does.
+export type PickState = { part?: string; hw?: string; block?: string; opening?: { block: string; section: string } } | null
 
 type Axis = 0 | 1 | 2
 type Box = { min: Vec3; max: Vec3 }

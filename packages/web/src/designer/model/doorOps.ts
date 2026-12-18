@@ -15,6 +15,7 @@ import {
   MortiseTenonParamsSchema,
   SHOP_DEFAULTS,
   applyOps,
+  frameBlock,
   jointLayout,
   localAxisAlong,
   makeJointId,
@@ -279,10 +280,11 @@ export function haunchRefusal(model: Model, door: Door, which: 'top' | 'bottom',
 
 // ── Wood, panels and notes ──────────────────────────────────────────────────
 
-// The door's wood: every board the model holds, but the rules copies and mirrors, which follow
-// their sources.
-export function speciesOps(model: Model, species: string): Op[] {
-  return model.boards
+// The door's wood: every board of the door (`door`'s parts: for a door on its own, every board the
+// model holds; for a door in a cabinet, its own), else every board the model holds, but the rules
+// copies and mirrors, which follow their sources.
+export function speciesOps(model: Model, species: string, door?: Door): Op[] {
+  return (door ? door.parts.map((p) => p.board) : model.boards)
     .filter((b) => !b.generated && b.place?.kind !== 'mirror' && b.species !== species)
     .map((b) => ({ op: 'update_board', id: b.id, patch: { species } }))
 }
@@ -382,17 +384,16 @@ export function renameOps(model: Model, door: Door, partId: string, name: string
 // The door's middle rails are the rails its root section is split by: the numbers column's
 // "Middle rails" counts them. Changing the count is core's layout edits (rules/blocks).
 
-const frameOf = (model: Model) => {
-  const block = (model.blocks ?? [])[0]
-  return block?.type === 'frame' ? block : null
-}
+// The door's frame: the frame block `blockId` (the door's, door.ts `door.block.id`), else the model's
+// first frame door in no other block (core's frameBlock: build 1's one door). Null for a slab door.
+const frameOf = (model: Model, blockId: string | undefined) => frameBlock(model, blockId)
 
 // How many middle rails the door has: the root row's, through the splits nested in it (core's rowOf:
 // a divider set at a position is a split of its own, and the dividers either side of it are nested in
 // its sections, so the door still reads as one row); null when it has none (a root filled, or split
-// by mullions). A row of n + 1 sections has n dividers.
-export function midRailCount(model: Model): number | null {
-  const root = frameOf(model)?.root
+// by mullions). A row of n + 1 sections has n dividers. `blockId`: the door's block (see frameOf).
+export function midRailCount(model: Model, blockId?: string): number | null {
+  const root = frameOf(model, blockId)?.root
   return root?.split?.dir === 'rails' ? rowOf(root).length - 1 : null
 }
 
@@ -400,9 +401,9 @@ export function midRailCount(model: Model): number | null {
 // a filled root split by `count` rails. [] when there is nothing to change, or nothing to count: a
 // root split by mullions, or a row that isn't one plain even split (rowHeld: rails set at their own
 // heights, spaced by their openings, or in more than one split: core counts only evenly spaced rails
-// anew, and the column offers no count to change then).
-export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids: IdMaker): Op[] {
-  const block = frameOf(model)
+// anew, and the column offers no count to change then). `blockId`: the door's block (see frameOf).
+export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids: IdMaker, blockId?: string): Op[] {
+  const block = frameOf(model, blockId)
   if (!block || !Number.isInteger(count) || count < 0) return []
   const { root } = block
   if (root.split) return root.split.dir === 'rails' && rowHeld(root) === null ? setSplitCount(model, block.id, root.id, count, shop, ids) : []
@@ -412,9 +413,9 @@ export function midRailsOps(model: Model, count: number, shop: ShopDefaults, ids
 // The door's middle rails spaced evenly again, one step: the first divider of the root row at a set
 // position (a lock rail), core's spaceEvenly on it, which flattens what it can of the row (the rails
 // either side of it, and upward) into one even split. Asked again, it takes the next one, until the row
-// is one even split. [] when no divider of the root row is set.
-export function evenRailsOps(model: Model): Op[] {
-  const block = frameOf(model)
+// is one even split. [] when no divider of the root row is set. `blockId`: the door's block (see frameOf).
+export function evenRailsOps(model: Model, blockId?: string): Op[] {
+  const block = frameOf(model, blockId)
   const split = block?.root.split
   const set = split?.dir === 'rails' ? setDividerIn(split) : null
   return block && set ? spaceEvenly(model, block.id, set) : []

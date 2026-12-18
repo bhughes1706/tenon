@@ -23,7 +23,7 @@ import { useScreenStore } from '../screenStore.js'
 import type { Armed } from '../screenStore.js'
 import { arm, leaveCloseUp, pickHardware } from './transitions.js'
 import { useCommit } from './useCommit.js'
-import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
+import { designerData, pieceDoor, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 
 const HINT = 'Drag hardware onto a face of the door, or click one and then click a face.'
 const DRAG_PX = 5 // a press that moves less than this is a click
@@ -71,7 +71,9 @@ export function usePlaceHardware(): (type: HardwareType, hit: FaceHit) => void {
   const opts = useCutlistOpts()
   return useCallback(
     (type, hit) => {
-      const { model, door } = designerData(useModelStore.getState().model, opts)
+      const data = designerData(useModelStore.getState().model, opts)
+      const { model } = data
+      const door = pieceDoor(data) // the tray places on a door on its own, not on a cabinet's doors
       const screen = useScreenStore.getState()
       if (!model) return
       const out = placeFromHit(model, door, hit, type)
@@ -97,7 +99,7 @@ const faceAt = (x: number, y: number) => (typeof document.elementFromPoint === '
 
 // `hitAt`: the stage's, for where on a face an item is let go.
 export function HardwareTray({ hitAt }: { hitAt: RefObject<HitAt | null> }) {
-  const { door } = useDesignerData()
+  const door = pieceDoor(useDesignerData()) // a door on its own: the tray is for doors, not yet for a cabinet
   const items = useTrayItems()
   const armed = useScreenStore((s) => s.armed)
   const place = usePlaceHardware()

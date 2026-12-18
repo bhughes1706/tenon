@@ -11,14 +11,19 @@
 // useNumberActions is how anything on the screen types or steps a number: the column, the why
 // popover's violet tokens, the drawing's labels and the close-up's steppers. Every change goes
 // through useCommit.
+//
+// The column reads the door it is given (useDesignerData's): on a cabinet, the door the pick is in. A
+// door lists the numbers it owns (door.ts doorNumbers), and its middle rails are its own block's. With
+// no door, the column lists the numbers a change by name reaches (core's findNumber in no block): every
+// number of a piece of plain boards, and of a cabinet those whose name no other block has.
 
 import { Fragment, useCallback, useMemo } from 'react'
-import { SPLIT_OWNED } from '@tenon/core'
+import { findNumber, numbersNamed, SPLIT_OWNED } from '@tenon/core'
 import type { Model, Op } from '@tenon/core'
 import { useModelStore } from '../../lib/modelStore.js'
 import { boardDimOf, boardDimOps } from '../drawing/dims.js'
 import { isCount } from '../model/affected.js'
-import { closeUpRail, groupOf, railOf, splitOf } from '../model/door.js'
+import { closeUpRail, doorNumbers, groupOf, railOf, splitOf } from '../model/door.js'
 import type { Door, JointKind } from '../model/door.js'
 import { OPENINGS_NOTE, ROW_NOTE, rowHeld } from '../model/dividers.js'
 import type { RowHeld } from '../model/dividers.js'
@@ -62,12 +67,14 @@ const POSITIVE: ReadonlySet<string> = new Set([
 // position is a place, not a size.
 const isSplitSize = (key: string): boolean => SPLIT_OWNED.test(key) && !key.startsWith('pos_')
 
-// A number's label as the column shows it; a board's own size (typed on the drawing) as its label
-// there reads ("Plank length").
-function labelOf(model: Model, key: string): string {
+// A number's label as the column shows it: the one the door's block reads (core's findNumber), or with
+// no door the piece's; a name several blocks have, read with no door, by its first (they share a
+// label). A board's own size (typed on the drawing) as its label there reads ("Plank length").
+function labelOf(model: Model, door: Door | null, key: string): string {
   const size = SIZE_KEYS.indexOf(key)
   if (size !== -1) return SIZE_LABELS[size]
-  return model.piece?.numbers.find((n) => n.name === key)?.label ?? boardDimOf(model, key)?.title ?? key
+  const n = findNumber(model, door?.block.id ?? null, key) ?? numbersNamed(model, key)[0]
+  return n?.label ?? boardDimOf(model, key)?.title ?? key
 }
 export const TENON_KINDS: readonly JointKind[] = ['mt', 'twin', 'loose']
 
@@ -85,12 +92,12 @@ export function removalToast(ops: Op[]): string | undefined {
 export const MID_RAILS_EDIT: DoorEditOpts = { key: 'mid_rails', toast: removalToast }
 
 // The middle rails' − and + (and "Add one"), on the door as it is now: one fewer than one takes
-// the split away, one more than none splits the door.
-export function useStepMiddleRails(): (dir: -1 | 1) => boolean {
+// the split away, one more than none splits the door. `blockId`: the door's block (door.block.id).
+export function useStepMiddleRails(blockId?: string): (dir: -1 | 1) => boolean {
   const edit = useBlockEdit()
   return useCallback(
-    (dir) => edit((m, shop, ids) => midRailsOps(m, (midRailCount(m) ?? 0) + dir, shop, ids), MID_RAILS_EDIT),
-    [edit],
+    (dir) => edit((m, shop, ids) => midRailsOps(m, (midRailCount(m, blockId) ?? 0) + dir, shop, ids, blockId), MID_RAILS_EDIT),
+    [edit, blockId],
   )
 }
 
@@ -132,10 +139,12 @@ function columnGroups(model: Model, door: Door | null): Group[] {
     if (midsAdded) return
     midsAdded = true
     const split = root?.split?.dir === 'rails' ? root.split : null
-    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model), add: root?.fill != null, held: root && split ? rowHeld(root) : null })
+    add(group, { kind: 'mids', key: 'mid_rails', label: 'Middle rails', count: midRailCount(model, frame?.block.id), add: root?.fill != null, held: root && split ? rowHeld(root) : null })
   }
 
-  for (const n of piece.numbers) {
+  // A door's own numbers; with no door, the ones its name alone finds (see above).
+  const listed = door ? doorNumbers(model, door) : piece.numbers.filter((n) => findNumber(model, null, n.name) === n)
+  for (const n of listed) {
     const group = n.group ?? ''
     if (frame) {
       if (SPLIT_OWNED.test(n.name)) continue // every other split's numbers live on its divider's card
@@ -214,7 +223,7 @@ export function useNumberActions(): NumberActions {
   const opts = useCutlistOpts()
   return useMemo(() => {
     const screen = () => useScreenStore.getState()
-    const latest = () => designerData(useModelStore.getState().model, opts)
+    const latest = () => designerData(useModelStore.getState().model, opts, screen().pick)
     const inCloseUp = (door: Door | null): boolean => {
       const joint = screen().joint
       return !!joint && !!door && !!closeUpRail(door, joint.key)
@@ -247,12 +256,13 @@ export function useNumberActions(): NumberActions {
         if (!Number.isInteger(v) || v < 0) refuse(key, COUNT_PARSE_ERROR)
         else {
           screen().set({ editing: null })
-          blockEdit((m, shop, ids) => midRailsOps(m, v, shop, ids), MID_RAILS_EDIT)
+          const blockId = door?.block.id
+          blockEdit((m, shop, ids) => midRailsOps(m, v, shop, ids, blockId), MID_RAILS_EDIT)
         }
         return
       }
       if ((POSITIVE.has(key) || isSplitSize(key) || boardDimOf(model, key)) && v <= 0) {
-        refuse(key, `${labelOf(model, key)} has to be more than 0.`)
+        refuse(key, `${labelOf(model, door, key)} has to be more than 0.`)
         return
       }
       screen().set({ editing: null })
@@ -315,7 +325,7 @@ export function NumbersColumn() {
   const refusalKey = useScreenStore((s) => s.refusalKey)
   const refused = useModelStore((s) => s.refusal !== null)
   const act = useNumberActions()
-  const stepMids = useStepMiddleRails()
+  const stepMids = useStepMiddleRails(door?.block.id)
   const blockEdit = useBlockEdit()
   const wait = !useBlockEditReady() // the layout edits wait for How I build
 
@@ -364,7 +374,7 @@ export function NumbersColumn() {
         <>
           <span className="chip const">{row.count}</span>
           {row.held === 'set' && (
-            <button className="lnk" disabled={wait} onClick={() => blockEdit((m) => evenRailsOps(m), { key: 'mid_rails' })}>
+            <button className="lnk" disabled={wait} onClick={() => blockEdit((m) => evenRailsOps(m, door?.block.id), { key: 'mid_rails' })}>
               Space evenly again
             </button>
           )}

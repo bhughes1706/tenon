@@ -5,12 +5,17 @@
 // block comes back null and the screen draws it as plain boards: the screen never works out what a
 // door is from its boards.
 //
+// A piece may hold more than one door (build 2a): a cabinet's doors and drawer fronts are blocks in
+// its face frame's openings. readDoor reads one door block at a time: a door on its own (in no other
+// block) is the whole piece, as in build 1; a door in a cabinet is only its own boards, its own box
+// and the numbers its block reads.
+//
 // Frame of reference: x across the door, y up, z through the thickness (max = front face). Stiles
 // and mullions stand along y, rails run along x. Pure: no React, and it never throws on a model it
 // can't read.
 
-import { blockBoards, findSection, isDoorBlock, partRoles, sectionBounds, worldAABB } from '@tenon/core'
-import type { Block, Board, FrameBlock, Joint, Model, Section, Split, Vec3 } from '@tenon/core'
+import { blockBoards, blockBoxes, blockWords, boardScopes, findNumber, findSection, isDoorBlock, partRoles, sectionBounds, worldAABB } from '@tenon/core'
+import type { Block, Board, Box3, FrameBlock, Joint, Model, NamedNumber, Section, Split, Vec3 } from '@tenon/core'
 
 export type RailWhich = 'top' | 'bottom' | 'divider'
 export type JointKind = 'mt' | 'twin' | 'stub' | 'loose' | 'butt'
@@ -45,9 +50,9 @@ export interface DoorRail {
 export interface Door {
   kind: 'frame' | 'slab'
   block: Block
-  name: string
-  size: [number, number, number]
-  nums: Record<string, number>
+  name: string // a door on its own: the model's name; a door in a cabinet: its block's words ("Door, lower")
+  size: [number, number, number] // a door on its own: the piece's size; a door in a cabinet: its box's, as the engine works it out
+  nums: Record<string, number> // the numbers its block reads, by name (core's findNumber): its own first
   species: string
   stileL: string | null
   stileR: string | null
@@ -205,17 +210,93 @@ function roleOf(block: Block, roles: ReturnType<typeof partRoles>, id: string): 
 }
 const OTHER = { role: 'other', which: null, section: null } as const
 
-export function readDoor(model: Model): Door | null {
+// Whether a block sits in no other block. Read with its default: a stored build 1 door has no `parent`.
+const onItsOwn = (block: Block): boolean => (block.parent ?? null) === null
+
+// Every block's box in a model, as the engine works them out (core's blockBoxes), once per model:
+// the evaluator runs once for a model whatever reads its boxes. keepBoxes hands over the boxes an
+// evaluation already made, for the model it made (designerData's).
+const boxesSeen = new WeakMap<Model, Map<string, Box3>>()
+
+export function blockBoxesOf(model: Model): Map<string, Box3> {
+  let boxes = boxesSeen.get(model)
+  if (!boxes) {
+    boxes = blockBoxes(model)
+    boxesSeen.set(model, boxes)
+  }
+  return boxes
+}
+
+// The boxes evaluateRules gave (its `boxes`), kept for the model it gave with them: an evaluated
+// model evaluates the same again (core's blockBoxes), so its boxes are these.
+export function keepBoxes(model: Model, boxes: Record<string, Box3>): void {
+  if (!boxesSeen.has(model)) boxesSeen.set(model, new Map(Object.entries(boxes)))
+}
+
+// The size of a door block: the piece's for a block whose box is the piece's (a door on its own, and
+// every stored door, whose block has no box); else its box's, the engine's. Null when the engine
+// gave it none.
+function doorSize(model: Model, block: Block, pieceSize: [number, number, number]): [number, number, number] | null {
+  if ((block.box?.kind ?? 'piece') === 'piece') return [...pieceSize]
+  const box = blockBoxesOf(model).get(block.id)
+  return box ? [0, 1, 2].map((i) => box.max[i] - box.min[i]) as [number, number, number] : null
+}
+
+// The numbers a door reads, by name: for each name, the one its block's scope finds first (its own,
+// a pair's partner's, then those of the blocks it sits in, then the piece's: core's findNumber). A
+// cabinet door's stile width is its own, never the face frame's.
+function numbersRead(model: Model, block: Block, numbers: NamedNumber[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  const seen = new Set<string>()
+  for (const n of numbers) {
+    if (seen.has(n.name)) continue
+    seen.add(n.name)
+    const found = findNumber(model, block.id, n.name)
+    if (found) out[n.name] = found.value
+  }
+  return out
+}
+
+// The numbers a door owns, in the piece's order: its block's, its partner's (a pair's second door
+// owns none: it reads the first door's), and for a door on its own the piece's (a stored door's
+// numbers may be the piece's); never those of the face frame or the case it sits in. Each name once,
+// the one the door reads (numbersRead).
+export function doorNumbers(model: Model, door: Door): NamedNumber[] {
+  const block = door.block
+  const owners: (string | null)[] = [block.id, ...(block.shares ? [block.shares] : []), ...(onItsOwn(block) ? [null] : [])]
+  return (model.piece?.numbers ?? []).filter(
+    (n) => owners.includes(n.block ?? null) && findNumber(model, block.id, n.name) === n,
+  )
+}
+
+// The door block `blockId` (a frame that is not a face frame, or a slab), read as a door; with no id,
+// the first door in no other block (build 1's one door). Null for any other block (a face frame, a
+// case, a drawer box), for one the model lacks, and when the model lacks a board the block names.
+//   - A door on its own is the whole piece: every board of the piece is one of its parts (a board no
+//     block names plays 'other'), its name is the model's and its size the piece's, as in build 1.
+//   - A door in a cabinet holds its own boards only (each board's block is core's boardScopes: a copy
+//     the rules made is its source's), its name is its block's words and its size its box's.
+// A stored door's block is read with build 2a's defaults: no `use` is a door, no `parent` none.
+export function readDoor(model: Model, blockId?: string): Door | null {
   const piece = model.piece
-  const block = (model.blocks ?? [])[0]
-  // A cabinet's case and face frame are not a door: the door card reads doors only. (A stored door
-  // has no `use`: isDoorBlock reads it as a door.)
+  const blocks = model.blocks ?? []
+  const block = blockId === undefined ? blocks.find((b) => isDoorBlock(b) && onItsOwn(b)) : blocks.find((b) => b.id === blockId)
+  // A cabinet's case, face frame and drawer boxes are not doors: the door card reads doors only.
   if (!piece || !block || !isDoorBlock(block)) return null
   const byId = new Map(model.boards.map((b) => [b.id, b]))
   if (!blockBoards(block).every((id) => byId.has(id))) return null
+  const size = doorSize(model, block, piece.size)
+  if (!size) return null
+
+  const alone = onItsOwn(block)
+  const scopeOf = boardScopes(model)
+  const own = (board: Board): boolean => {
+    const scope = scopeOf(board.id)
+    return scope === block.id || (alone && scope === null)
+  }
 
   const roles = partRoles(block)
-  const parts: DoorPart[] = model.boards.map((board) => {
+  const parts: DoorPart[] = model.boards.filter(own).map((board) => {
     const copyOf = board.generated?.from ?? null
     const mirrorOf = board.place?.kind === 'mirror' ? board.place.of : null
     return {
@@ -239,9 +320,9 @@ export function readDoor(model: Model): Door | null {
   return {
     kind: block.type,
     block,
-    name: model.name,
-    size: [...piece.size],
-    nums: Object.fromEntries(piece.numbers.map((n) => [n.name, n.value])),
+    name: alone ? model.name : blockWords(model, block.id),
+    size,
+    nums: numbersRead(model, block, piece.numbers),
     species: lead.species,
     stileL: frame?.parts.stile_l ?? null,
     stileR: frame?.parts.stile_r ?? null,

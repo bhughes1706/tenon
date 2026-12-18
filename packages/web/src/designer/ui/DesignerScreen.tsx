@@ -176,8 +176,8 @@ function useRemoteRefusals(): void {
       useModelStore.subscribe((s, prev) => {
         if (s.commit.n === prev.commit.n || s.commit.kind !== 'remote') return
         const screen = useScreenStore.getState()
-        const before = refusalTargets(designerData(prev.model, optsRef.current))
-        const after = refusalTargets(designerData(s.model, optsRef.current))
+        const before = refusalTargets(designerData(prev.model, optsRef.current, screen.pick))
+        const after = refusalTargets(designerData(s.model, optsRef.current, screen.pick))
         const gone = (key: string | null | undefined): boolean => !!key && before.has(key) && !after.has(key)
         if (screen.localRefusal && gone(screen.localRefusal.key)) screen.set({ localRefusal: null })
         if (s.refusal && s.refusal === prev.refusal && gone(screen.refusalKey)) {

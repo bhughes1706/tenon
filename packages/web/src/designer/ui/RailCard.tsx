@@ -84,7 +84,7 @@ function endsAdded(model: Model, door: Door, rail: DoorRail, kind: JointKind, sh
     if (!checked.ok) return null
     after = applyOps(model, checked.ops).model
   }
-  const d = readDoor(after)
+  const d = readDoor(after, door.block.id) // the same door, as the choice would leave it
   const group = d && railOf(d, rail.key)
   const ends = d && group && boardEnds(after, d, group, group.ids[0])
   if (!group || !ends || !ends[0].end || !ends[1].end) return null

@@ -45,6 +45,10 @@ function pick(p: ScreenState['pick']): void {
 
 export const pickPart = (id: string): void => pick({ part: id })
 export const pickHardware = (id: string): void => pick({ hw: id })
+// A block of a cabinet (a door, a drawer's front or box, the face frame, the case), and an opening:
+// a section of the face frame, or of the case's interior.
+export const pickBlock = (id: string): void => pick({ block: id })
+export const pickOpening = (block: string, section: string): void => pick({ opening: { block, section } })
 // Nothing picked: the whole piece.
 export const unpick = (): void => pick(null)
 

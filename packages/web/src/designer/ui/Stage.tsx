@@ -49,7 +49,7 @@ import { Refusal } from './Refusal.js'
 import { StageBar } from './StageBar.js'
 import { DimLines, StageLabels } from './StageLabels.js'
 import { disarm, openJoint, pickHardware, pickPart, reducedMotion, unpick } from './transitions.js'
-import { designerData, useCutlistOpts, useDesignerData } from './useDesignerData.js'
+import { designerData, pieceDoor, useCutlistOpts, useDesignerData } from './useDesignerData.js'
 import type { DesignerData } from './useDesignerData.js'
 import { WhyPopover } from './WhyPopover.js'
 
@@ -84,7 +84,7 @@ const closeUpOf = (d: DesignerData, joint: ScreenState['joint']): ScreenState['j
 
 // What kind of drawing the piece makes: an edit eases only between two of a kind.
 const kindOf = (d: DesignerData, joint: ScreenState['joint']): string =>
-  `${d.door?.kind ?? 'boards'}|${closeUpOf(d, joint)?.key ?? ''}`
+  `${pieceDoor(d)?.kind ?? 'boards'}|${closeUpOf(d, joint)?.key ?? ''}`
 
 // ── What is drawn ───────────────────────────────────────────────────────────
 
@@ -95,9 +95,11 @@ function litParts(model: Model | null, hoverNum: string | null, hoverRow: string
   return lit
 }
 
-// The drawing and its sizes for what is on screen now.
+// The drawing and its sizes for what is on screen now: a door on its own drawn as a door; any other
+// piece, a cabinet among them, as its boards (a cabinet's door picked is still the cabinet's).
 function frameOf(d: DesignerData, o: DoorDrawOpts): Frame | null {
-  const { model, door, result } = d
+  const { model, result } = d
+  const door = pieceDoor(d)
   if (!model || !result) return null
   const drawing = door ? drawDoor(model, door, o) : drawGeneric(model, o)
   return { ...drawing, dims: doorDims(model, door, result.explain, o.pick, o.apart) }
@@ -204,7 +206,8 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
       useModelStore.subscribe((s, prev) => {
         if (s.commit.n === prev.commit.n || s.model === prev.model) return
         const was = drawn.current
-        const kind = kindOf(designerData(s.model, optsRef.current), useScreenStore.getState().joint)
+        const { pick, joint } = useScreenStore.getState()
+        const kind = kindOf(designerData(s.model, optsRef.current, pick), joint)
         if (s.commit.kind !== 'edit') {
           setAnim(null)
           setRefits((n) => n + 1)
@@ -261,7 +264,7 @@ export function Stage({ hitAt, readOnly }: { hitAt?: MutableRefObject<HitAt | nu
   const hit: HitAt = (face, x, y) => {
     const box = ref.current?.getBoundingClientRect()
     if (!box || !frame || !model || which) return null
-    return hitOnFace(frame.shapes, model, door, apart, face, [x - box.left, y - box.top], c, pr)
+    return hitOnFace(frame.shapes, model, pieceDoor(data), apart, face, [x - box.left, y - box.top], c, pr)
   }
   useLayoutEffect(() => {
     if (!hitAt) return

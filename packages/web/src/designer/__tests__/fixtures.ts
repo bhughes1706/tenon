@@ -1,7 +1,7 @@
-// Test helpers for the designer: the starter doors as models, and the engine's own path for
-// changing one. Not a test file.
+// Test helpers for the designer: the starter doors and cabinets as models, and the engine's own path
+// for changing one. Not a test file.
 
-import { applyOps, buildStarterPieces, generateCutlist, oldStarters, upgradeDoc, validateOps } from '@tenon/core'
+import { applyOps, buildStarter, buildStarterPieces, builtInSources, generateCutlist, oldStarters, SHOP_DEFAULTS, upgradeDoc, validateOps } from '@tenon/core'
 import type { CutlistResult, CutlistSpecies, Model, ValidationResult } from '@tenon/core'
 import { buildCutlistOpts } from '../../lib/cutlist.js'
 
@@ -26,6 +26,16 @@ export function starter(name: StarterName, opts: { name?: string; fromLibraryId?
   if (opts.name !== undefined) model.name = opts.name
   if (opts.fromLibraryId !== undefined && model.piece) model.piece.from = { library_id: opts.fromLibraryId, name }
   return model
+}
+
+// The five starter cabinets on the Cases shelf, by key (core's rules/starters/cabinets.ts).
+export type CabinetKey = 'base_drawer_door' | 'base_drawers_pair' | 'drawer_bank' | 'sink_base' | 'wall_pair'
+
+// A starter cabinet as an evaluated model with its blocks, made fresh from How I build's defaults and
+// the built-in door, hinge and slide, as the server makes one when it is started from the shelf.
+// 'base_drawer_door' is the 18″ base cabinet, a drawer over a door (18 × 34 1/2 × 24).
+export function cabinet(key: CabinetKey): Model {
+  return buildStarter(key, SHOP_DEFAULTS, builtInSources(SHOP_DEFAULTS)).doc
 }
 
 // One of the three doors the first seeding stored, converted to the block form the way the server
@@ -78,6 +88,7 @@ const OPTS = buildCutlistOpts(
   WOODS.map((w) => ({ ...w, botanical: null, kind: 'solid' as const, cost_bf: 6.5, thicknesses: [] })),
   null,
 )
+export const CUT_OPTS = OPTS // the cut list's options, as the screen builds them (designerData takes them)
 export const SPECIES: Record<string, CutlistSpecies> = OPTS.species
 export const SWING = OPTS.mcSwing ?? 4 // moisture points a panel swings a year (the settings default)
 
