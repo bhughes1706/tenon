@@ -324,7 +324,8 @@ export function seedStarterLibrary(log: SeedLog = consoleLog): number {
     const have = new Set(
       (db.prepare('SELECT starter_key FROM library_items WHERE starter_key IS NOT NULL').all() as { starter_key: string }[]).map((r) => r.starter_key),
     )
-    for (const { key, shelf, name, doc } of buildStarterPieces(getHowIBuild())) {
+    // The doors only: the Cases shelf is seeded when it has its own page (build 2a, Task 15).
+    for (const { key, shelf, name, doc } of buildStarterPieces(getHowIBuild()).filter((p) => p.shelf === 'doors')) {
       if (have.has(key)) continue
       insert.run(makeLibraryId(), shelf, name, JSON.stringify(shelvedDoc(doc, now)), now, now, key)
       added++

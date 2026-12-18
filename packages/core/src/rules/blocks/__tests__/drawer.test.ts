@@ -43,7 +43,7 @@ import { build, change, roundTrip, settled } from './helpers.js'
 const shop = SHOP_DEFAULTS
 const sources = builtInSources(shop)
 const UNDER = STARTER_HARDWARE.find((h) => h.key === 'slide_under')!
-const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: 'separate', nailer: true }
+const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: true, nailer: true }
 const B36: CabinetSpec = { ...B18, size: [36, 34.5, 24] }
 
 type DrawerFill = Extract<Fill, { kind: 'drawer' }>

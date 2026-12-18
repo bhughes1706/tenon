@@ -54,14 +54,13 @@ import { blockBoards, blockById, blockSections, childBlocks, isFaceFrame } from 
 // A cabinet: its block name (the case's: "Case" on the Cases shelf), overall size, wood (the face
 // frame's, and the doors' and fronts' to come: D3), and what makes it a base or a wall cabinet: its
 // top, whether it has a base, and a nailer. How I build gives everything else (spec §5.10): the back,
-// the joints and which base, so `base` is 'none' for a cabinet without one, and any other value is
-// How I build's base, separate or notched.
+// the joints and which base, separate or notched, so a spec says only whether there is one.
 export type CabinetSpec = {
   name: string
   size: [number, number, number]
   wood: string
   top: 'stretchers' | 'solid'
-  base: 'separate' | 'notched' | 'none'
+  base: boolean
   nailer: boolean
 }
 
@@ -411,7 +410,7 @@ function topParts(k: CaseAt, top: CaseChoices['top'], choice: CaseJoint, ids: Id
 // Each part is made after the parts it is set against. Its parts carry the names partNames gives them.
 export function makeCabinetOps(spec: CabinetSpec, shop: ShopDefaults, ids: IdMaker = randomIds): Op[] {
   const c = shop.cases
-  const base: CaseChoices['base'] = spec.base === 'none' ? 'none' : c.base
+  const base: CaseChoices['base'] = spec.base ? c.base : 'none'
   const [W, H] = spec.size
   const caseBlk = ids('blk_')
   const ffBlk = ids('blk_')

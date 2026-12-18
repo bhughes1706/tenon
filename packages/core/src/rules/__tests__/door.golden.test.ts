@@ -305,7 +305,7 @@ describe('the pocket door, golden', () => {
   it('starters build without refusals', () => {
     // The three the server and the screen find by name keep them (rules/__tests__/starters.test.ts
     // has all nine, in order).
-    const starters = buildStarterPieces()
+    const starters = buildStarterPieces().filter((s) => s.shelf === 'doors') // the Cases shelf has its own tests
     expect(starters.map((s) => s.name)).toEqual(expect.arrayContaining(['Three-panel door', 'Shaker cabinet door', 'Slab door']))
     for (const s of starters) {
       expect(s.shelf).toBe('doors')

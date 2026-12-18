@@ -138,7 +138,8 @@ const STAMP = '2026-12-15T00:00:00.000Z'
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
 
 function starterItems(): LibraryItem[] {
-  const doors = buildStarterPieces().map(({ shelf, name, doc }) => ({
+  // The doors only, as the server seeds them (the Cases shelf comes with Task 15).
+  const doors = buildStarterPieces().filter((p) => p.shelf === 'doors').map(({ shelf, name, doc }) => ({
     id: `lib_${slug(name)}`, shelf, name, doc, thumbnail: null, created_at: STAMP, updated_at: STAMP,
   }))
   // By key: the two concealed hinges share a kind.

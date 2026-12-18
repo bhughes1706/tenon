@@ -21,7 +21,7 @@ import { OPTS, change, storedByBuild1 } from './helpers.js'
 // model takes a missing field as its default: a frame with no `use` is a door, a mirror with no
 // `about` mirrors about the piece, a hardware type with no `what` is what its kind says.
 
-const STARTERS = buildStarterPieces()
+const STARTERS = buildStarterPieces().filter((p) => p.shelf === 'doors')
 const cutOf = (m: Model) => generateCutlist(evaluateRules(m).model, OPTS)
 
 // The butt hinge as build 1 stored it: its name, kind, size, cost and supplier, nothing else.

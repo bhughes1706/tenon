@@ -1,23 +1,33 @@
 import { describe, it, expect } from 'vitest'
 import {
   SHOP_DEFAULTS,
+  STARTER_HARDWARE,
   applyOps,
+  blockBoards,
   blockRefusals,
+  boxesOf,
+  buildStarter,
   buildStarterPieces,
+  builtInSources,
   frameBlock,
   generateCutlist,
   makeEmptyModel,
   recomputeWarnings,
+  resolveOpenings,
   validateOps,
+  withNames,
   worldAABB,
 } from '../../index.js'
-import type { Board, FrameBlock, Model } from '../../index.js'
+import type { Block, Board, CaseBlock, Fill, FrameBlock, Model, Section } from '../../index.js'
 import { sectionPlaces } from '../blocks/frame.js'
 import { OPTS } from '../blocks/__tests__/helpers.js'
+import { isHinge } from '../hardware.js'
+import { MAX_BOARDS, boardLimit } from '../repeat.js'
 
 // The Doors shelf (build 1, Task 11): nine starter doors, each made by running the layout edits on
 // an empty model, so each carries a block record and the edits that made it are the ones Brian
-// uses. (The golden test for the pocket door is rules/__tests__/door.golden.test.ts.)
+// uses. (The golden test for the pocket door is rules/__tests__/door.golden.test.ts.) The Cases
+// shelf (build 2a, Task 14) follows it: five cabinets, made the same way from How I build.
 
 const NAMES = [
   'Three-panel door',
@@ -32,7 +42,9 @@ const NAMES = [
 ]
 const KEYS = ['three_panel', 'shaker', 'two_side', 'four_panel', 'five_panel', 'six_panel', 'two_over_one', 'glass_over_panel', 'slab']
 
-const starters = buildStarterPieces()
+// Everything on the shelves: the nine doors, then the five cabinets.
+const everything = buildStarterPieces()
+const starters = everything.filter((p) => p.shelf === 'doors')
 const byKey = (key: string): Model => {
   const s = starters.find((p) => p.key === key)
   if (!s) throw new Error(`no starter ${key}`)
@@ -198,7 +210,7 @@ describe('the starter doors', () => {
     const again = buildStarterPieces()
     // Whole documents, but for the times the engine stamps on a new model.
     const settled = (m: Model): Model => ({ ...m, meta: { ...m.meta, created_at: '', updated_at: '' } })
-    expect(again.map((s) => settled(s.doc))).toEqual(starters.map((s) => settled(s.doc)))
+    expect(again.map((s) => settled(s.doc))).toEqual(everything.map((s) => settled(s.doc)))
   })
 
   it('takes the shop defaults it is given', () => {
@@ -207,5 +219,238 @@ describe('the starter doors', () => {
     const two = (list: typeof wide) => list.find((s) => s.key === 'two_side')!.doc
     expect(num(two(wide), 'div_w_1')).toBe(3)
     expect(num(two(starters), 'div_w_1')).toBe(2.25) // the shop's mullion is the stile's
+  })
+})
+
+// ── The Cases shelf (build 2a, Task 14) ──────────────────────────────────────
+
+const shop = SHOP_DEFAULTS
+const sources = builtInSources(shop)
+const cabinets = everything.filter((p) => p.shelf === 'cases')
+const CABINETS: [key: string, id: string, name: string, size: [number, number, number]][] = [
+  ['base_drawer_door', 'mdl_base_drawer_door', 'Base cabinet, drawer over door', [18, 34.5, 24]],
+  ['base_drawers_pair', 'mdl_base_drawers_pair', 'Base cabinet, two drawers over a pair', [36, 34.5, 24]],
+  ['drawer_bank', 'mdl_drawer_bank', 'Drawer bank, four drawers', [18, 34.5, 24]],
+  ['sink_base', 'mdl_sink_base', 'Sink base, fixed front over a pair', [36, 34.5, 24]],
+  ['wall_pair', 'mdl_wall_pair', 'Wall cabinet, a pair and two shelves', [30, 30, 12]],
+]
+const cabinet = (key: string): Model => {
+  const s = cabinets.find((p) => p.key === key)
+  if (!s) throw new Error(`no cabinet ${key}`)
+  return s.doc
+}
+const caseOf = (m: Model): CaseBlock => {
+  const b = (m.blocks ?? []).find((x): x is CaseBlock => x.type === 'case')
+  if (!b) throw new Error(`${m.name} has no case block`)
+  return b
+}
+const faceFrameOf = (m: Model): FrameBlock => {
+  const b = (m.blocks ?? []).find((x): x is FrameBlock => x.type === 'frame' && x.use === 'face_frame')
+  if (!b) throw new Error(`${m.name} has no face frame block`)
+  return b
+}
+const blockOf = (m: Model, id: string): Block => {
+  const b = (m.blocks ?? []).find((x) => x.id === id)
+  if (!b) throw new Error(`no block ${id}`)
+  return b
+}
+// The sections that aren't split, in the order the layout lists them: bottom up, then left to right.
+const leaves = (s: Section): Section[] => (s.split ? s.split.sections.flatMap(leaves) : [s])
+// What fills each of the face frame's openings, in that order.
+const fillsOf = (m: Model): Fill[] => leaves(faceFrameOf(m).root).map((s) => s.fill!)
+// The opening a fill names, as the rules resolve it: its width and height, and where its bottom is.
+function opening(m: Model, fill: Fill): { w: number; h: number; y: number } {
+  const o = resolveOpenings(m, boxesOf(m)).openings.find((x) => x.id === fill.opening)
+  if (!o) throw new Error(`no opening ${fill.opening}`)
+  return { w: o.max[0] - o.min[0], h: o.max[1] - o.min[1], y: o.min[1] }
+}
+// A block's box: [x min, x max], [y min, y max], [z min, z max].
+function boxOf(m: Model, id: string): [number, number][] {
+  const box = boxesOf(m)(id)
+  if (!box) throw new Error(`no box for ${id}`)
+  return [0, 1, 2].map((i): [number, number] => [box.min[i], box.max[i]])
+}
+function expectBox(m: Model, id: string, x: [number, number], y: [number, number], z: [number, number]): void {
+  boxOf(m, id).forEach(([lo, hi], i) => {
+    expect(lo, `${blockOf(m, id).name} min ${'xyz'[i]}`).toBeCloseTo([x, y, z][i][0], 9)
+    expect(hi, `${blockOf(m, id).name} max ${'xyz'[i]}`).toBeCloseTo([x, y, z][i][1], 9)
+  })
+}
+const sizeOf = (m: Model, id: string): number[] => boxOf(m, id).map(([lo, hi]) => hi - lo)
+const near = (got: number[], want: number[]): void => {
+  expect(got).toHaveLength(want.length)
+  got.forEach((v, i) => expect(v, `#${i} of ${want}`).toBeCloseTo(want[i], 9))
+}
+const named = (m: Model, name: string): Board[] => m.boards.filter((b) => b.name === name)
+const boardById = (m: Model, id: string): Board => {
+  const b = m.boards.find((x) => x.id === id)
+  if (!b) throw new Error(`no board ${id}`)
+  return b
+}
+// What the fill of an opening put on the drawing: the drawer's box and its front, a door's block.
+const drawerOf = (fill: Fill): Extract<Fill, { kind: 'drawer' }> => {
+  if (fill.kind !== 'drawer') throw new Error(`not a drawer: ${fill.kind}`)
+  return fill
+}
+const pairOf = (fill: Fill): Extract<Fill, { kind: 'pair' }> => {
+  if (fill.kind !== 'pair') throw new Error(`not a pair: ${fill.kind}`)
+  return fill
+}
+// The times the engine stamps on a new model, taken out so two builds compare.
+const unstamped = (m: Model): Model => ({ ...m, meta: { ...m.meta, created_at: '', updated_at: '' } })
+
+describe('the starter cabinets', () => {
+  it('the five cabinets build with nothing refused, at their sizes', () => {
+    // Nine doors, then five cabinets, in the order of the shelves.
+    expect(everything.map((s) => s.shelf)).toEqual([...Array(9).fill('doors'), ...Array(5).fill('cases')])
+    expect(cabinets.map((s) => [s.key, s.doc.id, s.name, s.doc.piece?.size])).toEqual(CABINETS.map(([key, id, name, size]) => [key, id, name, size]))
+    for (const s of cabinets) {
+      expect(s.doc.name, s.name).toBe(s.name)
+      expect(s.doc.doc_version).toBe(3)
+      expect(s.doc.piece?.from).toBeNull()
+      // Stored as the server would store it: evaluating again, and judging an empty batch, finds nothing.
+      expect(applyOps(s.doc, []).rule_errors, s.name).toEqual([])
+      const checked = validateOps([], s.doc)
+      expect(checked.errors, s.name).toEqual([])
+      expect(checked.rule_errors, s.name).toEqual([])
+      expect(blockRefusals(makeEmptyModel('mdl_none', 'None'), s.doc), s.name).toEqual([])
+      // No part overlaps another with no joint between them, and no joint is out of its rules: but for
+      // B36's one slide support, which the plan sets from the Back to the face frame, through the
+      // nailer that is set against the Back (found making the starters; Task 12's supports have no joint).
+      const warned = recomputeWarnings(s.doc).map((w) => [w.code, ...(w.boards ?? []).map((id) => boardById(s.doc, id).name).sort()])
+      expect(warned, s.name).toEqual(s.key === 'base_drawers_pair' ? [['UNRESOLVED_COLLISION', 'Nailer', 'Slide support']] : [])
+      for (const b of s.doc.boards) expect(Object.values(b.dims).every(Number.isFinite), `${s.name}: ${b.id}`).toBe(true)
+      expect(generateCutlist(s.doc, OPTS).rows.length, s.name).toBeGreaterThan(0)
+      // Every block of the piece is named for what it is: the cut list takes its group's name from it.
+      expect(caseOf(s.doc).name).toBe('Case')
+      expect(faceFrameOf(s.doc).name).toBe('Face frame')
+    }
+
+    // B18: a drawer over a door, the drawer opening 15 × 5 (y 28–33), the door's 15 × 21 (y 5.5–26.5).
+    const b18 = cabinet('base_drawer_door')
+    const [door, drawer] = fillsOf(b18)
+    if (door.kind !== 'door') throw new Error(`not a door: ${door.kind}`)
+    expect(door.hinged).toBe('left')
+    near(Object.values(opening(b18, drawer)), [15, 5, 28])
+    near(Object.values(opening(b18, door)), [15, 21, 5.5])
+    expectBox(b18, door.block, [1, 17], [5, 27], [24, 24.75])
+    expectBox(b18, drawerOf(drawer).front, [1, 17], [27.5, 33.5], [24, 24.75])
+    expectBox(b18, drawerOf(drawer).box, [2, 16], [28.5, 32.5], [2, 24]) // as deep as the 22″ slide
+    expect(blockOf(b18, door.block).name).toBe('Door, lower')
+    expect(blockOf(b18, drawerOf(drawer).front).name).toBe('Drawer front, upper')
+    expect(blockOf(b18, drawerOf(drawer).box).name).toBe('Drawer box, upper')
+    // The door's hinges are on it (placed by its block), two of them, and the case is B18's.
+    const hinges = b18.hardware.filter((h) => h.placed_by === door.block)
+    expect(hinges).toHaveLength(2)
+    expect(hinges.every((h) => blockBoards(blockOf(b18, door.block)).includes(h.on))).toBe(true)
+    const left = named(b18, 'Left side')[0]
+    expect([left.dims.l, left.dims.w, left.dims.t]).toEqual([30.5, 23.25, 0.75])
+
+    // W3030: a pair in the 27 × 27 opening, each door 13 15/16 × 28, and two shelves 27 7/8 × 10.
+    const w = cabinet('wall_pair')
+    const [wallPair] = fillsOf(w)
+    const [wallLeft, wallRight] = pairOf(wallPair).blocks
+    expect(boardById(w, faceFrameOf(w).parts.stile_l).dims.l).toBe(30)
+    expectBox(w, faceFrameOf(w).id, [0, 30], [0, 30], [11.25, 12])
+    near(Object.values(opening(w, wallPair)), [27, 27, 1.5])
+    expectBox(w, wallLeft, [1, 14.9375], [1, 29], [12, 12.75])
+    expectBox(w, wallRight, [15.0625, 29], [1, 29], [12, 12.75])
+    near(sizeOf(w, wallLeft).slice(0, 2), [13.9375, 28])
+    const shelves = named(w, 'Adjustable shelf')
+    expect(shelves.map((b) => [b.dims.l, b.dims.w, b.dims.t])).toEqual([[27.875, 10, 0.75], [27.875, 10, 0.75]])
+    const rise = shelves.map((b) => [worldAABB(b).min[1], worldAABB(b).max[1]]).sort(([p], [q]) => p - q)
+    near(rise[0], [10.25, 11])
+    near(rise[1], [19.75, 20.5])
+
+    // B36: two drawers over a pair; the mullion between the drawers at x 17.25–18.75, one slide
+    // support behind it, and each box 14 3/4 wide in its 15 3/4 opening.
+    const b36 = cabinet('base_drawers_pair')
+    const [pair, drawerL, drawerR] = fillsOf(b36)
+    for (const d of [drawerL, drawerR]) {
+      near([opening(b36, d).w, sizeOf(b36, drawerOf(d).box)[0]], [15.75, 14.75])
+    }
+    const mullion = faceFrameOf(b36).root.split!.sections[1].split!.dividers[0]
+    near([worldAABB(boardById(b36, mullion)).min[0], worldAABB(boardById(b36, mullion)).max[0]], [17.25, 18.75])
+    const [support, ...more] = caseOf(b36).parts.supports
+    expect(more).toEqual([])
+    const supportBoard = boardById(b36, support.board)
+    expect([supportBoard.name, supportBoard.dims.l, supportBoard.dims.w, supportBoard.dims.t]).toEqual(['Slide support', 23, 3, 1.5])
+    expect(support.mullion).toBe(mullion)
+    for (const door of pairOf(pair).blocks) near(sizeOf(b36, door).slice(0, 2), [16.9375, 22])
+
+    // DB18: three rails with a step of 1″, from the top: 4 1/4, 5 1/4, 6 1/4 and 7 1/4, a drawer in each.
+    const bank = cabinet('drawer_bank')
+    const rows = fillsOf(bank)
+    expect(rows.map((f) => f.kind)).toEqual(['drawer', 'drawer', 'drawer', 'drawer'])
+    near(rows.map((f) => opening(bank, f).h).reverse(), [4.25, 5.25, 6.25, 7.25])
+
+    // The sink base: a fixed front over a pair.
+    expect(fillsOf(cabinet('sink_base')).map((f) => f.kind)).toEqual(['pair', 'fixed'])
+  })
+
+  it('each cabinet stays within the board limit', () => {
+    expect(cabinets).toHaveLength(5)
+    for (const s of cabinets) {
+      expect(s.doc.boards.length, s.name).toBeLessThanOrEqual(MAX_BOARDS)
+      expect(boardLimit(s.doc), s.name).toBeNull()
+      expect(validateOps([], s.doc).rule_errors.map((e) => e.code), s.name).not.toContain('RULE_TOO_MANY_BOARDS')
+    }
+  })
+
+  it('has its hinges, supports, spacers, glue-up and names in the stored document: withNames finds nothing to add', () => {
+    for (const s of cabinets) expect(withNames(s.doc, []), s.name).toEqual([])
+    // And they are there: the hinges of every door, the spacers of every drawer.
+    const hinged = (key: string): number => cabinet(key).hardware.filter((h) => isHinge(h.type)).length
+    expect([hinged('base_drawer_door'), hinged('base_drawers_pair'), hinged('sink_base'), hinged('wall_pair')]).toEqual([2, 4, 4, 4])
+    expect(hinged('drawer_bank')).toBe(0)
+    const bank = cabinet('drawer_bank')
+    for (const f of fillsOf(bank)) {
+      const box = blockOf(bank, drawerOf(f).box)
+      if (box.type !== 'drawer_box') throw new Error('not a drawer box')
+      expect(box.parts.spacers).toHaveLength(2)
+    }
+  })
+
+  it("takes its wood from the source door's lead board, not from a fixed one", () => {
+    const oak = (door: Model): Model => ({ ...door, boards: door.boards.map((b) => (b.kind === 'glass' ? b : { ...b, species: 'spc_white_oak' })) })
+    const woodsOf = (m: Model): string[] => {
+      const face = blockBoards(faceFrameOf(m))
+      const fronts = fillsOf(m).flatMap((f) => (f.kind === 'drawer' ? [f.front] : f.kind === 'pair' ? f.blocks : f.kind === 'door' || f.kind === 'fixed' ? [f.block] : []))
+      const own = [...face, ...fronts.flatMap((id) => blockBoards(blockOf(m, id)))]
+      return [...new Set(own.map((id) => boardById(m, id).species))]
+    }
+    for (const s of cabinets) expect(woodsOf(s.doc), s.name).toEqual(['spc_black_cherry'])
+    for (const key of ['base_drawer_door', 'sink_base']) {
+      expect(woodsOf(buildStarter(key, shop, { ...sources, door: oak(sources.door) }).doc), key).toEqual(['spc_white_oak'])
+    }
+  })
+
+  it('a cabinet started with an undermount slide in How I build uses it', () => {
+    const under = STARTER_HARDWARE.find((h) => h.key === 'slide_under')!
+    const widths = (m: Model): number[] => fillsOf(m).map((f) => sizeOf(m, drawerOf(f).box)[0])
+    near(widths(buildStarter('drawer_bank', shop, { ...sources, slide: under }).doc), [14.375, 14.375, 14.375, 14.375])
+    near(widths(cabinet('drawer_bank')), [14, 14, 14, 14]) // the side-mount slide, 1/2″ each side
+  })
+
+  it('a door starter follows How I build', () => {
+    const half = { ...shop, joints: { ...shop.joints, tenon_len_fraction: 0.5 } }
+    const tenon = (m: Model) => ({ len: m.piece!.numbers.find((n) => n.name === 'tenon_len')!.value, stile: m.piece!.numbers.find((n) => n.name === 'stile_w')!.value })
+    const mine = tenon(buildStarter('three_panel', half, sources).doc)
+    expect(mine.len).toBe(0.5 * mine.stile)
+    expect(mine.len).toBe(2.5)
+    const usual = tenon(buildStarter('three_panel', shop, sources).doc)
+    expect(usual.len).toBe(3) // the pocket door's golden 3″: 0.6 of its 5″ stile
+  })
+
+  it('buildStarter gives what buildStarterPieces holds', () => {
+    for (const piece of everything) {
+      const one = buildStarter(piece.key, shop, sources)
+      expect({ ...one, doc: unstamped(one.doc) }, piece.key).toEqual({ ...piece, doc: unstamped(piece.doc) })
+    }
+    expect(() => buildStarter('nothing_like_it', shop, sources)).toThrow(/nothing_like_it/)
+    // Made from the shop it is given: a cabinet's back, base and joints are How I build's.
+    const full = { ...shop, cases: { ...shop.cases, back: 'full' as const } }
+    expect(caseOf(buildStarter('wall_pair', full, sources).doc).choices.back).toBe('full')
+    expect(caseOf(cabinet('wall_pair')).choices.back).toBe('inset')
   })
 })

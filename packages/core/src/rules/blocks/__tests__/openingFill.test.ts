@@ -44,8 +44,8 @@ import { OPTS, build, change, roundTrip, settled, storedByBuild1 } from './helpe
 
 const shop = SHOP_DEFAULTS
 const sources = builtInSources(shop)
-const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: 'separate', nailer: true }
-const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: 'none', nailer: true }
+const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: true, nailer: true }
+const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: false, nailer: true }
 const TWO_SIDE = buildStarterPieces(shop).find((s) => s.key === 'two_side')!.doc
 
 // A cabinet, with the ids its edits go on taking (so no id is made twice), and its face frame.

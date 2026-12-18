@@ -50,7 +50,10 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 
 // The starters' names, in the order the shelf lists them.
 let starters: string[] | null = null
-const starterNames = (): string[] => (starters ??= buildStarterPieces().map((p) => p.name))
+const starterNames = (): string[] =>
+  (starters ??= buildStarterPieces()
+    .filter((p) => p.shelf === 'doors') // the Cases shelf is listed by its own page (build 2a, Task 16)
+    .map((p) => p.name))
 
 // The starters first, in their own order, then what the user saved, as the library listed it.
 function inShelfOrder(items: ShelfItem[]): ShelfItem[] {

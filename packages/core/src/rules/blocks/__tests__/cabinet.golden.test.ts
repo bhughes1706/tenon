@@ -26,8 +26,8 @@ import { build, change, roundTrip } from './helpers.js'
 // face frame: rails ×2, one opening) and the 30″ wall cabinet (W3030).
 
 const shop = SHOP_DEFAULTS
-const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: 'separate', nailer: true }
-const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: 'none', nailer: true }
+const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: true, nailer: true }
+const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: false, nailer: true }
 
 const cabinet = (spec: CabinetSpec, tag: string, how = shop): Model => build(makeCabinetOps(spec, how, seqIds(tag)))
 
@@ -245,7 +245,11 @@ describe('makeCabinetOps: the choices a starter makes', () => {
   })
 
   it('notched sides run to the floor with a toe kick', () => {
-    // A starter says only whether a cabinet has a base: How I build says which (Task 9).
+    // A starter says only whether a cabinet has a base: How I build says which (Task 9). So a spec
+    // can't name one: it would have been taken for How I build's.
+    // @ts-expect-error base is whether the cabinet has one, not which
+    const named: CabinetSpec = { ...B18, base: 'notched' }
+    expect(named.nailer).toBe(true)
     const m = cabinet(B18, 'b18n', { ...shop, cases: { ...shop.cases, base: 'notched' } })
     expect(caseOf(m).choices.base).toBe('notched')
     expect(caseOf(m).parts.base).toEqual([part(m, 'Toe kick').id])

@@ -53,9 +53,9 @@ const OPTS: CutlistOpts = {
   },
 }
 
-const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: 'separate', nailer: true }
+const B18: CabinetSpec = { name: 'Case', size: [18, 34.5, 24], wood: 'spc_black_cherry', top: 'stretchers', base: true, nailer: true }
 const B36: CabinetSpec = { ...B18, size: [36, 34.5, 24] }
-const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: 'none', nailer: true }
+const W3030: CabinetSpec = { name: 'Case', size: [30, 30, 12], wood: 'spc_black_cherry', top: 'solid', base: false, nailer: true }
 
 const faceFrameOf = (m: Model): FrameBlock => {
   const b = (m.blocks ?? []).find((x): x is FrameBlock => x.type === 'frame' && isFaceFrame(x))
@@ -131,10 +131,12 @@ const shaker = (w: number, h: number): Model => build(makeFrameDoorOps(shakerSpe
 const PLY = 'spc_bb_ply_34'
 const CHERRY = 'spc_black_cherry'
 const MAPLE = 'spc_hard_maple'
+// The starter doors: the cabinets of the Cases shelf have their own cut lists, below.
+const starterDoors = () => buildStarterPieces().filter((p) => p.shelf === 'doors')
 
 describe('the cut list of a door is as it was', () => {
   it('rows, materials, totals and warnings of every starter door are unchanged', () => {
-    for (const { name, doc } of buildStarterPieces()) {
+    for (const { name, doc } of starterDoors()) {
       const { rows, materials, totalCost, warnings } = generateCutlist(evaluateRules(doc).model, DOOR_OPTS)
       expect({ rows, materials, totalCost, warnings }, name).toMatchSnapshot(name)
     }
@@ -150,7 +152,7 @@ describe('the cut list of a door is as it was', () => {
     expect(cut.hardware).toEqual([])
     expect(cut.hardwareCost).toBe(0)
     // Every starter door: its groups hold the rows the cut list has, the door in one group, its glass in another.
-    for (const { name, doc } of buildStarterPieces()) {
+    for (const { name, doc } of starterDoors()) {
       const r = generateCutlist(evaluateRules(doc).model, DOOR_OPTS)
       const glass = r.rows.filter((x) => x.kind === 'glass')
       expect(r.groups.map((g) => g.name), name).toEqual(glass.length > 0 ? [name, 'Glass'] : [name])
@@ -160,7 +162,7 @@ describe('the cut list of a door is as it was', () => {
   })
 
   it('a stored build 1 door gives the same group as the parsed one', () => {
-    for (const { name, doc } of buildStarterPieces()) {
+    for (const { name, doc } of starterDoors()) {
       const raw = storedByBuild1(doc)
       const parsed = generateCutlist(evaluateRules(doc).model, DOOR_OPTS)
       // As the screen reads it: unparsed, with none of the fields build 2a added.

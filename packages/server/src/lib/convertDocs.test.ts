@@ -464,7 +464,7 @@ describe('the starter library across a start', () => {
     ])
     expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.starter_key)).toEqual(KEYS)
     expect(shelf.filter((i) => i.starter_key !== null).map((i) => i.name)).toEqual(
-      buildStarterPieces().map((p) => p.name),
+      buildStarterPieces().filter((p) => p.shelf === 'doors').map((p) => p.name),
     )
     expect(listLibrary('hardware').map((i) => i.id)).toEqual(['lib_OLDHARDWARE'])
     expect(version()).toBe(2)

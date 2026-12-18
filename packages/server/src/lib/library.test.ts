@@ -45,7 +45,10 @@ describe('seedStarterLibrary', () => {
     // Each door is kept with the key core gives its starter; the hardware has none.
     const keys = getDb().prepare('SELECT shelf, starter_key FROM library_items ORDER BY created_at, rowid').all() as
       { shelf: string; starter_key: string | null }[]
-    expect(keys.filter((k) => k.shelf === 'doors').map((k) => k.starter_key)).toEqual(buildStarterPieces().map((p) => p.key))
+    expect(keys.filter((k) => k.shelf === 'doors').map((k) => k.starter_key)).toEqual(
+      buildStarterPieces().filter((p) => p.shelf === 'doors').map((p) => p.key), // the cabinets wait for Task 15
+    )
+    expect(keys.filter((k) => k.shelf === 'cases')).toEqual([])
     expect(keys.filter((k) => k.shelf === 'hardware').every((k) => k.starter_key === null)).toBe(true)
 
     // A second call finds them seeded and inserts nothing.
