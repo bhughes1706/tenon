@@ -1,10 +1,11 @@
 # Tenon — Agent Handoff Document
 
-**Date:** 2026-12-16 (build 1, doors of any layout, COMPLETE on branch `furniture-knowledge` with
-its final review's fixes; **not merged, pushed or deployed**, which needs Brian's OK. Live is
-still a0b11f2. Before deploying it, follow "Deploying build 1" below, rehearsal first. §15 governs
-chunk numbering, not this file's section order — see the completion log below for what "chunk N"
-maps to. The bid engine, chunk 18, is still unbuilt — see spec §15/§17.)  
+**Date:** 2026-12-18 (build 1, doors of any layout, is **LIVE** since 2026-12-17: b528a7d, release
+`/home/bhughes/releases/20261217T122940`. Build 2a, cabinets, is on branch `cabinets` with its final
+review's fixes; **not merged, pushed or deployed**, which needs Brian's OK. Before deploying it,
+follow "Deploying build 2a" below, rehearsal first. §15 governs chunk numbering, not this file's
+section order — see the completion log below for what "chunk N" maps to. The bid engine, chunk 18,
+is still unbuilt — see spec §15/§17.)  
 **Repo:** https://github.com/bhughes1706/tenon  
 **Spec:** `docs/tenon-spec-v0.4.md` (always load this — it is the ground truth)
 
@@ -18,7 +19,7 @@ maps to. The bid engine, chunk 18, is still unbuilt — see spec §15/§17.)
 
 ## Completion log (one paragraph per chunk — see docs/chunkN-design.md for full detail)
 
-- **✅ Build 1, doors of any layout (2026-12-16, branch `furniture-knowledge`, not deployed).**
+- **✅ Build 1, doors of any layout (2026-12-16; on `main` and LIVE since 2026-12-17 as b528a7d).**
   A door is now a **block record** on the model (a Frame: stiles, top and bottom rail, and a tree of
   sections, each split by rails or mullions or filled with a panel or glass; or a Slab) over
   ordinary boards, so the evaluator, cut list, joints, hardware and undo work as before. Layout
@@ -28,7 +29,7 @@ maps to. The bid engine, chunk 18, is still unbuilt — see spec §15/§17.)
   `docs/superpowers/specs/2026-12-16-door-layouts-design.md` (§9 is ticked by the walk) and
   `2026-12-16-furniture-knowledge-design.md`; plan `docs/superpowers/plans/2026-12-16-build-1-doors.md`.
   What an agent needs is in "Blocks, layout edits, How I build and conversion" below; to put it on
-  the server see "Deploying build 1". **Not deployed or pushed: both need Brian's OK.**
+  the server see "Deploying build 1". **Deployed 2026-12-17, release `20261217T122940`.**
 - **✅ New designer, slice 1 (2026-12-15) — rules engine + drawing-first screen.** Part A
   put a one-way rules engine in core (`src/rules/`: `evaluateRules`, `validateOps`,
   `fitPanel`, `jointLayout`, `hardwareBox`, the starter doors and hardware) and a library
@@ -683,6 +684,7 @@ cp /c/Users/FullC/tenon-rehearsal/b528a7d/packages/server/migrations/*.sql /c/Us
 c. Build this build the same way in `/c/Users/FullC/Documents/Code/tenon`:
 - build core, then the server, whose build ends in the migrations error on Windows;
 - run `rm -rf /c/Users/FullC/Documents/Code/tenon/packages/server/-p`;
+- run `mkdir -p /c/Users/FullC/Documents/Code/tenon/packages/server/dist/migrations`;
 - copy `/c/Users/FullC/Documents/Code/tenon/packages/server/migrations/*.sql` into `/c/Users/FullC/Documents/Code/tenon/packages/server/dist/migrations/` by hand.
 
 `ls /c/Users/FullC/Documents/Code/tenon/packages/server/dist/migrations` must list `001_init.sql` to `008_cabinets.sql`. A server without 008 refuses to start and names it (`REQUIRED_MIGRATIONS` in `db.ts`).
@@ -700,9 +702,13 @@ DATA_DIR=/c/Users/FullC/tenon-rehearsal/b PORT=3000 NODE_ENV=production node /c/
 e. Read B's start log, `/c/Users/FullC/tenon-rehearsal/b.log`:
 - **No `could not seed the starter library` line. This is the check that matters most.**
   - `seedStarterLibrary` builds every starter, doors and cabinets, from the How I build stored in the database, in one transaction.
-  - A setting that makes any starter impossible throws `StarterRefused`. Its message names the starter and gives the reason in shop words.
-  - `index.ts` catches it, as it has since build 1, so the server still starts and serves. But the whole seeding is rolled back: no cases, no new hardware, no keys, no saved-over starter released. It fails again at every start.
-  - If the line is there, stop and show Brian the message. Change the setting on How I build, or fix the starter, then rehearse again.
+  - A setting that makes one starter impossible (`StarterRefused`, or a rule error once it is built) no longer stops the seeding: that starter alone is built from the defaults, with the line below.
+  - Anything else that throws is caught by `index.ts`, as it has been since build 1, so the server still starts and serves. But the whole seeding is rolled back: no cases, no new hardware, no keys, no saved-over starter released. It fails again at every start.
+  - If the line is there, stop and show Brian the message. Fix what it names, then rehearse again.
+- **Note any `seeded from the defaults` line**: `starter library: "<name>" can't be built with How I build as it is (<reason>), so it is seeded from the defaults`.
+  - The seeding went through; only that starter's shelf picture is the defaults' one.
+  - Starting it on a piece still builds it from his How I build, so it is refused, in the same words, until the setting changes.
+  - Tell Brian which starter and why. No such line means his How I build builds all fourteen.
 - **`"items":9,"msg":"starter doors, cabinets and hardware put on the library shelves"`, once.** The nine are:
   - the five cases: "Base cabinet, drawer over door", "Base cabinet, two drawers over a pair", "Drawer bank, four drawers", "Sink base, fixed front over a pair" and "Wall cabinet, a pair and two shelves";
   - the four new hardware entries: "Side-mount slide, full extension", "Undermount slide, full extension", "Concealed hinge, face frame, 1/2″ overlay" and "Concealed hinge, inset".
@@ -713,7 +719,7 @@ e. Read B's start log, `/c/Users/FullC/tenon-rehearsal/b.log`:
   - The six old hardware entries (pocket hanger, flush pull, edge pull, butt hinge, knob, bar pull) get their keys with no line.
   - A door starter he deleted stays deleted: none of the nine is a door. A hardware starter he deleted also stays deleted.
 - **No `convertDocs:` line.** Build 2a converts no document; they have been at version 3 since build 1.
-- **Stop B and start it again with the same command.** The second start logs no `items` line and no `starter library` line.
+- **Stop B and start it again with the same command.** The second start logs no `items` line and no `starter library` line, not even a `seeded from the defaults` one.
 
 f. Compare the two, model by model:
 
@@ -736,7 +742,22 @@ h. Clean up as in build 1's step 1h, with the `b528a7d` worktree:
 - remove the worktree;
 - delete `/c/Users/FullC/tenon-rehearsal`, which holds a copy of Brian's data.
 
-**2. Back up the real database and its raw files first.** Do it on the server, after Brian has stopped the service (`sudo systemctl stop tenon`) and before the new release starts. Nothing may write to the database in between.
+**2. Stage the new release while build 1 still serves.** None of this touches the live database or `current`, so the app stays up through all of it. As in build 1's step 3:
+1. Run the gate: typecheck, and test the three packages, the web suite on its own.
+2. Build core, the server and the web.
+3. Copy all eight migrations by hand, as in 1c (`mkdir -p` first). `deploy.sh` stages `packages/server/dist/migrations`, which the Windows build leaves short.
+4. Make the stage and the tarball exactly as `deploy.sh` makes them.
+5. `scp` the tarball to `/home/bhughes/releases/<timestamp>/` and unpack it.
+6. Run `/home/bhughes/.volta/bin/npm install --omit=dev` in its `server` folder.
+7. Check the migration is in the release: `ls /home/bhughes/releases/<timestamp>/server/migrations` lists `001_init.sql` to `008_cabinets.sql`.
+
+`deploy/tenon.service` has not changed since b528a7d, so the unit needs no copy.
+
+**3. Stop, back up, switch and start.** Only this step keeps the app down, for seconds rather than the length of the build.
+
+a. Brian stops the service (`sudo systemctl stop tenon`). Nothing may write to the database from here until the new release starts.
+
+b. Back up the real database and its raw files, on the server. `current` still points at build 1, whose better-sqlite3 makes the copy:
 
 ```bash
 ssh bhughes@mini-canterbury bash -s <<'REMOTE'
@@ -759,27 +780,19 @@ REMOTE
 - The raw files (`tenon.db` and any `-wal` and `-shm`) are a second copy, in case the `VACUUM INTO` copy is ever in doubt.
 - At its first start the new release also writes `/home/bhughes/data/pre-migrate-<time>.db` before migration 008, once.
 
-**3. Deploy**, as in build 1's step 3:
-1. Run the gate: typecheck, and test the three packages, the web suite on its own.
-2. Build core, the server and the web.
-3. Copy all eight migrations by hand, as in 1c. `deploy.sh` stages `packages/server/dist/migrations`, which the Windows build leaves short.
-4. Make the stage and the tarball exactly as `deploy.sh` makes them.
-5. `scp` the tarball to `/home/bhughes/releases/<timestamp>/` and unpack it.
-6. Run `/home/bhughes/.volta/bin/npm install --omit=dev` in its `server` folder.
-7. Before pointing `current` at it, check the migration is in the release: `ls /home/bhughes/releases/<timestamp>/server/migrations` lists `001_init.sql` to `008_cabinets.sql`.
-8. Run `ln -sfn /home/bhughes/releases/<timestamp> /home/bhughes/current`.
-9. Brian starts the service (`sudo systemctl start tenon`).
+c. Run `ln -sfn /home/bhughes/releases/<timestamp> /home/bhughes/current`.
 
-`deploy/tenon.service` has not changed since b528a7d, so the unit needs no copy.
+d. Brian starts the service (`sudo systemctl start tenon`).
 
 **4. Check the start** in the service's log (`journalctl -u tenon --since "15 min ago"`, with sudo if bhughes can't read the system journal). It should say what B's log said in the rehearsal:
 - migration 008 ran, and `/home/bhughes/data/pre-migrate-<time>.db` exists;
 - no `could not seed the starter library` line;
 - `"items":9`;
 - the same "was saved over" lines;
+- the same `seeded from the defaults` lines, if the rehearsal had any;
 - no `convertDocs:` line.
 
-If the seeding line is there after all, because a How I build setting changed since the copy, the server is up with the shelves as build 1 left them. Show Brian the message, then either change the setting and restart, or roll back.
+A `seeded from the defaults` line the rehearsal didn't have means a How I build setting changed since the copy. The server is up and every shelf is seeded; tell Brian which starter and why. If the `could not seed` line is there after all, the server is up with the shelves as build 1 left them. Show Brian the message, then either fix what it names and restart, or roll back.
 
 **5. Reload every open Tenon tab and the installed app** (PC, phone). A stale bundle or service worker shows "Failed to fetch dynamically imported module" once, and a reload clears it. Then open the Cases shelf, the Hardware page and a stored door, and check them against what the rehearsal showed.
 
